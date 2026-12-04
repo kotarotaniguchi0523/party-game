@@ -1,5 +1,3 @@
-import { AppError } from "../lib/errors";
-import { type ApiRoutes, apiRoutes, errorResponse, handleApi } from "./api";
 import { makeLog, requestIdOf } from "./log";
 import { routeParty } from "./party";
 
@@ -24,53 +22,46 @@ const SERVER_FN_BASE = "/_serverFn/";
 const SERVER_FN_MAX_BYTES = 16 * 1024;
 
 /**
- * Worker の入口。/parties/* は WebSocket としてルームへ、/api/* は自前の API へ、残りは TanStack Start へ渡す。
- * どのリクエストも 1 行のアクセスログを書き、応答に x-request-id を付ける。
- * テストでは start と routes を差し替える。
+ * Worker の入口。/parties/* は WebSocket としてルームへ、残り（画面とサーバー関数）は TanStack Start へ渡す。
+ * どのリクエストも 1 行のアクセスログを書き、応答に x-request-id を付ける。テストでは start を差し替える。
  */
-export function createFetchHandler(start: StartFetch, routes: ApiRoutes = apiRoutes) {
+export function createFetchHandler(start: StartFetch) {
   return async (request: Request, env: Env): Promise<Response> => {
     const startedAt = Date.now();
     const url = new URL(request.url);
     const requestId = requestIdOf(request);
     const log = makeLog(env, requestId);
-    const c = { request, env, url, requestId, log };
     // パスだけを書き、クエリは書かない（GET のサーバー関数は中身を ?payload= に載せるため）
     const accessLog = (res: Response) =>
-      log.info("request", {
-        method: request.method,
-        path: url.pathname,
-        status: res.status,
-        ms: Date.now() - startedAt,
-      });
+      log.info("request", { method: request.method, path: url.pathname, status: res.status, ms: Date.now() - startedAt });
 
-    let response: Response;
-    try {
-      if (url.pathname.startsWith("/parties/")) {
-        // WebSocket の 101 応答には見出しを足さない
-        response = (await routeParty(request, env)) ?? new Response("Not Found", { status: 404 });
-        accessLog(response);
-        return response;
-      }
-      if (url.pathname.startsWith("/api/")) {
-        response = await handleApi(c, routes);
-      } else {
-        if (
-          url.pathname.startsWith(SERVER_FN_BASE) &&
-          Number(request.headers.get("content-length") ?? 0) > SERVER_FN_MAX_BYTES
-        )
-          throw new AppError(413, "payload_too_large", "送る内容が大きすぎます");
-        response = await start(request, { context: { requestId } });
-      }
-    } catch (error) {
-      response = errorResponse(error, c);
+    if (url.pathname.startsWith("/parties/")) {
+      // WebSocket の 101 応答には見出しを足さない
+      const response = (await routeParty(request, env)) ?? new Response("Not Found", { status: 404 });
+      accessLog(response);
+      return response;
     }
 
-    // Start やランタイムの応答は見出しを変えられないことがあるので、作り直してから足す
+    let response: Response;
+    if (
+      url.pathname.startsWith(SERVER_FN_BASE) &&
+      Number(request.headers.get("content-length") ?? 0) > SERVER_FN_MAX_BYTES
+    ) {
+      response = new Response("Payload Too Large", { status: 413 });
+    } else {
+      try {
+        response = await start(request, { context: { requestId } });
+      } catch (error) {
+        // Start が応答を作れなかったとき。詳細はログにだけ残し、利用者には問い合わせ用の ID だけ見せる
+        log.error("unhandled error", error, { method: request.method, path: url.pathname });
+        response = new Response(`サーバーでエラーが起きました（${requestId}）`, { status: 500 });
+      }
+    }
+
+    // Start の応答は見出しを変えられないことがあるので、作り直してから足す
     response = new Response(response.body, response);
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) response.headers.set(name, value);
     response.headers.set("x-request-id", requestId);
-
     accessLog(response);
     return response;
   };

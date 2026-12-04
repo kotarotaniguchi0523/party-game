@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vite-plus/test";
 import * as v from "valibot";
-import { generateRoomCode } from "../../src/shared/room-code";
-import { JoinInput, RoomCode } from "../../src/shared/schema";
+import { describe, expect, it } from "vite-plus/test";
+import { generateRoomCode } from "../src/shared/room-code";
+import { JoinInput, RoomCode } from "../src/shared/schema";
 
 describe("部屋番号", () => {
   it("4 桁の数字を作る（先頭の 0 も残す）", () => {

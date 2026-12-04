@@ -8,8 +8,6 @@ export const Route = createRootRoute({
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "party-game" },
     ],
-    // ブラウザのエラーを /api/client-errors に送る（React より先に読み込み、起動時のエラーも拾う）
-    scripts: [{ src: "/error-reporter.js" }],
   }),
   component: () => (
     <RootDocument>
