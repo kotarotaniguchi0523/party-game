@@ -13,6 +13,8 @@ export default defineConfig({
     tanstackStart({ prerender: { enabled: true } }),
     viteReact(),
   ],
+  // 演出で初めて import() したときに開発サーバーが依存を作り直してページを読み込み直さないよう、先に用意しておく
+  optimizeDeps: { include: ["pixi.js"] },
   fmt: {
     printWidth: 120,
     // 生成物（ルート表、R2 から取ってくるデータ）と、外の資料から写した文書は整えない

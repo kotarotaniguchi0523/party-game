@@ -53,7 +53,7 @@ export async function rainCoins(host: HTMLElement, tier: Tier, origins: { x: num
     autoDensity: true,
     resolution: Math.min(devicePixelRatio, 2),
   });
-  host.append(app.canvas);
+  host.appendChild(app.canvas);
 
   const texture = coinTexture();
   const layer = new ParticleContainer<Particle>({
@@ -73,8 +73,8 @@ export async function rainCoins(host: HTMLElement, tier: Tier, origins: { x: num
       anchorY: 0.5,
       x: origin ? origin.x : Math.random() * width,
       y: origin ? origin.y : -30 - Math.random() * 60,
-      scaleX: 0.5 + Math.random() * 0.3,
-      scaleY: 0.5 + Math.random() * 0.3,
+      scaleX: 0.4 + Math.random() * 0.25,
+      scaleY: 0.4 + Math.random() * 0.25,
       alpha: 0,
       tint: tier === "jackpot" ? JACKPOT_TINTS[i % JACKPOT_TINTS.length] : 0xffffff,
     });
@@ -84,8 +84,8 @@ export async function rainCoins(host: HTMLElement, tier: Tier, origins: { x: num
       vy: origin ? -9 - Math.random() * 9 : 1 + Math.random() * 3,
       spin: Math.random() * Math.PI,
       turn: 0.15 + Math.random() * 0.25,
-      // 噴き出す分は先に、降る分は前半に散らして出す
-      delay: origin ? Math.random() * 300 : Math.random() * seconds * 450,
+      // 噴き出す分は先に、降る分は前の3分の1に散らして出す。結果の文字を長く隠さないため
+      delay: origin ? Math.random() * 300 : Math.random() * seconds * 330,
       bounced: false,
     });
   }
@@ -139,7 +139,9 @@ export async function rainCoins(host: HTMLElement, tier: Tier, origins: { x: num
     if (destroyed) return;
     destroyed = true;
     app.ticker.remove(tick);
-    app.destroy({ removeView: true }, { children: true, texture: true, textureSource: true });
+    app.destroy({ removeView: true }, { children: true });
+    // シェーダーが外れてから、自分で作ったテクスチャを捨てる
+    texture.destroy(true);
   }
   return {
     // 早送り: 残り0.5秒にして消していく

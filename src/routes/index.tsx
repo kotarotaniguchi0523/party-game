@@ -1,44 +1,74 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useServerFn } from "@tanstack/react-start";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { createRoom } from "../server/rooms";
+import { Button, Disclosure, DisclosurePanel, Form, Heading, Input, Label, TextField } from "react-aria-components";
 
-// ルートはビルド時に事前生成する（tanstackStart の prerender）
+// ビルド時に事前生成する（tanstackStart の prerender）
 export const Route = createFileRoute("/")({
   component: Home,
 });
 
+/** S1 トップ。ルームを作る、部屋番号で入る、遊び方。 */
 function Home() {
-  const create = useServerFn(createRoom);
-  const [code, setCode] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
+  const navigate = useNavigate();
+  const [code, setCode] = useState("");
+  const valid = /^\d{4}$/.test(code);
   return (
-    <main>
-      <h1>party-game</h1>
-      <p>準備中です。</p>
-      <button
-        type="button"
-        onClick={async () => {
-          setError(null);
-          try {
-            setCode((await create({ data: {} })).code);
-          } catch {
-            setError("ルームを作れませんでした");
-          }
+    <main className="page home">
+      <header className="hero">
+        <p className="hero-kicker">チームで当てる、サビの歌詞</p>
+        <h1 className="hero-title">
+          歌詞ワード
+          <br />
+          ベッティング
+        </h1>
+        <div className="hero-chips" aria-hidden>
+          <i className="chip-face chip-10" />
+          <i className="chip-face chip-50" />
+          <i className="chip-face chip-100" />
+          <i className="chip-face chip-500" />
+        </div>
+      </header>
+      <Link to="/new" className="button primary big">
+        ルームを作成
+      </Link>
+      <Form
+        className="join-code"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (valid) void navigate({ to: "/room/$code", params: { code } });
         }}
       >
-        ルームを作る
-      </button>
-      {code && (
-        <p data-testid="room-code">
-          部屋番号{" "}
-          <Link to="/room/$code" params={{ code }}>
-            {code}
-          </Link>
-        </p>
-      )}
-      {error && <p role="alert">{error}</p>}
+        <TextField className="field" value={code} onChange={(value) => setCode(value.replace(/\D/g, "").slice(0, 4))}>
+          <Label>部屋番号で参加</Label>
+          <Input inputMode="numeric" autoComplete="off" placeholder="4桁の番号" />
+        </TextField>
+        <Button type="submit" className="button plain" isDisabled={!valid}>
+          参加する
+        </Button>
+      </Form>
+      <Disclosure className="rules">
+        <Heading>
+          <Button slot="trigger" className="rules-toggle">
+            遊び方
+          </Button>
+        </Heading>
+        <DisclosurePanel className="rules-panel">
+          <ol>
+            <li>カラオケで曲を流して、みんなで聞きます（歌いません）。</li>
+            <li>司会者が曲名を出すと、ワードのカードとオッズ（×3.5 など）が出ます。</li>
+            <li>
+              「BETスタート」から制限時間のあいだに、チップを選んでカードをタップして賭けます。ほかのチームの賭けも見えます。
+            </li>
+            <li>
+              答えの開示で、サビに出てきたワードに賭けたコインがオッズの倍率で戻ります。外れたコインはなくなります。
+            </li>
+            <li>決めた曲数を終えて、コインがいちばん多いチームの優勝です。</li>
+          </ol>
+          <p>
+            司会者は誰でもなれます。ゲーム画面右上のメニューで「司会者モード」をオンにしてください。コインはゲームの点数で、お金は扱いません。
+          </p>
+        </DisclosurePanel>
+      </Disclosure>
     </main>
   );
 }

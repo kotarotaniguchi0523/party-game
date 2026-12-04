@@ -1,13 +1,16 @@
 import { createRootRoute, HeadContent, Link, Outlet, Scripts } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import appCss from "../styles/app.css?url";
 
 export const Route = createRootRoute({
   head: () => ({
     meta: [
       { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "party-game" },
+      { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
+      { name: "theme-color", content: "#0d4a2c" },
+      { title: "歌詞ワード・ベッティング" },
     ],
+    links: [{ rel: "stylesheet", href: appCss }],
   }),
   component: () => (
     <RootDocument>
@@ -15,11 +18,11 @@ export const Route = createRootRoute({
     </RootDocument>
   ),
   notFoundComponent: () => (
-    <main>
+    <main className="page">
       <h1>ページが見つかりません</h1>
-      <p>
-        <Link to="/">トップへ戻る</Link>
-      </p>
+      <Link to="/" className="button plain">
+        トップへ戻る
+      </Link>
     </main>
   ),
 });

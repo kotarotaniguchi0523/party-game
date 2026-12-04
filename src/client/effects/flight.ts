@@ -16,8 +16,8 @@ export function flyChip(from: Element, to: Element, className: string) {
   outer.style.left = `${a.left + a.width / 2}px`;
   outer.style.top = `${a.top + a.height / 2}px`;
   chip.className = className;
-  outer.append(chip);
-  document.body.append(outer);
+  outer.appendChild(chip);
+  document.body.appendChild(outer);
 
   const duration = 300;
   const remove = () => outer.remove();

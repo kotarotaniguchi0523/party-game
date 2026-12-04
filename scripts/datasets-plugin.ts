@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import type { Plugin } from "vite";
 import { DATA_DIR, loadDatasets } from "./datasets.ts";
 
@@ -15,7 +16,8 @@ export function datasetsPlugin(): Plugin {
     load(id) {
       if (id !== RESOLVED) return;
       const { files, datasets, version } = loadDatasets(DATA_DIR);
-      for (const file of files) this.addWatchFile(file);
+      // 端末側の開発サーバーは相対パスを import として解決しようとして失敗するので、絶対パスで渡す
+      for (const file of files) this.addWatchFile(resolve(file));
       return `export const dataVersion = ${JSON.stringify(version)};\nexport const datasets = ${JSON.stringify(datasets)};\n`;
     },
   };

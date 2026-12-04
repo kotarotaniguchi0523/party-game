@@ -189,9 +189,6 @@ importers:
 
   .:
     dependencies:
-      '@pixi/sound':
-        specifier: ^6.0.3
-        version: 6.0.3(pixi.js@8.23.0)
       '@tanstack/react-router':
         specifier: ^1.170.46
         version: 1.170.46(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -1072,11 +1069,6 @@ packages:
   '@oxlint/plugins@1.96.0':
     resolution: {integrity: sha512-BeFxs0TMVwJgHRbGGRsnTqgCgs3nst0VcCirPJAlxxezvJekrL321ZIpyQ5TwP3QomZtYzeL494gys/kmeM1ZQ==}
     engines: {node: ^12.22.0 || ^14.17.0 || >=16.0.0}
-
-  '@pixi/sound@6.0.3':
-    resolution: {integrity: sha512-0amqDUMGgJsY13lN0mTHGBisSKkfWst1AauxeF8Opql/ZCo+5R4EfeKj5BT8JG+Vx9lQHWExoOB6Zl1exax56w==}
-    peerDependencies:
-      pixi.js: ^8.0.0
 
   '@polka/url@1.0.0-next.29':
     resolution: {integrity: sha512-wwQAWhWSuHaag8c4q/KN/vCoeOJYshAIvMQwD4GpSb3OiZklFfvAgmj0VCBBImRpuF/aFgIRzllXlVX93Jevww==}
@@ -3062,10 +3054,6 @@ snapshots:
     optional: true
 
   '@oxlint/plugins@1.96.0': {}
-
-  '@pixi/sound@6.0.3(pixi.js@8.23.0)':
-    dependencies:
-      pixi.js: 8.23.0
 
   '@polka/url@1.0.0-next.29': {}
 
