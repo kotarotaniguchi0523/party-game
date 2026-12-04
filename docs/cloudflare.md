@@ -1,6 +1,6 @@
 # Cloudflare Workers 設定と運用（無料プラン）
 
-Workers Free プランの範囲だけで動かす前提の設定です。数値は 2026-12-04 時点の公式ドキュメントによります。
+Workers Free プランの範囲だけで動かす前提の設定です。操作には Cloudflare CLI（`cf`）を使い、設定は `cloudflare.config.ts` に書きます（`wrangler.jsonc` は使いません）。数値は 2026-12-04 時点の公式ドキュメントによります。
 
 ## 構成
 
@@ -12,23 +12,25 @@ Workers Free プランの範囲だけで動かす前提の設定です。数値�
 | `LOG_LEVEL` | `info` | `debug` |
 
 - `public/` の静的ファイルは Worker を起動せずに配信されます（無料・無制限）。Worker が動くのは `/api/*` だけです。
-- バージョンごとの URL（`preview_urls`）は無効にしています。
+- バージョンごとの URL（`previewUrls`）は無効にしています。
+- 環境は `--mode` で切り替えます。指定なしが本番、`--mode staging` が検証です。
+- `wrangler.config.ts` は、`cf` が内部で使うバンドラー向けの設定（ソースマップと静的ファイルの場所）だけを持ちます。
 
 ## オブザーバビリティ
 
-`wrangler.jsonc` の `observability` で、ログ・トレース・Issues をすべて有効にしています。
+`cloudflare.config.ts` の `observability` で、ログ・トレース・Issues をすべて有効にしています。
 
 | 機能 | 見る場所 | 無料枠 |
 | --- | --- | --- |
 | Workers Logs | ダッシュボード > Workers > party-game > Observability | ログ・トレース・Issues の合計でアカウント全体 1 日 0.5 GB、7 日保持 |
 | Traces | 同上（Traces タブ） | 同上の枠を共有 |
 | Issues（エラーの自動グルーピング） | 同上（Issues タブ） | オープンベータ中は無料 |
-| リアルタイムログ | `npm run tail` | 無料。同時 10 クライアントまで、保存されない |
+| リアルタイムログ | `npm run tail`（`cf observability tail`） | 無料。Workers Logs が有効な Worker で使える |
 | メトリクス | ダッシュボード > Workers > party-game > Metrics | 無料 |
 
-- 1 日 0.5 GB を超えると、その日（UTC 0 時まで）の新しいログは**課金されずに破棄**されます。足りなくなったら `head_sampling_rate` を下げてください。
+- 1 日 0.5 GB を超えると、その日（UTC 0 時まで）の新しいログは**課金されずに破棄**されます。足りなくなったら `headSamplingRate` を下げてください。
 - ソースマップをアップロードするので、スタックトレースは TypeScript の行番号で表示されます。
-- URL のクエリ文字列はログに残しません（`redact_query_string`）。
+- URL のクエリ文字列はログに残しません（`redactQueryString`）。
 - 新しいエラーを検知すると、Cloudflare の通知（Real-Time Issue）がアカウントのメールアドレスに届きます。
 
 ### ログの書き方
@@ -82,12 +84,7 @@ log.error("failed to save score", error, { roomId });
 
 ### ルームやリアルタイム通信を足すとき
 
-無料プランで使えるのは SQLite バックエンドの Durable Objects だけです。`wrangler.jsonc` に次のように足します。
-
-```jsonc
-"durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "Room" }] },
-"exports": { "Room": { "type": "durable-object", "storage": "sqlite" } }
-```
+無料プランで使えるのは SQLite バックエンドの Durable Objects だけです。`cloudflare.config.ts` の `worker` に、クラスの宣言（`exports`）とバインディング（`env`）を足します。書き方は `cf/config` の型補完と公式ドキュメント（Durable Objects）で確認してください。ストレージは必ず SQLite を指定します。
 
 - WebSocket は Hibernation API（`ctx.acceptWebSocket`）を使ってください。通常の `accept()` は接続中ずっと稼働時間（GB-s）を消費します。
 - 受信メッセージは 20 通で 1 リクエストとして数えられます。
@@ -95,9 +92,9 @@ log.error("failed to save score", error, { roomId });
 
 ## 機密値と環境変数
 
-- 機密でない値は `wrangler.jsonc` の `vars`。環境には継承されないので、`env.staging` にも同じキーを書きます。
-- 機密値は `npx wrangler secret put <名前>`（検証は `--env staging`）。ローカルは `.dev.vars`（`.dev.vars.example` をコピー、コミットしない）。
-- 同じ名前の `vars` をデプロイすると secret が消えるので、名前を重ねないでください。
+- 機密でない値は `cloudflare.config.ts` の `env` に `bindings.text()` で書きます。環境ごとの違いは同じファイルの `modes` にまとめています。
+- 機密値は `cf workers secrets` のコマンドで Worker に登録します（引数は `npx cf workers secrets update --help` で確認）。ローカルは `.dev.vars`（`.dev.vars.example` をコピー、コミットしない）。
+- 機密値と同じ名前を `env` に書くと上書きされるので、名前を重ねないでください。
 
 ## デプロイ（GitHub Actions）
 
@@ -107,13 +104,13 @@ log.error("failed to save score", error, { roomId });
 
 Secrets が未登録のあいだ、Deploy ワークフローは警告を出してスキップします。
 
-注意: ダッシュボードだけで変えた設定（オブザーバビリティ、workers.dev の有効・無効など）は、次の `wrangler deploy` で `wrangler.jsonc` の内容に戻ります。設定は必ずこのファイルで変えてください。
+注意: ダッシュボードだけで変えた設定（オブザーバビリティ、workers.dev の有効・無効など）は、次の `cf deploy` で `cloudflare.config.ts` の内容に戻ります。設定は必ずこのファイルで変えてください。
 
 ## 有料プラン（Workers Paid、月 5 ドル〜）でないとできないこと
 
 - Tail Workers、Workers Logpush（ログを外部ストレージへ継続的に送る）
 - ログの取り込み量の追加（無料は 1 日 0.5 GB で打ち切り）
-- CPU 時間の引き上げ（`limits.cpu_ms`。無料は 10 ms 固定）
+- CPU 時間の引き上げ（無料は 10 ms 固定）
 - 1 日 10 万リクエストを超える利用、サブリクエスト 50 超
 - キー・バリュー型バックエンドの Durable Objects
 - PagerDuty への通知（Business 以上）

@@ -2,7 +2,7 @@
 
 懇親会用の水ダウで見られた歌のやつができる
 
-Cloudflare Workers（無料プラン）で動かします。設定の考え方・無料枠の上限・運用手順は [docs/cloudflare.md](docs/cloudflare.md) にまとめています。
+Cloudflare Workers（無料プラン）で動かします。操作には Cloudflare CLI（`cf`）を使います。設定の考え方・無料枠の上限・運用手順は [docs/cloudflare.md](docs/cloudflare.md) にまとめています。
 
 ## 開発
 
