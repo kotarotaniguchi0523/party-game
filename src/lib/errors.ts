@@ -1,18 +1,16 @@
-import type { ContentfulStatusCode } from "hono/utils/http-status";
-
 /**
  * 想定内のエラー（入力不正・見つからない・混雑など）。
- * これを throw すると onError が status と code をそのまま JSON で返す。
+ * これを throw すると API のエラー処理が status と code をそのまま JSON で返す。
  * 想定外のエラーはすべて 500 になり、詳細はログにだけ残る。
  */
 export class AppError extends Error {
-  readonly status: ContentfulStatusCode;
+  readonly status: number;
   readonly code: string;
   /** クライアントに見せてよい追加情報だけを入れる */
   readonly details?: Record<string, unknown>;
 
   constructor(
-    status: ContentfulStatusCode,
+    status: number,
     code: string,
     message: string,
     options?: { details?: Record<string, unknown>; cause?: unknown },

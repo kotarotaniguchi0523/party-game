@@ -1,0 +1,113 @@
+import * as v from "valibot";
+import { ChipSchema, NicknameSchema, RoomCodeSchema, SettingsSchema, type Settings } from "./rules";
+
+export type Phase = "lobby" | "waiting" | "titleShown" | "betting" | "locked" | "revealed" | "finished" | "closed";
+
+/** `coins` はいま使える残高（賭けた分はもう引いてある）。 */
+export type Team = { id: string; name: string; coins: number };
+/** メンバー1人が端末1台。 */
+export type Member = { id: string; nickname: string; teamId: string };
+/** チップ1枚。 */
+export type Bet = { opId: string; memberId: string; teamId: string; wordId: string; amount: number };
+/** `deltas` はチームごとの、その曲での増減（払い戻し − 賭けた合計）。 */
+export type RoundResult = { answers: string[]; deltas: Record<string, number> };
+export type FinalStats = {
+  /** 当たった中でいちばんオッズが高かったワード。 */
+  bestHit: { teamId: string; artistId: string; wordId: string; odds: number } | null;
+  /** 1曲でいちばん増やしたチーム。 */
+  bestRound: { teamId: string; delta: number; round: number } | null;
+};
+export type DemoView = {
+  phase: "practicing" | "practiceRevealed";
+  /** チームごとの練習用の残高。 */
+  coins: Record<string, number>;
+  bets: Bet[];
+  result: RoundResult | null;
+};
+
+export type RoomView = {
+  code: string;
+  /** 局面か歌手が変わるたびに1つ上がる。司会者の操作の二重押しを防ぐ。 */
+  version: number;
+  /** サーバーに入っているデータセットの版。端末の版と違えば読み込み直してもらう。 */
+  dataVersion: string;
+  phase: Phase;
+  settings: Settings;
+  teams: Team[];
+  members: Member[];
+  artistId: string | null;
+  /** いまの曲（titleShown から revealed まで）。 */
+  songId: string | null;
+  /** いまの曲が何曲目か（1から）。開示した曲数 + いまの曲。 */
+  round: number;
+  /** 開示まで済んだ曲。もう選べない。 */
+  playedSongIds: string[];
+  /** 締切時刻（サーバーの時計、ミリ秒）。betting のときだけ。 */
+  deadline: number | null;
+  /** いまの曲に置かれたチップ（betting、locked、revealed）。 */
+  bets: Bet[];
+  /** revealed のときだけ。 */
+  result: RoundResult | null;
+  /** finished と closed のときだけ。 */
+  final: FinalStats | null;
+  /** デモを開いているあいだだけ。下にある本番の局面は変わらない。 */
+  demo: DemoView | null;
+};
+
+/** 参加証。端末の localStorage に置き、つなぎ直しに使う。 */
+export type Pass = { code: string; memberId: string; token: string };
+
+export type BetOp = { kind: "place"; bet: Bet } | { kind: "undo"; opId: string; target: string };
+export type BetRejectReason = "insufficient" | "closed" | "notYours" | "invalid";
+export type AdminRejectReason = "stale" | "invalid";
+
+export type ServerMessage =
+  | { type: "room.snapshot"; serverNow: number; view: RoomView; you: { memberId: string } }
+  | { type: "bet.applied"; op: BetOp; teamId: string; coins: number; demo: boolean }
+  | { type: "bet.rejected"; opId: string; reason: BetRejectReason }
+  | { type: "admin.rejected"; version: number; reason: AdminRejectReason };
+
+const IdSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(64));
+const kind = <const K extends string>(k: K) => v.object({ kind: v.literal(k) });
+
+export const AdminActionSchema = v.variant("kind", [
+  v.object({ kind: v.literal("updateSettings"), settings: SettingsSchema }),
+  kind("addTeam"),
+  kind("startGame"),
+  v.object({ kind: v.literal("changeArtist"), artistId: IdSchema }),
+  v.object({ kind: v.literal("showTitle"), songId: IdSchema }),
+  kind("betStart"),
+  kind("abort"),
+  kind("reveal"),
+  kind("undo"),
+  v.object({ kind: v.literal("nextSong"), songId: IdSchema }),
+  kind("final"),
+  kind("end"),
+  kind("playAgain"),
+  kind("close"),
+  kind("demoStart"),
+  kind("demoReveal"),
+  kind("demoRetry"),
+  kind("demoEnd"),
+]);
+export type AdminAction = v.InferOutput<typeof AdminActionSchema>;
+
+export const ClientMessageSchema = v.variant("type", [
+  v.object({ type: v.literal("bet.place"), opId: IdSchema, wordId: IdSchema, amount: ChipSchema }),
+  v.object({ type: v.literal("bet.undo"), opId: IdSchema, target: IdSchema }),
+  v.object({
+    type: v.literal("member.update"),
+    nickname: v.optional(NicknameSchema),
+    teamId: v.optional(IdSchema),
+  }),
+  v.object({ type: v.literal("admin"), expectedVersion: v.number(), action: AdminActionSchema }),
+]);
+export type ClientMessage = v.InferOutput<typeof ClientMessageSchema>;
+
+export const CreateRoomInputSchema = SettingsSchema;
+export const PeekRoomInputSchema = v.object({ code: RoomCodeSchema });
+export const JoinRoomInputSchema = v.object({ code: RoomCodeSchema, nickname: NicknameSchema, teamId: IdSchema });
+
+export type RoomPeek = { phase: Phase; teams: { id: string; name: string; memberCount: number }[] };
+export type PeekRoomResult = RoomPeek | { error: "notFound" };
+export type JoinRoomResult = { pass: Pass; nickname: string } | { error: "notFound" | "started" | "invalid" };

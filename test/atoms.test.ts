@@ -1,0 +1,249 @@
+import { createStore } from "jotai/vanilla";
+import { beforeEach, describe, expect, it } from "vitest";
+import * as atoms from "../src/client/atoms";
+import type { Dataset } from "../src/shared/dataset";
+import type { Bet, ClientMessage, RoomView, ServerMessage } from "../src/shared/protocol";
+import { DEFAULT_SETTINGS } from "../src/shared/rules";
+
+const dataset: Dataset = {
+  schemaVersion: 1,
+  artist: { id: "a", name: "歌手A" },
+  words: [
+    { id: "w1", text: "夏", odds: 2 },
+    { id: "w2", text: "涙", odds: 3.5 },
+    { id: "w3", text: "自転車", odds: 14 },
+  ],
+  songs: [
+    { id: "s1", title: "曲1", answers: ["w1"], board: ["w1", "w2"] },
+    { id: "s2", title: "曲2", answers: ["w3"] },
+  ],
+};
+
+const base: RoomView = {
+  code: "1234",
+  version: 3,
+  dataVersion: "v1",
+  phase: "betting",
+  settings: DEFAULT_SETTINGS,
+  teams: [
+    { id: "t1", name: "チーム1", coins: 1000 },
+    { id: "t2", name: "チーム2", coins: 1000 },
+  ],
+  members: [
+    { id: "m1", nickname: "たろう", teamId: "t1" },
+    { id: "m2", nickname: "はなこ", teamId: "t2" },
+  ],
+  artistId: "a",
+  songId: "s1",
+  round: 1,
+  playedSongIds: [],
+  deadline: 10_000,
+  bets: [],
+  result: null,
+  final: null,
+  demo: null,
+};
+
+const bet = (opId: string, memberId: string, wordId: string, amount: number): Bet => ({
+  opId,
+  memberId,
+  teamId: memberId === "m1" ? "t1" : "t2",
+  wordId,
+  amount,
+});
+
+function setup(view: RoomView = base) {
+  const store = createStore();
+  const sent: ClientMessage[] = [];
+  store.set(atoms.data, { version: "v1", datasets: [dataset] });
+  store.set(atoms.outbox, { post: (message) => sent.push(message) });
+  const receive = (message: ServerMessage) => store.set(atoms.receive, message);
+  const snapshot = (next: RoomView) =>
+    receive({ type: "room.snapshot", serverNow: Date.now(), view: next, you: { memberId: "m1" } });
+  snapshot(view);
+  return { store, sent, receive, snapshot };
+}
+
+describe("atoms", () => {
+  let room: ReturnType<typeof setup>;
+  beforeEach(() => {
+    room = setup();
+  });
+
+  it("最初の局面でつながり、盤面は曲の board になる", () => {
+    const { store } = room;
+    expect(store.get(atoms.connection)).toBe("live");
+    expect(store.get(atoms.board).map((word) => word.id)).toEqual(["w1", "w2"]);
+    expect(store.get(atoms.screen)).toBe("board");
+    expect(store.get(atoms.myTeam)?.id).toBe("t1");
+    expect(store.get(atoms.dataStale)).toBe(false);
+  });
+
+  it("タップしたチップは返事を待たずに積まれ、残高から引かれる", () => {
+    const { store, sent, receive } = room;
+    store.set(atoms.selectedChip, 100);
+    store.set(atoms.placeBet, "w1");
+    const [message] = sent;
+    expect(message).toMatchObject({ type: "bet.place", wordId: "w1", amount: 100 });
+    expect(store.get(atoms.cardStack("w1"))).toMatchObject([{ teamId: "t1", amount: 100, pending: true }]);
+    expect(store.get(atoms.spendable)).toBe(900);
+
+    const opId = (message as Extract<ClientMessage, { type: "bet.place" }>).opId;
+    receive({
+      type: "bet.applied",
+      op: { kind: "place", bet: bet(opId, "m1", "w1", 100) },
+      teamId: "t1",
+      coins: 900,
+      demo: false,
+    });
+    expect(store.get(atoms.pendingOps)).toEqual([]);
+    expect(store.get(atoms.cardStack("w1"))).toMatchObject([{ opId, pending: false }]);
+    expect(store.get(atoms.spendable)).toBe(900);
+  });
+
+  it("却下されたチップは手元へ戻り、理由が出る", () => {
+    const { store, sent, receive } = room;
+    store.set(atoms.placeBet, "w2");
+    const opId = (sent[0] as Extract<ClientMessage, { type: "bet.place" }>).opId;
+    receive({ type: "bet.rejected", opId, reason: "closed" });
+    expect(store.get(atoms.cardStack("w2"))).toEqual([]);
+    expect(store.get(atoms.spendable)).toBe(1000);
+    expect(store.get(atoms.notice)?.text).toBe("受付は終わりました");
+  });
+
+  it("残高を超えるチップは送らない", () => {
+    const { store, sent } = setup({ ...base, teams: [{ id: "t1", name: "チーム1", coins: 40 }] });
+    store.set(atoms.selectedChip, 50);
+    store.set(atoms.placeBet, "w1");
+    expect(sent).toEqual([]);
+    expect(store.get(atoms.notice)?.text).toBe("コインが足りません");
+    store.set(atoms.selectedChip, 10);
+    for (let i = 0; i < 5; i++) store.set(atoms.placeBet, "w1");
+    expect(sent).toHaveLength(4);
+  });
+
+  it("ほかのチームのチップが届いても、変わっていないカードは同じ配列のまま", () => {
+    const { store, receive } = room;
+    const before = store.get(atoms.cardStack("w1"));
+    receive({
+      type: "bet.applied",
+      op: { kind: "place", bet: bet("x1", "m2", "w2", 50) },
+      teamId: "t2",
+      coins: 950,
+      demo: false,
+    });
+    expect(store.get(atoms.cardStack("w1"))).toBe(before);
+    expect(store.get(atoms.cardStack("w2"))).toMatchObject([{ teamId: "t2", amount: 50 }]);
+    expect(store.get(atoms.ranking).map(({ team, rank }) => [team.id, rank])).toEqual([
+      ["t1", 1],
+      ["t2", 2],
+    ]);
+  });
+
+  it("取り消しは自分の最後の1枚で、返事が来るまで取り消し中として見せる", () => {
+    const { store, sent, receive } = setup({
+      ...base,
+      bets: [bet("a", "m1", "w1", 10), bet("b", "m2", "w1", 10), bet("c", "m1", "w2", 50)],
+    });
+    expect(store.get(atoms.lastChip)?.opId).toBe("c");
+    store.set(atoms.undoLast);
+    expect(sent[0]).toMatchObject({ type: "bet.undo", target: "c" });
+    expect(store.get(atoms.cardStack("w2"))).toMatchObject([{ opId: "c", pending: true }]);
+    expect(store.get(atoms.lastChip)?.opId).toBe("a");
+
+    const opId = (sent[0] as Extract<ClientMessage, { type: "bet.undo" }>).opId;
+    receive({ type: "bet.applied", op: { kind: "undo", opId, target: "c" }, teamId: "t1", coins: 990, demo: false });
+    expect(store.get(atoms.cardStack("w2"))).toEqual([]);
+    expect(store.get(atoms.myTeam)?.coins).toBe(990);
+  });
+
+  it("受付中でなければ置けず、取り消しもできない", () => {
+    const { store, sent } = setup({ ...base, phase: "locked", deadline: null, bets: [bet("a", "m1", "w1", 10)] });
+    store.set(atoms.placeBet, "w1");
+    store.set(atoms.undoLast);
+    expect(sent).toEqual([]);
+    expect(store.get(atoms.lastChip)).toBeNull();
+  });
+
+  it("つなぎ直したら、局面に入っていない返事待ちを手元へ戻す", () => {
+    const { store, sent, snapshot } = room;
+    store.set(atoms.placeBet, "w1");
+    store.set(atoms.placeBet, "w2");
+    const kept = (sent[0] as Extract<ClientMessage, { type: "bet.place" }>).opId;
+    store.set(atoms.connection, "reconnecting");
+    expect(store.get(atoms.canBet)).toBe(false);
+    snapshot({
+      ...base,
+      bets: [bet(kept, "m1", "w1", 10)],
+      teams: [{ id: "t1", name: "チーム1", coins: 990 }, base.teams[1]!],
+    });
+    expect(store.get(atoms.pendingOps)).toEqual([]);
+    expect(store.get(atoms.cardStack("w1"))).toMatchObject([{ opId: kept, pending: false }]);
+    expect(store.get(atoms.cardStack("w2"))).toEqual([]);
+    expect(store.get(atoms.spendable)).toBe(990);
+  });
+
+  it("つながっているあいだに届いた局面では、返事待ちを消さない", () => {
+    const { store, snapshot } = room;
+    store.set(atoms.placeBet, "w1");
+    snapshot({ ...base, members: [...base.members, { id: "m3", nickname: "じろう", teamId: "t2" }] });
+    expect(store.get(atoms.pendingOps)).toHaveLength(1);
+  });
+
+  it("デモ中は練習用の台帳と残高を使い、本番の残高は変わらない", () => {
+    const { store, sent, receive } = setup({
+      ...base,
+      phase: "waiting",
+      songId: null,
+      deadline: null,
+      demo: { phase: "practicing", coins: { t1: 1000, t2: 1000 }, bets: [], result: null },
+    });
+    expect(store.get(atoms.screen)).toBe("board");
+    expect(store.get(atoms.board).map((word) => word.id)).toContain("d1");
+    store.set(atoms.selectedChip, 500);
+    store.set(atoms.placeBet, "d1");
+    const opId = (sent[0] as Extract<ClientMessage, { type: "bet.place" }>).opId;
+    receive({
+      type: "bet.applied",
+      op: { kind: "place", bet: bet(opId, "m1", "d1", 500) },
+      teamId: "t1",
+      coins: 500,
+      demo: true,
+    });
+    expect(store.get(atoms.myTeam)?.coins).toBe(500);
+    expect(store.get(atoms.snapshot)?.teams[0]?.coins).toBe(1000);
+    expect(store.get(atoms.cardStack("d1"))).toHaveLength(1);
+  });
+
+  it("大事な操作は確認を挟み、送るときは版番号を付ける", () => {
+    const { store, sent, receive, snapshot } = setup({ ...base, phase: "locked", deadline: null });
+    store.set(atoms.requestAdmin, { kind: "reveal" });
+    expect(sent).toEqual([]);
+    expect(store.get(atoms.confirm)).toEqual({ kind: "reveal" });
+    store.set(atoms.admin, { kind: "reveal" });
+    expect(sent).toEqual([{ type: "admin", expectedVersion: 3, action: { kind: "reveal" } }]);
+    expect(store.get(atoms.confirm)).toBeNull();
+
+    store.set(atoms.requestAdmin, { kind: "abort" });
+    expect(sent).toHaveLength(1); // 返事待ちのあいだは送らない
+    receive({ type: "admin.rejected", version: 4, reason: "stale" });
+    expect(store.get(atoms.notice)?.text).toBe("ほかの人が先に進めました");
+    store.set(atoms.requestAdmin, { kind: "abort" });
+    expect(sent).toHaveLength(2);
+    snapshot({ ...base, phase: "titleShown", version: 4, deadline: null });
+    expect(store.get(atoms.adminBusy)).toBe(false);
+  });
+
+  it("局面が進んだら、開いていた確認ダイアログを閉じる", () => {
+    const { store, snapshot } = setup({ ...base, phase: "locked", deadline: null });
+    store.set(atoms.requestAdmin, { kind: "reveal" });
+    snapshot({ ...base, phase: "revealed", version: 4, deadline: null, result: { answers: ["w1"], deltas: {} } });
+    expect(store.get(atoms.confirm)).toBeNull();
+    expect(store.get(atoms.screen)).toBe("roundResult");
+  });
+
+  it("データセットの版がサーバーと違えば知らせる", () => {
+    const { store } = setup({ ...base, dataVersion: "v2" });
+    expect(store.get(atoms.dataStale)).toBe(true);
+  });
+});

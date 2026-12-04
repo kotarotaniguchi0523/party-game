@@ -1,0 +1,21 @@
+packages:
+  - "."
+
+# プラグインにも Vite+ の Vite 本体と Vitest を使わせ、二重に読み込まれないようにする
+overrides:
+  vite: "npm:@voidzero-dev/vite-plus-core@8.4.0"
+  vitest: "5.1.2"
+
+# インストール時にスクリプトの実行を許すパッケージ
+allowBuilds:
+  esbuild: true
+  workerd: true
+
+minimumReleaseAgeExclude:
+  - "@cloudflare/build-output-utils@1.0.0-rc.8"
+  - "@cloudflare/config@1.0.0-rc.7"
+  - "@cloudflare/runtime-types@0.1.38"
+  - "@cloudflare/vite-plugin@2.0.0-rc.9"
+  - "@cloudflare/vitest-plugin@1.10.3"
+  - miniflare@5.20261201.0-beta
+  - valibot@1.6.0

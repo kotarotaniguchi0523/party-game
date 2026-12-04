@@ -1,20 +1,30 @@
 import { env, SELF } from "cloudflare:test";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { createApp } from "../src/index";
-import { AppError } from "../src/lib/errors";
-import { createLogger, serializeError } from "../src/lib/logger";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { AppError } from "../../src/lib/errors";
+import { createLogger, serializeError } from "../../src/lib/logger";
+import { type ApiRoutes, apiRoutes } from "../../src/server/api";
+import { createFetchHandler } from "../../src/server/handler";
 
+// 1 リクエスト 1 行のアクセスログ（console.log）でテストの出力を埋めない
+beforeEach(() => vi.spyOn(console, "log").mockImplementation(() => {}));
 afterEach(() => vi.restoreAllMocks());
+
+const noStart = () => new Response("start", { status: 200 });
+
+/** API の経路を足した入口をその場で作る（わざと失敗する経路でエラー処理を確かめる） */
+const handlerWith = (routes: ApiRoutes) => createFetchHandler(noStart, { ...apiRoutes, ...routes });
 
 describe("API", () => {
   it("health は環境名とリクエスト ID を返す", async () => {
-    const res = await SELF.fetch("https://example.com/api/health");
+    const res = await SELF.fetch("https://example.com/api/health", { headers: { "cf-ray": "ray-1" } });
     expect(res.status).toBe(200);
-    expect(res.headers.get("x-request-id")).toBeTruthy();
+    expect(res.headers.get("x-request-id")).toBe("ray-1");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     expect(await res.json()).toMatchObject({ ok: true, environment: "production" });
   });
 
   it("存在しない API は JSON の 404 を返す", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     const res = await SELF.fetch("https://example.com/api/nope");
     expect(res.status).toBe(404);
     expect(await res.json()).toMatchObject({ error: { code: "not_found" } });
@@ -45,15 +55,47 @@ describe("API", () => {
   });
 });
 
+describe("入口", () => {
+  it("API 以外は TanStack Start にリクエスト ID を context で渡す", async () => {
+    const res = await SELF.fetch("https://example.com/room/0421", { headers: { "cf-ray": "ray-2" } });
+    expect(await res.json()).toEqual({ start: true, path: "/room/0421", context: { requestId: "ray-2" } });
+    expect(res.headers.get("x-request-id")).toBe("ray-2");
+    expect(res.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
+  });
+
+  it("サーバー関数に 16KB を超える中身は渡さない", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const res = await SELF.fetch("https://example.com/_serverFn/abc", { method: "POST", body: "x".repeat(17 * 1024) });
+    expect(res.status).toBe(413);
+    expect(await res.json()).toMatchObject({ error: { code: "payload_too_large" } });
+  });
+
+  it("ルームの WebSocket は同じサイトからだけつなぎ、挨拶を受け取る", async () => {
+    const url = "https://example.com/parties/room/0421";
+    const foreign = await SELF.fetch(url, { headers: { upgrade: "websocket", origin: "https://evil.example" } });
+    expect(foreign.status).toBe(403);
+
+    const res = await SELF.fetch(url, { headers: { upgrade: "websocket", origin: "https://example.com" } });
+    expect(res.status).toBe(101);
+    const ws = res.webSocket!;
+    const hello = new Promise<unknown>((resolve) =>
+      ws.addEventListener("message", (e) => resolve(JSON.parse(String(e.data)))),
+    );
+    ws.accept();
+    expect(await hello).toMatchObject({ type: "hello", room: "0421" });
+    ws.close();
+  });
+});
+
 describe("エラーハンドリング", () => {
   it("想定外の例外は詳細を隠した 500 になり、スタックはログに残る", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const app = createApp((a) =>
-      a.get("/api/__test/crash", () => {
+    const handler = handlerWith({
+      "GET /api/__test/crash": () => {
         throw new Error("secret detail");
-      }),
-    );
-    const res = await app.request("/api/__test/crash", {}, env);
+      },
+    });
+    const res = await handler(new Request("https://example.com/api/__test/crash"), env);
     expect(res.status).toBe(500);
     const body = (await res.json()) as { error: { code: string; message: string; requestId: string } };
     expect(body.error.code).toBe("internal_error");
@@ -72,17 +114,25 @@ describe("エラーハンドリング", () => {
   it("AppError は status と code をそのまま返し、4xx は error ログにしない", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    const app = createApp((a) =>
-      a.get("/api/__test/full", () => {
+    const handler = handlerWith({
+      "GET /api/__test/full": () => {
         throw new AppError(409, "room_full", "満員です", { details: { capacity: 8 } });
-      }),
-    );
-    const res = await app.request("/api/__test/full", {}, env);
+      },
+    });
+    const res = await handler(new Request("https://example.com/api/__test/full"), env);
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({
       error: { code: "room_full", message: "満員です", details: { capacity: 8 } },
     });
     expect(error).not.toHaveBeenCalled();
+  });
+
+  it("連打対策のバインディングが落ちていても API は止めない", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const broken = { ...env, API_RATE_LIMITER: { limit: () => Promise.reject(new Error("down")) } } as unknown as Env;
+    const res = await createFetchHandler(noStart)(new Request("https://example.com/api/health"), broken);
+    expect(res.status).toBe(200);
+    expect(warn).toHaveBeenCalledWith(expect.objectContaining({ message: "rate limiter unavailable" }));
   });
 });
 
