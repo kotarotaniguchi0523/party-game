@@ -229,15 +229,13 @@ describe("1曲の流れ", () => {
     expect(core.view().bets.map((b) => b.opId)).toEqual(["a:1"]);
   });
 
-  it("同じ操作番号が2回届いたら二重に適用せず、前の結果を送った端末にだけ返す", () => {
+  it("置いたチップと同じ操作番号がまた届いたら二重に置かず、同じ結果を送った端末にだけ返す", () => {
     const { core, alice } = bettingRoom();
     const first = core.handle(alice, place("a:1", "a-summer", 100));
     const again = core.handle(alice, place("a:1", "a-summer", 100));
     expect(again).toEqual([{ to: { memberId: alice }, message: first[0]!.message }]);
     expect(core.view().teams[0]!.coins).toBe(900);
 
-    const rejected = core.handle(alice, place("a:2", "a-sky", 100));
-    expect(core.handle(alice, place("a:2", "a-summer", 100))).toEqual(rejected);
     expect(core.view().bets).toHaveLength(1);
   });
 

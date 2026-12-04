@@ -12,6 +12,9 @@ type Who = { memberId: string; token: string };
 /** 届いたメッセージ。JSON の文字列でなければ捨てる。 */
 const IncomingSchema = v.pipe(v.string(), v.parseJson(), ClientMessageSchema);
 const deps: RoomCoreDeps = { datasets, dataVersion, now: Date.now, newId: () => crypto.randomUUID() };
+/** 接続に付ける札。メンバーの ID は UUID なので、それより長いものは付けない（札は 256 文字まで）。 */
+const MEMBER_ID_MAX = 64;
+const memberTag = (memberId: string) => `member:${memberId}`;
 /** これだけ操作がなければ、同じ部屋番号を新しいルームに使ってよい。 */
 const STALE_MS = 12 * 60 * 60 * 1000;
 
@@ -39,7 +42,8 @@ export class Room extends Server<Env> {
 
   /** 送った人にだけ返せるよう、接続にメンバーの ID を付ける。確かめるのは onConnect。 */
   getConnectionTags(_connection: Connection, ctx: ConnectionContext): string[] {
-    return [new URL(ctx.request.url).searchParams.get("memberId") ?? ""];
+    const memberId = new URL(ctx.request.url).searchParams.get("memberId");
+    return memberId && memberId.length <= MEMBER_ID_MAX ? [memberTag(memberId)] : [];
   }
 
   onConnect(connection: Connection<Who>, ctx: ConnectionContext): void {
@@ -94,7 +98,7 @@ export class Room extends Server<Env> {
     for (const { to, message } of out) {
       const text = JSON.stringify(message);
       if (to === "all") this.broadcast(text);
-      else for (const connection of this.getConnections(to.memberId)) connection.send(text);
+      else for (const connection of this.getConnections(memberTag(to.memberId))) connection.send(text);
     }
     this.#touchedAt = Date.now();
     this.ctx.storage.kv.put<Stored>("room", { saved: core.save(), touchedAt: this.#touchedAt });

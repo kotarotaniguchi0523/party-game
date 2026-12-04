@@ -110,7 +110,11 @@ export const teamIds = selectAtom(
 
 export const me = atom((get) => get(members)?.find((member) => member.id === get(myId)) ?? null);
 export const myTeam = atom((get) => get(teams).find((team) => team.id === get(me)?.teamId) ?? null);
-export const ranking = atom((get) => rank(get(teams)));
+/** 順位表。メンバーのいないチームは載せない。 */
+export const ranking = atom((get) => {
+  const joined = new Set(get(members)?.map((m) => m.teamId));
+  return rank(get(teams).filter((team) => joined.has(team.id)));
+});
 
 /** いまの盤面に並べるワード。曲が変わったときだけ作り直す。 */
 export const board = atom((get) => {
@@ -173,16 +177,18 @@ export const myStake = atom((get) => {
   return sum;
 });
 
-/** 開示した曲で自チームに戻ったコインと、演出の段階。大穴は盤面でいちばん高いオッズのワードを当てたとき。 */
+/** 開示した曲で自チームが増やしたコイン（賭けた分を引いた差し引き）と、演出の段階。増えていなければ演出はしない。大穴は盤面でいちばん高いオッズのワードを当てたとき。 */
 export const myWin = atom((get): { coins: number; tier: WinTier } | null => {
   const settled = get(result);
   const words = get(board);
   const teamId = get(me)?.teamId;
   if (!settled || words.length === 0 || !teamId) return null;
-  const coins = settled.payouts[teamId] ?? 0;
+  const coins = Math.max(0, settled.deltas[teamId] ?? 0);
   const top = words.reduce((a, b) => (b.odds > a.odds ? b : a));
   const jackpot =
-    settled.answers.includes(top.id) && get(bets).some((bet) => bet.teamId === teamId && bet.wordId === top.id);
+    coins > 0 &&
+    settled.answers.includes(top.id) &&
+    get(bets).some((bet) => bet.teamId === teamId && bet.wordId === top.id);
   const tier = jackpot ? "jackpot" : coins >= 1000 ? "large" : coins >= 300 ? "medium" : coins > 0 ? "small" : "none";
   return { coins, tier };
 });

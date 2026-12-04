@@ -16,7 +16,7 @@ import type {
 } from "../shared/protocol";
 import { GRACE_MS, NicknameSchema, type Settings } from "../shared/rules";
 import { demoMachine } from "./demo-machine";
-import type { Ledger } from "./room-ledger";
+import { rejected, type Ledger } from "./room-ledger";
 import { createRoomMachine, finalStats, type RoomContext, type RoomMachine } from "./room-machine";
 
 export type Outgoing = { to: "all" | { memberId: string }; message: ServerMessage };
@@ -106,7 +106,7 @@ export class RoomCore {
       artistId: c.artistId,
       songId: c.songId,
       round: c.rounds.length + (playing ? 1 : 0),
-      playedSongIds: c.rounds.map((r) => r.songId),
+      playedSongIds: c.rounds.filter((r) => r.artistId === c.artistId).map((r) => r.songId),
       deadline: c.deadline,
       bets: c.bets,
       // 開示の結果は賭けと曲から決まるので、持たずにその都度出す
@@ -186,14 +186,22 @@ export class RoomCore {
   }
 
   private bet(memberId: string, message: Extract<ClientMessage, { type: "bet.place" | "bet.undo" }>): Outgoing[] {
-    const { ops } = (this.demo ?? this.room).context;
-    if (Object.hasOwn(ops, message.opId)) return [{ to: { memberId }, message: ops[message.opId]! }];
+    const demo = this.demo !== null;
+    const before = (this.demo ?? this.room).context;
     const { teamId } = this.room.context.members.find((m) => m.id === memberId)!;
+    // 同じ操作番号のチップがもう置かれていたら、置き直さずに同じ結果を返す
+    const bet = message.type === "bet.place" && before.bets.find((b) => b.opId === message.opId);
+    if (bet) {
+      const coins = before.coins[bet.teamId] ?? 0;
+      const applied = { type: "bet.applied", op: { kind: "place", bet }, teamId: bet.teamId, coins, demo } as const;
+      return [{ to: { memberId }, message: applied }];
+    }
     const event = { ...message, memberId, teamId };
-    if (this.demo) this.demo = transition(demoMachine, this.demo, event)[0];
-    else this.room = transition(this.machine, this.room, event)[0];
-    // 受付中でない局面でも、根の遷移が却下を記録するので結果は必ずある
-    const outcome = (this.demo ?? this.room).context.ops[message.opId]!;
+    const handled = this.demo
+      ? !isUnhandled(this.demo, ([this.demo] = transition(demoMachine, this.demo, event)))
+      : this.step(event);
+    // 受付中でない局面は機械が受け付けない。記録せずに断る
+    const outcome = handled ? (this.demo ?? this.room).context.last! : rejected(message.opId, "closed");
     return [{ to: outcome.type === "bet.applied" ? "all" : { memberId }, message: outcome }];
   }
 

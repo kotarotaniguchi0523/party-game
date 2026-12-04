@@ -3,16 +3,7 @@ import { DEMO_DATASET, DEMO_SONG } from "../shared/demo";
 import { boardOf } from "../shared/dataset";
 import { settleRound } from "../shared/payout";
 import { DEMO_COINS } from "../shared/rules";
-import {
-  addPayouts,
-  coinsFor,
-  placeBet,
-  rejectClosed,
-  undoBet,
-  type Ledger,
-  type PlaceEvent,
-  type UndoEvent,
-} from "./room-ledger";
+import { addPayouts, coinsFor, placeBet, undoBet, type Ledger, type PlaceEvent, type UndoEvent } from "./room-ledger";
 
 const DEMO_BOARD = boardOf(DEMO_DATASET, DEMO_SONG);
 
@@ -32,8 +23,7 @@ export const demoMachine = createMachine({
       demoRetry: types<{}>(),
     },
   },
-  context: ({ input }) => ({ ops: {}, ...fresh(input.teamIds) }),
-  on: { "bet.place": rejectClosed, "bet.undo": rejectClosed },
+  context: ({ input }) => ({ last: null, ...fresh(input.teamIds) }),
   initial: "practicing",
   states: {
     practicing: {

@@ -60,7 +60,7 @@ export default defineConfig((ctx) => {
         // サーバー関数の連打対策（ロケーション単位の概算）。ルームを作るたびに Durable Object を使うので無料枠を守る
         API_RATE_LIMITER: bindings.rateLimit({
           namespace: mode.rateLimitNamespace,
-          simple: { limit: 120, period: 60 },
+          simple: { limit: 600, period: 60 },
         }),
         ASSETS: bindings.assets(),
         // サーバー関数と WebSocket からルームへ届く口。WebSocket の URL はこの名前から決まる（ROOM → /parties/room/{部屋番号}）

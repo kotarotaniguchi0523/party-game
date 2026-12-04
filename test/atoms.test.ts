@@ -288,17 +288,17 @@ describe("atoms", () => {
     expect(store.get(atoms.myStake)).toBe(10);
   });
 
-  it("開示した曲で戻ったコインから演出の段階を決め、いちばん高いオッズの的中は大穴", () => {
+  it("開示した曲で増えたコインから演出の段階を決め、いちばん高いオッズの的中は大穴", () => {
     const revealed = (bets: Bet[], answers: string[]) => {
       const result = settleRound(bets, dataset, { id: "s2", title: "曲2", answers });
       return setup({ ...base, phase: "revealed", songId: "s2", deadline: null, bets, result });
     };
     expect(revealed([bet("a", "m1", "w1", 100)], ["w3"]).store.get(atoms.myWin)).toEqual({ coins: 0, tier: "none" });
-    expect(revealed([bet("a", "m1", "w1", 100)], ["w1"]).store.get(atoms.myWin)).toEqual({ coins: 200, tier: "small" });
-    expect(revealed([bet("a", "m1", "w2", 100)], ["w2"]).store.get(atoms.myWin)?.tier).toBe("medium");
+    expect(revealed([bet("a", "m1", "w1", 100)], ["w1"]).store.get(atoms.myWin)).toEqual({ coins: 100, tier: "small" });
+    expect(revealed([bet("a", "m1", "w2", 200)], ["w2"]).store.get(atoms.myWin)?.tier).toBe("medium");
     expect(revealed([bet("a", "m1", "w2", 500)], ["w2"]).store.get(atoms.myWin)?.tier).toBe("large");
     expect(revealed([bet("a", "m1", "w3", 10)], ["w3"]).store.get(atoms.myWin)).toEqual({
-      coins: 140,
+      coins: 130,
       tier: "jackpot",
     });
     expect(revealed([bet("a", "m2", "w3", 10)], ["w3"]).store.get(atoms.myWin)?.tier).toBe("none");

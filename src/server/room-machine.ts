@@ -2,13 +2,20 @@ import { createMachine, types } from "xstate";
 import { boardOf, datasetOf, type Dataset, type Song } from "../shared/dataset";
 import { settleRound } from "../shared/payout";
 import type { FinalStats, Member, RoundResult } from "../shared/protocol";
-import { DEFAULT_TEAM_COUNT, GRACE_MS, MAX_TEAMS, RESCUE_COINS, songsLeft, type Settings } from "../shared/rules";
+import {
+  CHIPS,
+  DEFAULT_TEAM_COUNT,
+  GRACE_MS,
+  MAX_TEAMS,
+  RESCUE_COINS,
+  songsLeft,
+  type Settings,
+} from "../shared/rules";
 import {
   addPayouts,
   coinsFor,
   placeBet,
   refund,
-  rejectClosed,
   undoBet,
   type Ledger,
   type PlaceEvent,
@@ -17,6 +24,7 @@ import {
 
 /** 開示した1曲から、流した曲の印と最終結果に要るものだけ。 */
 export type RoundRecord = {
+  artistId: string;
   songId: string;
   bestHit: NonNullable<FinalStats["bestHit"]> | null;
   bestGain: { teamId: string; delta: number } | null;
@@ -62,7 +70,7 @@ function roundRecord(bets: Ledger["bets"], dataset: Dataset, song: Song, deltas:
   for (const [teamId, delta] of Object.entries(deltas)) {
     if (delta > (bestGain?.delta ?? 0)) bestGain = { teamId, delta };
   }
-  return { songId: song.id, bestHit, bestGain };
+  return { artistId: dataset.artist.id, songId: song.id, bestHit, bestGain };
 }
 
 /** 同じ値のときは先の曲を採る。 */
@@ -84,15 +92,15 @@ export function createRoomMachine(datasets: readonly Dataset[]) {
   };
   /** 曲名を出せるのは、選んだ歌手のまだ流していない曲で、設定の曲数に達していないとき。 */
   const playable = (context: RoomContext, songId: string) =>
-    songsLeft(context.rounds.length, context.settings) && !context.rounds.some((r) => r.songId === songId)
+    songsLeft(context.rounds.length, context.settings) &&
+    !context.rounds.some((r) => r.artistId === context.artistId && r.songId === songId)
       ? datasetOf(datasets, context.artistId)?.songs.find((s) => s.id === songId)
       : undefined;
   const titleShown = (context: RoomContext, song: Song): Partial<RoomContext> => ({
     songId: song.id,
     beforeTitle: context.coins,
-    coins: Object.fromEntries(Object.entries(context.coins).map(([id, c]) => [id, c === 0 ? RESCUE_COINS : c])),
+    coins: Object.fromEntries(Object.entries(context.coins).map(([id, c]) => [id, c < CHIPS[0] ? RESCUE_COINS : c])),
     bets: [],
-    ops: {},
     beforeReveal: null,
   });
   const noRound = { songId: null, deadline: null, bets: [], beforeReveal: null };
@@ -144,13 +152,11 @@ export function createRoomMachine(datasets: readonly Dataset[]) {
         artistId: null,
         rounds: [],
         coins,
-        ops: {},
+        last: null,
         beforeTitle: coins,
         ...noRound,
       };
     },
-    // 受付中でなければチップは置けない。受付中の局面がこれを上書きする。
-    on: { "bet.place": rejectClosed, "bet.undo": rejectClosed },
     initial: "lobby",
     states: {
       lobby: {

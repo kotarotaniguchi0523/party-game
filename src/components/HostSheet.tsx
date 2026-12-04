@@ -82,7 +82,7 @@ function HostActions() {
   const settings = useAtomValue(atoms.settings)!;
   const noMembers = useAtomValue(atoms.members)!.length === 0;
   const teamCount = useAtomValue(atoms.teamIds).length;
-  const played = useAtomValue(atoms.playedSongIds)!.length;
+  const played = useAtomValue(atoms.round)!;
   const request = useSetAtom(atoms.requestAdmin);
   const busy = useAtomValue(atoms.adminBusy);
 

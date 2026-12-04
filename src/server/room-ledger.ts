@@ -2,47 +2,40 @@ import type { Word } from "../shared/dataset";
 import type { Bet, BetRejectReason, ServerMessage } from "../shared/protocol";
 import type { Chip } from "../shared/rules";
 
-/** 賭けた端末に返す結果。同じ操作番号がまた届いたら、これをそのまま返す。 */
+/** 賭けた端末に返す結果。 */
 export type BetOutcome = Extract<ServerMessage, { type: "bet.applied" | "bet.rejected" }>;
 
-/** 本番とデモで共通の賭けの台帳。`coins` はチームごとの使える残高、`ops` は処理済みの操作番号。 */
-export type Ledger = { coins: Record<string, number>; bets: Bet[]; ops: Record<string, BetOutcome> };
+/** 本番とデモで共通の賭けの台帳。`coins` はチームごとの使える残高、`last` は直前の操作の結果。 */
+export type Ledger = { coins: Record<string, number>; bets: Bet[]; last: BetOutcome | null };
 
 export type PlaceEvent = { opId: string; memberId: string; teamId: string; wordId: string; amount: Chip };
 export type UndoEvent = { opId: string; memberId: string; target: string };
 
-export function rejectBet(ledger: Ledger, opId: string, reason: BetRejectReason): Pick<Ledger, "ops"> {
-  return { ops: { ...ledger.ops, [opId]: { type: "bet.rejected", opId, reason } } };
-}
-
-/** 受付中でない局面の賭けと取り消し。本番とデモの機械の根で受ける。 */
-export const rejectClosed = ({ context, event }: { context: Ledger; event: { opId: string } }) => ({
-  context: rejectBet(context, event.opId, "closed"),
-});
+export const rejected = (opId: string, reason: BetRejectReason): BetOutcome => ({ type: "bet.rejected", opId, reason });
 
 export function placeBet(ledger: Ledger, event: PlaceEvent, board: readonly Word[], demo: boolean): Partial<Ledger> {
-  if (!board.some((word) => word.id === event.wordId)) return rejectBet(ledger, event.opId, "invalid");
+  if (!board.some((word) => word.id === event.wordId)) return { last: rejected(event.opId, "invalid") };
   const left = (ledger.coins[event.teamId] ?? 0) - event.amount;
-  if (left < 0) return rejectBet(ledger, event.opId, "insufficient");
+  if (left < 0) return { last: rejected(event.opId, "insufficient") };
   const { opId, memberId, teamId, wordId, amount } = event;
   const bet = { opId, memberId, teamId, wordId, amount };
   return {
     coins: { ...ledger.coins, [teamId]: left },
     bets: [...ledger.bets, bet],
-    ops: { ...ledger.ops, [opId]: { type: "bet.applied", op: { kind: "place", bet }, teamId, coins: left, demo } },
+    last: { type: "bet.applied", op: { kind: "place", bet }, teamId, coins: left, demo },
   };
 }
 
 export function undoBet(ledger: Ledger, event: UndoEvent, demo: boolean): Partial<Ledger> {
   const bet = ledger.bets.find((b) => b.opId === event.target);
-  if (!bet) return rejectBet(ledger, event.opId, "invalid");
-  if (bet.memberId !== event.memberId) return rejectBet(ledger, event.opId, "notYours");
+  if (!bet) return { last: rejected(event.opId, "invalid") };
+  if (bet.memberId !== event.memberId) return { last: rejected(event.opId, "notYours") };
   const coins = (ledger.coins[bet.teamId] ?? 0) + bet.amount;
   const op = { kind: "undo" as const, opId: event.opId, target: event.target };
   return {
     coins: { ...ledger.coins, [bet.teamId]: coins },
     bets: ledger.bets.filter((b) => b !== bet),
-    ops: { ...ledger.ops, [event.opId]: { type: "bet.applied", op, teamId: bet.teamId, coins, demo } },
+    last: { type: "bet.applied", op, teamId: bet.teamId, coins, demo },
   };
 }
 
