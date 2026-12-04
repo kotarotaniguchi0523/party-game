@@ -2,8 +2,7 @@ import { createStore } from "jotai/vanilla";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import * as atoms from "../src/client/atoms";
 import type { Dataset } from "../src/shared/dataset";
-import { settleRound } from "../src/shared/payout";
-import type { Bet, ClientMessage, RoomView, ServerMessage } from "../src/shared/protocol";
+import type { Bet, ClientMessage, DemoView, RoomView, ServerMessage } from "../src/shared/protocol";
 import { DEFAULT_SETTINGS } from "../src/shared/rules";
 
 const dataset: Dataset = {
@@ -36,11 +35,10 @@ const base: RoomView = {
   ],
   artistId: "a",
   songId: "s1",
-  round: 1,
+  played: 0,
   playedSongIds: [],
   deadline: Date.now() + 60_000,
   bets: [],
-  result: null,
   final: null,
   demo: null,
 };
@@ -213,14 +211,15 @@ describe("atoms", () => {
   });
 
   it("デモ中は練習用の台帳と残高を使い、本番の残高は変わらない", () => {
-    const { store, sent, receive } = setup({
+    const { store, sent, receive, snapshot } = setup({
       ...base,
       phase: "waiting",
       songId: null,
       deadline: null,
-      demo: { phase: "practicing", coins: { t1: 1000, t2: 1000 }, bets: [], result: null },
+      demo: { phase: "practicing", coins: { t1: 1000, t2: 1000 }, bets: [] },
     });
     expect(store.get(atoms.screen)).toBe("board");
+    expect(store.get(atoms.stage)).toBe("practicing");
     expect(store.get(atoms.board).map((word) => word.id)).toContain("d1");
     store.set(atoms.selectedChip, 500);
     store.set(atoms.placeBet, "d1");
@@ -235,6 +234,17 @@ describe("atoms", () => {
     expect(store.get(atoms.myTeam)?.coins).toBe(500);
     expect(store.get(atoms.snapshot)?.teams[0]?.coins).toBe(1000);
     expect(store.get(atoms.cardStack("d1"))).toHaveLength(1);
+    expect(store.get(atoms.result)).toBeNull();
+
+    // デモの開示の結果も、練習の盤面と賭けから端末で出す（きみ 500 × 1.5 = 750）
+    const demo: DemoView = {
+      phase: "practiceRevealed",
+      coins: { t1: 1250, t2: 1000 },
+      bets: [bet(opId, "m1", "d1", 500)],
+    };
+    snapshot({ ...base, phase: "waiting", songId: null, deadline: null, demo });
+    expect(store.get(atoms.result)).toEqual({ answers: ["d1", "d3", "d6"], payouts: { t1: 750 }, deltas: { t1: 250 } });
+    expect(store.get(atoms.screen)).toBe("board");
   });
 
   it("大事な操作は確認を挟み、送るときは版番号を付ける", () => {
@@ -259,13 +269,7 @@ describe("atoms", () => {
   it("局面が進んだら、開いていた確認ダイアログを閉じる", () => {
     const { store, snapshot } = setup({ ...base, phase: "locked", deadline: null });
     store.set(atoms.requestAdmin, { kind: "reveal" });
-    snapshot({
-      ...base,
-      phase: "revealed",
-      version: 4,
-      deadline: null,
-      result: { answers: ["w1"], payouts: {}, deltas: {} },
-    });
+    snapshot({ ...base, phase: "revealed", version: 4, deadline: null });
     expect(store.get(atoms.confirm)).toBeNull();
     expect(store.get(atoms.screen)).toBe("roundResult");
   });
@@ -289,9 +293,12 @@ describe("atoms", () => {
   });
 
   it("開示した曲で増えたコインから演出の段階を決め、いちばん高いオッズの的中は大穴", () => {
+    // 結果は端末が賭けと曲から出すので、曲2 の答えを差し替えたデータセットを入れる
     const revealed = (bets: Bet[], answers: string[]) => {
-      const result = settleRound(bets, dataset, { id: "s2", title: "曲2", answers });
-      return setup({ ...base, phase: "revealed", songId: "s2", deadline: null, bets, result });
+      const room = setup({ ...base, phase: "revealed", played: 1, songId: "s2", deadline: null, bets });
+      const songs = [dataset.songs[0]!, { id: "s2", title: "曲2", answers }];
+      room.store.set(atoms.data, { version: "v1", datasets: [{ ...dataset, songs }] });
+      return room;
     };
     expect(revealed([bet("a", "m1", "w1", 100)], ["w3"]).store.get(atoms.myWin)).toEqual({ coins: 0, tier: "none" });
     expect(revealed([bet("a", "m1", "w1", 100)], ["w1"]).store.get(atoms.myWin)).toEqual({ coins: 100, tier: "small" });
@@ -318,6 +325,32 @@ describe("atoms", () => {
       teams: [...base.teams, { id: "t3", name: "チーム3", coins: 0 }],
     });
     expect(store.get(atoms.teamIds)).toEqual(["t1", "t2", "t3"]);
+  });
+
+  it("ラウンドの番号は開示した曲数といまの曲から出し、設定の曲数で止める", () => {
+    const round = (view: Partial<RoomView>) => setup({ ...base, ...view }).store.get(atoms.round);
+    expect(round({ phase: "betting", played: 0 })).toBe(1);
+    expect(round({ phase: "revealed", played: 1, deadline: null })).toBe(1);
+    expect(round({ phase: "waiting", played: 1, deadline: null })).toBe(2);
+    expect(round({ phase: "waiting", played: 10, deadline: null })).toBe(10);
+    expect(round({ phase: "finished", played: 3, deadline: null })).toBe(3);
+  });
+
+  it("順位表のチームには、全チームの並び順でチームの色の番号を付ける", () => {
+    // チーム3 はメンバーがいないので載らないが、チーム4 の色は4番目のまま
+    const teams = [
+      base.teams[0]!,
+      { id: "t2", name: "チーム2", coins: 0 },
+      { id: "t3", name: "チーム3", coins: 500 },
+      { id: "t4", name: "チーム4", coins: 2000 },
+    ];
+    const members = [...base.members, { id: "m3", nickname: "じろう", teamId: "t4" }];
+    const { store } = setup({ ...base, teams, members });
+    expect(store.get(atoms.ranking).map(({ team, rank, color }) => [team.id, rank, color])).toEqual([
+      ["t4", 1, 3],
+      ["t1", 2, 0],
+      ["t2", 3, 1],
+    ]);
   });
 
   it("データセットの版がサーバーと違えば知らせる", () => {

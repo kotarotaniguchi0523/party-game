@@ -8,9 +8,12 @@ if (files.length === 0) {
 }
 let failed = false;
 for (const file of files) {
-  const { dataset, issues } = checkFile(file);
-  if (dataset) console.log(`OK  ${file}（ワード ${dataset.words.length}、曲 ${dataset.songs.length}）`);
-  for (const issue of issues) console.error(`NG  ${file}: ${issue}`);
-  failed ||= issues.length > 0;
+  const result = checkFile(file);
+  if (result.ok) {
+    console.log(`OK  ${file}（ワード ${result.dataset.words.length}、曲 ${result.dataset.songs.length}）`);
+  } else {
+    for (const issue of result.issues) console.error(`NG  ${file}: ${issue}`);
+    failed = true;
+  }
 }
 process.exit(failed ? 1 : 0);

@@ -18,7 +18,9 @@ export function datasetsPlugin(): Plugin {
       const { files, datasets, version } = loadDatasets(DATA_DIR);
       // 端末側の開発サーバーは相対パスを import として解決しようとして失敗するので、絶対パスで渡す
       for (const file of files) this.addWatchFile(resolve(file));
-      return `export const dataVersion = ${JSON.stringify(version)};\nexport const datasets = ${JSON.stringify(datasets)};\n`;
+      // 大きなオブジェクトのリテラルより、JSON の文字列を JSON.parse する方が読み込みが速い
+      const json = JSON.stringify(JSON.stringify(datasets));
+      return `export const dataVersion = ${JSON.stringify(version)};\nexport const datasets = JSON.parse(${json});\n`;
     },
   };
 }

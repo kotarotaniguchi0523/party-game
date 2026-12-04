@@ -1,0 +1,49 @@
+import type { ReactNode } from "react";
+import { Input, Label, Radio, TextField } from "react-aria-components";
+import { NICKNAME_MAX } from "../shared/rules";
+import { teamStyle } from "./team";
+
+/** ニックネームの入力欄。参加するときとロビーで変えるときに使う。前後の空白はサーバーの検査で落とす。 */
+export function NicknameField({
+  value,
+  onChange,
+  autoFocus,
+  placeholder,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  autoFocus?: boolean;
+  placeholder?: string;
+}) {
+  return (
+    <TextField
+      className="field"
+      value={value}
+      onChange={onChange}
+      maxLength={NICKNAME_MAX}
+      isRequired
+      autoFocus={autoFocus}
+    >
+      <Label>ニックネーム（{NICKNAME_MAX}文字まで）</Label>
+      <Input autoComplete="nickname" placeholder={placeholder} />
+    </TextField>
+  );
+}
+
+/** チームを選ぶ1つ。`color` はチームの並び順（チームの色を決める）。 */
+export function TeamRadio({
+  team,
+  color,
+  children,
+}: {
+  team: { id: string; name: string };
+  color: number;
+  children?: ReactNode;
+}) {
+  return (
+    <Radio value={team.id} className="pick team-pick" style={teamStyle(color)}>
+      {team.name}
+      {children}
+    </Radio>
+  );
+}

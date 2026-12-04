@@ -4,7 +4,7 @@ import type { Log } from "./log";
 export const SERVER_FN_MAX_BYTES = 16 * 1024;
 
 // 静的ファイルは Worker を通らないので、同じものを public/_headers でも付ける
-export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
+const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   "Strict-Transport-Security": "max-age=15552000; includeSubDomains",
   "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "SAMEORIGIN",

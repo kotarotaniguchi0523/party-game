@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { WinTier } from "../client/atoms";
 import type { CoinRain as Rain } from "../client/effects/coins";
-import { prefersReducedMotion } from "../client/effects/flight";
+import { centerOf, prefersReducedMotion } from "../client/effects/flight";
 import { playCoin, playJingle } from "../client/effects/sound";
 
 /**
@@ -31,10 +31,7 @@ export function CoinRain({ tier }: { tier: WinTier }) {
 
     let rain: Rain | undefined;
     let gone = false;
-    const origins = [...document.querySelectorAll('[data-hit="true"]')].map((element) => {
-      const rect = element.getBoundingClientRect();
-      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-    });
+    const origins = [...document.querySelectorAll('[data-hit="true"]')].map(centerOf);
     import("../client/effects/coins")
       .then(({ rainCoins }) => (gone ? undefined : rainCoins(host.current!, tier, EFFECT[tier], origins)))
       .then((started) => {

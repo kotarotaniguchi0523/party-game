@@ -24,34 +24,33 @@ const PHASE_LABEL: Record<Phase, string> = {
 export function TopBar() {
   const code = useAtomValue(atoms.code);
   const phase = useAtomValue(atoms.phase)!;
-  const round = useAtomValue(atoms.round)!;
+  const stage = useAtomValue(atoms.stage)!;
+  const round = useAtomValue(atoms.round);
   const { songCount } = useAtomValue(atoms.settings)!;
   const deadline = useAtomValue(atoms.deadline);
-  const demo = useAtomValue(atoms.demoPhase) !== null;
   const hostMode = useAtomValue(atoms.hostMode);
-  // 曲を待っているあいだは、次の曲が何曲目かを出す
-  const shownRound = phase === "waiting" ? Math.min(round + 1, songCount) : round;
+  const demo = stage === "practicing" || stage === "practiceRevealed";
   return (
     <header className="topbar">
       <div className="topbar-row">
         <div className="room-meta">
           <span>部屋 {code}</span>
-          <span>{phase === "lobby" ? "ロビー" : `ラウンド ${shownRound}/${songCount}`}</span>
+          <span>{phase === "lobby" ? "ロビー" : `ラウンド ${round}/${songCount}`}</span>
         </div>
         <div className="topbar-center">
           {demo ? (
             <span className="badge practice">練習</span>
-          ) : phase === "betting" && deadline ? (
+          ) : stage === "betting" && deadline ? (
             <Countdown deadline={deadline} />
           ) : (
-            <span className="phase-label">{PHASE_LABEL[phase]}</span>
+            <span className="phase-label">{PHASE_LABEL[stage]}</span>
           )}
         </div>
         {hostMode && <HostSheet />}
         <Menu />
       </div>
-      {/* ロビーでは前のゲームの残高が残っているので出さない（コインは開始のときに配り直す） */}
-      {(demo || phase !== "lobby") && <Standings demo={demo} />}
+      {/* ロビーでは本番の残高を出さない（コインは開始のときに配り直す）。ロビーのデモでは練習のコインを出す */}
+      {stage !== "lobby" && <Standings demo={demo} />}
     </header>
   );
 }
@@ -68,17 +67,11 @@ function Countdown({ deadline }: { deadline: number }) {
 
 function Standings({ demo }: { demo: boolean }) {
   const ranking = useAtomValue(atoms.ranking);
-  const teamIds = useAtomValue(atoms.teamIds);
   const myTeam = useAtomValue(atoms.myTeam);
   return (
     <ol className="standings" aria-label={demo ? "練習のコイン" : "順位"}>
-      {ranking.map(({ team, rank }) => (
-        <li
-          key={team.id}
-          className="standing"
-          style={teamStyle(teamIds.indexOf(team.id))}
-          data-mine={team.id === myTeam?.id || undefined}
-        >
+      {ranking.map(({ team, rank, color }) => (
+        <li key={team.id} className="standing" style={teamStyle(color)} data-mine={team.id === myTeam?.id || undefined}>
           <span className="standing-rank">{rank}</span>
           <span className="standing-name">{team.name}</span>
           <span className="standing-coins">{team.coins.toLocaleString()}</span>

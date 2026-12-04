@@ -7,14 +7,13 @@ import { formatDelta, teamStyle } from "./team";
 /** 全チームの順位と残高。`deltas` があればこの曲の増減を添え、残高を数え上げて見せる。 */
 export function RankingTable({ deltas }: { deltas?: Record<string, number> }) {
   const ranking = useAtomValue(atoms.ranking);
-  const teamIds = useAtomValue(atoms.teamIds);
   const myTeam = useAtomValue(atoms.myTeam);
   return (
     <ol className="ranking">
-      {ranking.map(({ team, rank }) => {
+      {ranking.map(({ team, rank, color }) => {
         const delta = deltas?.[team.id] ?? 0;
         return (
-          <li key={team.id} style={teamStyle(teamIds.indexOf(team.id))} data-mine={team.id === myTeam?.id || undefined}>
+          <li key={team.id} style={teamStyle(color)} data-mine={team.id === myTeam?.id || undefined}>
             <span className="ranking-rank">{rank}位</span>
             <span className="ranking-name">{team.name}</span>
             {deltas && (

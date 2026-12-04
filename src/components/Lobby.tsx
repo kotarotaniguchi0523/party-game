@@ -1,20 +1,11 @@
 import { useAtomValue, useSetAtom } from "jotai/react";
-import {
-  Button,
-  DialogTrigger,
-  Form,
-  Heading,
-  Input,
-  Label,
-  Radio,
-  RadioGroup,
-  TextField,
-} from "react-aria-components";
+import { Button, DialogTrigger, Form, Heading, RadioGroup } from "react-aria-components";
 import { useState } from "react";
 import * as v from "valibot";
 import * as atoms from "../client/atoms";
-import { NICKNAME_MAX, NicknameSchema } from "../shared/rules";
+import { NicknameSchema } from "../shared/rules";
 import { CenteredDialog } from "./ConfirmDialog";
+import { NicknameField, TeamRadio } from "./MemberFields";
 import { teamStyle } from "./team";
 
 /** S3 ロビー。部屋番号、チームとメンバー、いまの設定。チームとニックネームはここでだけ変えられる。 */
@@ -94,9 +85,7 @@ function ChangeTeam() {
               }}
             >
               {view.teams.map((team, index) => (
-                <Radio key={team.id} value={team.id} className="pick team-pick" style={teamStyle(index)}>
-                  {team.name}
-                </Radio>
+                <TeamRadio key={team.id} team={team} color={index} />
               ))}
             </RadioGroup>
             <Button className="button plain" slot="close">
@@ -127,22 +116,12 @@ function NicknameForm({ close }: { close: () => void }) {
     <Form
       onSubmit={(event) => {
         event.preventDefault();
-        if (valid) update({ nickname: nickname.trim() });
+        if (valid) update({ nickname });
         close();
       }}
     >
       <Heading slot="title">ニックネーム変更</Heading>
-      <TextField
-        className="field"
-        value={nickname}
-        onChange={setNickname}
-        maxLength={NICKNAME_MAX}
-        isRequired
-        autoFocus
-      >
-        <Label>ニックネーム（{NICKNAME_MAX}文字まで）</Label>
-        <Input />
-      </TextField>
+      <NicknameField value={nickname} onChange={setNickname} autoFocus />
       <div className="confirm-buttons">
         <Button className="button plain" slot="close">
           やめる

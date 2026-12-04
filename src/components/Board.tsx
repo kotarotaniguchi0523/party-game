@@ -1,41 +1,44 @@
 import { useAtomValue } from "jotai/react";
 import type { ReactNode } from "react";
 import * as atoms from "../client/atoms";
+import type { DemoView, Phase } from "../shared/protocol";
 import { ChipTray } from "./ChipTray";
 import { useTimeUp } from "./clock";
 import { CoinRain } from "./CoinRain";
 import { RankingTable } from "./RankingTable";
 import { WordCard } from "./WordCard";
 
+/** 見出しの下に添える一言。 */
+const NOTE: Partial<Record<Phase | DemoView["phase"], string>> = {
+  titleShown: "BETスタートまでチップは置けません",
+  practicing: "時間制限なし。チップを置いてみましょう",
+  practiceRevealed: "練習の答えです。点数には数えません",
+};
+
 /**
  * S4 盤面。曲を待つ、曲名を表示、BET受付中、BET受付終了、デモで見た目だけが変わる。
  * 見るものは上、押すもの（チップ）は下に置く。
  */
 export function Board() {
+  const stage = useAtomValue(atoms.stage)!;
   const table = useAtomValue(atoms.table);
-  const phase = useAtomValue(atoms.phase);
+  // デモを開けるのは締切時刻のない局面（ロビー、待機、開示のあと）だけなので、デモ中は null
   const deadline = useAtomValue(atoms.deadline) ?? null;
   const result = useAtomValue(atoms.result);
   const canBet = useAtomValue(atoms.canBet);
-  const timeUp = useTimeUp(table.demo ? null : deadline);
+  const timeUp = useTimeUp(deadline);
 
-  if (!table.demo && phase === "waiting") return <Waiting artist={table.dataset?.artist.name} />;
+  if (stage === "waiting") return <Waiting artist={table.dataset?.artist.name} />;
 
-  const locked = !table.demo && phase === "locked";
+  const locked = stage === "locked";
   const live = canBet && !timeUp;
   return (
     <>
       <main className="screen board" data-locked={locked || undefined} data-demo={table.demo || undefined}>
         <SongHeading demo={table.demo} title={table.song?.title} artist={table.dataset?.artist.name}>
-          {table.demo
-            ? result
-              ? "練習の答えです。点数には数えません"
-              : "時間制限なし。チップを置いてみましょう"
-            : phase === "titleShown"
-              ? "BETスタートまでチップは置けません"
-              : null}
+          {NOTE[stage]}
         </SongHeading>
-        {table.demo && result && <DemoResult deltas={result.deltas} />}
+        {stage === "practiceRevealed" && result && <DemoResult deltas={result.deltas} />}
         <CardGrid answers={result?.answers} live={live} />
         {locked && (
           <div className="closed-banner" role="status">

@@ -6,13 +6,13 @@
 import { assertTestCoverage, testPaths, type TestSut } from "@xstate/test/paths";
 import { describe, expect, it } from "vite-plus/test";
 import { createMachine, types, type SnapshotFrom, type StateValue } from "xstate";
-import { RoomCore } from "../../src/server/room-core";
-import type { Dataset } from "../../src/shared/dataset";
-import { GRACE_MS, MAX_TEAMS } from "../../src/shared/rules";
-import { admin, testDeps } from "../fixtures";
+import { datasetOf, type Dataset } from "../../src/shared/dataset";
+import { DEFAULT_SETTINGS, GRACE_MS, MAX_TEAMS, type Settings } from "../../src/shared/rules";
+import { admin, createRoom, lock, place, undoChip } from "../fixtures";
 
-/** 設定の曲数。SUT も同じ設定で作る。 */
-const SONG_COUNT = 5;
+/** SUT の設定。曲数はモデルも同じ数を使う。 */
+const settings: Settings = { ...DEFAULT_SETTINGS, songCount: 5, betSeconds: 15 };
+const SONG_COUNT = settings.songCount;
 
 type Requirements = { requirements?: string | string[] };
 type Context = {
@@ -228,15 +228,14 @@ function phaseOf(value: StateValue) {
   return { phase, demo: typeof inner === "object" ? (Object.values(inner)[0] as string) : null };
 }
 
-/** 画面に見えるものだけ。ラウンドの数え方は契約から（開示した曲 + いまの曲）。 */
+/** 画面に見えるものだけ。ラウンドの番号は端末が開示した曲の数から出すので、その数を比べる。 */
 function project(snapshot: ModelSnapshot) {
   const { phase, demo } = phaseOf(snapshot.value);
   const { members, teams, played, bets, demoBets } = snapshot.context;
-  const playing = phase === "titleShown" || phase === "betting" || phase === "locked";
   return {
     phase,
     demo: demo && { phase: demo, bets: demoBets },
-    round: played + (playing ? 1 : 0),
+    played,
     members,
     teams,
     bets,
@@ -260,19 +259,17 @@ const modelDatasets: Dataset[] = ["x", "y"].map((id) => ({
 
 const sut: TestSut<ModelSnapshot, Parameters<typeof roomModel.transition>[1]> = {
   create: () => {
-    const { deps, clock } = testDeps(modelDatasets);
-    const settings = { initialCoins: 1000, songCount: SONG_COUNT, betSeconds: 15 } as const;
-    const core = RoomCore.create(deps, { code: "0000", settings });
+    const room = createRoom(settings, modelDatasets);
+    const { core, clock } = room;
     const members: string[] = [];
     let opCount = 0;
     const host = () => members[0] ?? "nobody";
     const go = (action: Parameters<typeof admin>[1]) => core.handle(host(), admin(core, action));
-    const bet = (wordId: string) =>
-      core.handle(host(), { type: "bet.place", opId: `${host()}:${++opCount}`, wordId, amount: 10 });
+    const bet = (wordId: string) => core.handle(host(), place(`${host()}:${++opCount}`, wordId, 10));
     const word = () => `${core.view().artistId ?? "x"}-w1`;
     const song = () => {
       const { artistId, playedSongIds } = core.view();
-      const dataset = modelDatasets.find((d) => d.artist.id === artistId) ?? modelDatasets[0]!;
+      const dataset = datasetOf(modelDatasets, artistId) ?? modelDatasets[0]!;
       return (dataset.songs.find((s) => !playedSongIds.includes(s.id)) ?? dataset.songs[0]!).id;
     };
     const at = (time: number) => (clock.now = Math.max(clock.now, time));
@@ -306,16 +303,10 @@ const sut: TestSut<ModelSnapshot, Parameters<typeof roomModel.transition>[1]> = 
             return void bet(word());
           case "UNDO_CHIP": {
             const mine = core.view().bets.filter((b) => b.memberId === host());
-            core.handle(host(), {
-              type: "bet.undo",
-              opId: `${host()}:${++opCount}`,
-              target: mine.at(-1)?.opId ?? "none",
-            });
-            return;
+            return void core.handle(host(), undoChip(`${host()}:${++opCount}`, mine.at(-1)?.opId ?? "none"));
           }
           case "DEADLINE":
-            at(core.alarmAt()!);
-            return void core.deadline();
+            return void lock(room);
           case "STALE":
             return void core.handle(host(), {
               ...admin(core, { kind: "end" }),
@@ -328,7 +319,7 @@ const sut: TestSut<ModelSnapshot, Parameters<typeof roomModel.transition>[1]> = 
         return {
           phase: view.phase,
           demo: view.demo && { phase: view.demo.phase, bets: view.demo.bets.length },
-          round: view.round,
+          played: view.played,
           members: view.members.length,
           teams: view.teams.length,
           bets: view.bets.length,

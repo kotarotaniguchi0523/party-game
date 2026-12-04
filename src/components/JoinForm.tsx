@@ -1,13 +1,14 @@
+import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { Suspense, use, useState } from "react";
-import { Button, Form, Input, Label, Radio, RadioGroup, TextField } from "react-aria-components";
+import { Button, Form, Label, RadioGroup } from "react-aria-components";
 import * as v from "valibot";
 import { unlockAudio } from "../client/effects/sound";
 import { savePass } from "../client/pass";
 import type { Pass, PeekRoomResult, RoomPeek } from "../shared/protocol";
-import { NICKNAME_MAX, NicknameSchema, RoomCodeSchema } from "../shared/rules";
+import { NicknameSchema, RoomCodeSchema } from "../shared/rules";
 import { joinRoom, peekRoom } from "../server/rooms";
-import { teamStyle } from "./team";
+import { NicknameField, TeamRadio } from "./MemberFields";
 
 const STARTED = "ゲームが始まっているので参加できません";
 const NOT_FOUND = "ルームが見つかりません";
@@ -46,9 +47,9 @@ function Stop({ text }: { text: string }) {
   return (
     <div className="stop">
       <p role="alert">{text}</p>
-      <a className="button plain" href="/">
+      <Link to="/" className="button plain">
         トップへ戻る
-      </a>
+      </Link>
     </div>
   );
 }
@@ -71,7 +72,7 @@ function Fields({ code, teams, onJoined }: Props & { teams: RoomPeek["teams"] })
         setBusy(true);
         setError(null);
         try {
-          const result = await join({ data: { code, nickname: nickname.trim(), teamId } });
+          const result = await join({ data: { code, nickname, teamId } });
           if ("error" in result) {
             setError(
               result.error === "started"
@@ -91,17 +92,13 @@ function Fields({ code, teams, onJoined }: Props & { teams: RoomPeek["teams"] })
         }
       }}
     >
-      <TextField className="field" value={nickname} onChange={setNickname} maxLength={NICKNAME_MAX} isRequired>
-        <Label>ニックネーム（{NICKNAME_MAX}文字まで）</Label>
-        <Input autoComplete="nickname" placeholder="例: たろう" />
-      </TextField>
+      <NicknameField value={nickname} onChange={setNickname} placeholder="例: たろう" />
       <RadioGroup className="picker" value={teamId} onChange={setTeamId} isRequired>
         <Label>チームを選ぶ</Label>
         {teams.map((team, index) => (
-          <Radio key={team.id} value={team.id} className="pick team-pick" style={teamStyle(index)}>
-            {team.name}
+          <TeamRadio key={team.id} team={team} color={index}>
             <small>{team.memberCount}人</small>
-          </Radio>
+          </TeamRadio>
         ))}
       </RadioGroup>
       {error && (

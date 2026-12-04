@@ -1,5 +1,5 @@
 import type { Dataset } from "../src/shared/dataset";
-import { DEFAULT_SETTINGS, type Settings } from "../src/shared/rules";
+import { DEFAULT_SETTINGS, type Chip, type Settings } from "../src/shared/rules";
 import type { AdminAction, ClientMessage } from "../src/shared/protocol";
 import { RoomCore, type RoomCoreDeps } from "../src/server/room-core";
 
@@ -43,8 +43,8 @@ export function testDeps(sets: readonly Dataset[] = datasets) {
   return { deps, clock };
 }
 
-export function createRoom(settings: Settings = DEFAULT_SETTINGS) {
-  const { deps, clock } = testDeps();
+export function createRoom(settings: Settings = DEFAULT_SETTINGS, sets: readonly Dataset[] = datasets) {
+  const { deps, clock } = testDeps(sets);
   const core = RoomCore.create(deps, { code: "1234", settings });
   return { core, deps, clock };
 }
@@ -60,15 +60,40 @@ export function admin(core: RoomCore, action: AdminAction): Extract<ClientMessag
   return { type: "admin", expectedVersion: core.view().version, action };
 }
 
-/** アリス（t1、司会者）とボブ（t2）が入って開始し、歌手を選んだ待機の局面。`go` は司会者の操作。 */
-export function startedRoom(settings = DEFAULT_SETTINGS, artistId = "artist-a") {
+/** `memberId` が司会者として操作を送る。`by` で別の人からも送れる。 */
+export const hostGo =
+  (core: RoomCore, memberId: string) =>
+  (action: AdminAction, by = memberId) =>
+    core.handle(by, admin(core, action));
+
+export const place = (opId: string, wordId: string, amount: Chip): ClientMessage => ({
+  type: "bet.place",
+  opId,
+  wordId,
+  amount,
+});
+export const undoChip = (opId: string, target: string): ClientMessage => ({ type: "bet.undo", opId, target });
+
+/** 締切時刻 + 猶予まで時計を進め、アラームで締める。 */
+export function lock(room: { core: RoomCore; clock: { now: number } }) {
+  room.clock.now = room.core.alarmAt()!;
+  return room.core.deadline();
+}
+
+/** アリス（t1、司会者）とボブ（t2）が入ったロビー。`go` は司会者の操作。 */
+export function lobbyRoom(settings = DEFAULT_SETTINGS) {
   const room = createRoom(settings);
   const alice = joinAs(room.core, "アリス", "t1");
   const bob = joinAs(room.core, "ボブ", "t2");
-  const go = (action: AdminAction, by = alice) => room.core.handle(by, admin(room.core, action));
-  go({ kind: "startGame" });
-  go({ kind: "changeArtist", artistId });
-  return { ...room, alice, bob, host: alice, go };
+  return { ...room, alice, bob, host: alice, go: hostGo(room.core, alice) };
+}
+
+/** さらに開始して、歌手を選んだ待機の局面。 */
+export function startedRoom(settings = DEFAULT_SETTINGS, artistId = "artist-a") {
+  const room = lobbyRoom(settings);
+  room.go({ kind: "startGame" });
+  room.go({ kind: "changeArtist", artistId });
+  return room;
 }
 
 /** さらに曲名を出して BETスタートまで進める。 */

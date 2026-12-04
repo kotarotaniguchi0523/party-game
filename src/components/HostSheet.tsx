@@ -12,7 +12,7 @@ import {
   RadioGroup,
 } from "react-aria-components";
 import * as atoms from "../client/atoms";
-import type { AdminAction, Phase } from "../shared/protocol";
+import type { AdminAction, DemoView, Phase } from "../shared/protocol";
 import { MAX_TEAMS, songsLeft } from "../shared/rules";
 import { SettingsFields } from "./SettingsFields";
 
@@ -21,12 +21,11 @@ import { SettingsFields } from "./SettingsFields";
  * いまの局面で使える操作だけを出す（設計の 6.6）。
  */
 export function HostSheet() {
-  const phase = useAtomValue(atoms.phase)!;
+  const stage = useAtomValue(atoms.stage)!;
   const version = useAtomValue(atoms.version);
-  const demoPhase = useAtomValue(atoms.demoPhase);
   const [open, setOpen] = useState(false);
   // みんなが盤面や結果を見る局面（受付中、結果、デモ）に進んだらシートを閉じる。司会者も賭けて、結果を見られるように
-  const watch = demoPhase ? `demo:${demoPhase}` : WATCH.has(phase) ? `${phase}:${version}` : null;
+  const watch = WATCH.has(stage) ? `${stage}:${version}` : null;
   const [seen, setSeen] = useState(watch);
   if (watch !== seen) {
     setSeen(watch);
@@ -52,7 +51,14 @@ export function HostSheet() {
   );
 }
 
-const WATCH: ReadonlySet<Phase> = new Set(["betting", "revealed", "finished", "closed"]);
+const WATCH: ReadonlySet<Phase | DemoView["phase"]> = new Set([
+  "betting",
+  "revealed",
+  "finished",
+  "closed",
+  "practicing",
+  "practiceRevealed",
+]);
 
 type ActProps = {
   action: AdminAction;
@@ -77,40 +83,39 @@ function Act({ action, tone, isDisabled, children }: ActProps) {
 }
 
 function HostActions() {
+  const stage = useAtomValue(atoms.stage);
   const phase = useAtomValue(atoms.phase);
-  const demoPhase = useAtomValue(atoms.demoPhase);
   const settings = useAtomValue(atoms.settings)!;
   const noMembers = useAtomValue(atoms.members)!.length === 0;
   const teamCount = useAtomValue(atoms.teamIds).length;
-  const played = useAtomValue(atoms.round)!;
+  const played = useAtomValue(atoms.played)!;
   const request = useSetAtom(atoms.requestAdmin);
   const busy = useAtomValue(atoms.adminBusy);
 
-  if (demoPhase) {
-    return (
-      <div className="actions">
-        <p className="sheet-note">練習中です。本番の点数には数えません。</p>
-        {demoPhase === "practicing" ? (
-          <Act action={{ kind: "demoReveal" }} tone="primary">
-            答えを開示（デモ）
-          </Act>
-        ) : (
-          <Act action={{ kind: "demoRetry" }} tone="primary">
-            やり直す
-          </Act>
-        )}
-        {phase === "lobby" && (
-          <Act action={{ kind: "startGame" }} isDisabled={noMembers}>
-            デモを終了して開始
-          </Act>
-        )}
-        <Act action={{ kind: "demoEnd" }}>デモ終了</Act>
-      </div>
-    );
-  }
-
   const more = songsLeft(played, settings);
-  switch (phase) {
+  switch (stage) {
+    case "practicing":
+    case "practiceRevealed":
+      return (
+        <div className="actions">
+          <p className="sheet-note">練習中です。本番の点数には数えません。</p>
+          {stage === "practicing" ? (
+            <Act action={{ kind: "demoReveal" }} tone="primary">
+              答えを開示（デモ）
+            </Act>
+          ) : (
+            <Act action={{ kind: "demoRetry" }} tone="primary">
+              やり直す
+            </Act>
+          )}
+          {phase === "lobby" && (
+            <Act action={{ kind: "startGame" }} isDisabled={noMembers}>
+              デモを終了して開始
+            </Act>
+          )}
+          <Act action={{ kind: "demoEnd" }}>デモ終了</Act>
+        </div>
+      );
     case "lobby":
       return (
         <div className="actions">

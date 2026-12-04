@@ -1,12 +1,10 @@
 import { env, runInDurableObject, SELF } from "cloudflare:test";
-import { getServerByName } from "partyserver";
 import { describe, expect, it } from "vite-plus/test";
-import type { Room } from "../../src/server/room";
+import { roomOf } from "../../src/server/room";
 import type { ClientMessage, Pass, ServerMessage } from "../../src/shared/protocol";
 import { DEFAULT_SETTINGS } from "../../src/shared/rules";
 
 const origin = "https://example.com";
-const roomOf = (code: string) => getServerByName(env.ROOM as DurableObjectNamespace<Room>, code);
 const upgrade = (path: string, headers: Record<string, string> = { origin }) =>
   SELF.fetch(`${origin}${path}`, { headers: { upgrade: "websocket", ...headers } });
 

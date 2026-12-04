@@ -1,13 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
-import { env } from "cloudflare:workers";
-import { getServerByName } from "partyserver";
 import * as v from "valibot";
 import { JoinRoomInputSchema, type JoinRoomResult, type PeekRoomResult } from "../shared/protocol";
 import { RoomCodeSchema, SettingsSchema } from "../shared/rules";
-import type { Room } from "./room";
-
-// 同じ Worker の Durable Object へのバインディングは cloudflare.config.ts から型が付かない（worker を名前で指すため）ので、ここで1回だけ付ける
-const roomOf = (code: string) => getServerByName(env.ROOM as DurableObjectNamespace<Room>, code);
+import { roomOf } from "./room";
 
 const randomCode = () => String(crypto.getRandomValues(new Uint16Array(1))[0]! % 10_000).padStart(4, "0");
 /** 空いている部屋番号を引き当てるまでの回数。1万通りあるので、ふつうは1回で当たる。 */

@@ -1,5 +1,5 @@
 import { createMachine, types } from "xstate";
-import { boardOf, datasetOf, type Dataset, type Song } from "../shared/dataset";
+import { boardOf, datasetOf, songOf, type Dataset, type Song, type Word } from "../shared/dataset";
 import { settleRound } from "../shared/payout";
 import type { FinalStats, Member, RoundResult } from "../shared/protocol";
 import {
@@ -23,7 +23,7 @@ import {
 } from "./room-ledger";
 
 /** 開示した1曲から、流した曲の印と最終結果に要るものだけ。 */
-export type RoundRecord = {
+type RoundRecord = {
   artistId: string;
   songId: string;
   bestHit: NonNullable<FinalStats["bestHit"]> | null;
@@ -46,7 +46,7 @@ export type RoomContext = Ledger & {
   beforeReveal: Pick<RoomContext, "coins" | "rounds"> | null;
 };
 
-export type RoomInput = { code: string; settings: Settings };
+type RoomInput = { code: string; settings: Settings };
 
 const team = (index: number) => ({ id: `t${index + 1}`, name: `チーム${index + 1}` });
 
@@ -88,20 +88,41 @@ export function createRoomMachine(datasets: readonly Dataset[]) {
   /** いまの曲。titleShown から revealed のあいだは必ずある。 */
   const current = (context: RoomContext) => {
     const dataset = datasetOf(datasets, context.artistId)!;
-    return { dataset, song: dataset.songs.find((s) => s.id === context.songId)! };
+    return { dataset, song: songOf(dataset, context.songId)! };
+  };
+  /** 曲ごとの盤面。賭けのたびに作り直さないよう、曲ごとに1回だけ作る。 */
+  const boards = new WeakMap<Song, readonly Word[]>();
+  const boardFor = (dataset: Dataset, song: Song) => {
+    let board = boards.get(song);
+    if (!board) boards.set(song, (board = boardOf(dataset, song)));
+    return board;
   };
   /** 曲名を出せるのは、選んだ歌手のまだ流していない曲で、設定の曲数に達していないとき。 */
   const playable = (context: RoomContext, songId: string) =>
     songsLeft(context.rounds.length, context.settings) &&
     !context.rounds.some((r) => r.artistId === context.artistId && r.songId === songId)
-      ? datasetOf(datasets, context.artistId)?.songs.find((s) => s.id === songId)
+      ? songOf(datasetOf(datasets, context.artistId), songId)
       : undefined;
-  const titleShown = (context: RoomContext, song: Song): Partial<RoomContext> => ({
-    songId: song.id,
-    beforeTitle: context.coins,
-    coins: Object.fromEntries(Object.entries(context.coins).map(([id, c]) => [id, c < CHIPS[0] ? RESCUE_COINS : c])),
-    bets: [],
-    beforeReveal: null,
+  // 待機からの曲名表示と、開示のあとの次の曲で同じ動き。残高が尽きたチームにはここで配る
+  const toTitle = ({ context, event }: { context: RoomContext; event: { songId: string } }) => {
+    const song = playable(context, event.songId);
+    if (!song) return undefined;
+    const rescued = Object.entries(context.coins).map(([id, c]) => [id, c < CHIPS[0] ? RESCUE_COINS : c]);
+    return {
+      target: "titleShown" as const,
+      context: {
+        songId: song.id,
+        beforeTitle: context.coins,
+        coins: Object.fromEntries(rescued),
+        bets: [],
+        beforeReveal: null,
+      },
+    };
+  };
+  // 受付中と受付終了のあとで同じ動き。賭けを全部持ち主に戻して曲名表示に戻る
+  const abort = ({ context }: { context: RoomContext }) => ({
+    target: "titleShown" as const,
+    context: { coins: refund(context), bets: [], deadline: null },
   });
   const noRound = { songId: null, deadline: null, bets: [], beforeReveal: null };
   // 待機と開示のあとで同じ動き。待機中は noRound がもとから入っている
@@ -139,24 +160,18 @@ export function createRoomMachine(datasets: readonly Dataset[]) {
         close: types<{}>(),
       },
     },
-    context: ({ input }) => {
-      const teams = Array.from({ length: DEFAULT_TEAM_COUNT }, (_, i) => team(i));
-      const coins = coinsFor(
-        teams.map((t) => t.id),
-        input.settings.initialCoins,
-      );
-      return {
-        ...input,
-        teams,
-        members: [],
-        artistId: null,
-        rounds: [],
-        coins,
-        last: null,
-        beforeTitle: coins,
-        ...noRound,
-      };
-    },
+    // コインは開始のときに配る
+    context: ({ input }) => ({
+      ...input,
+      teams: Array.from({ length: DEFAULT_TEAM_COUNT }, (_, i) => team(i)),
+      members: [],
+      artistId: null,
+      rounds: [],
+      coins: {},
+      last: null,
+      beforeTitle: {},
+      ...noRound,
+    }),
     initial: "lobby",
     states: {
       lobby: {
@@ -179,12 +194,10 @@ export function createRoomMachine(datasets: readonly Dataset[]) {
             return { context: { members: context.members.map((m) => (m === self ? member : m)) } };
           },
           updateSettings: ({ event }) => ({ context: { settings: event.settings } }),
-          addTeam: ({ context }) => {
-            if (context.teams.length >= MAX_TEAMS) return undefined;
-            const added = team(context.teams.length);
-            const teams = [...context.teams, added];
-            return { context: { teams, coins: { ...context.coins, [added.id]: context.settings.initialCoins } } };
-          },
+          addTeam: ({ context }) =>
+            context.teams.length < MAX_TEAMS
+              ? { context: { teams: [...context.teams, team(context.teams.length)] } }
+              : undefined,
           startGame: ({ context }) => {
             if (context.members.length === 0) return undefined;
             return {
@@ -203,11 +216,7 @@ export function createRoomMachine(datasets: readonly Dataset[]) {
         tags: ["demoAllowed"],
         on: {
           changeArtist,
-          showTitle: ({ context, event }) => {
-            const song = playable(context, event.songId);
-            if (!song) return undefined;
-            return { target: "titleShown", context: titleShown(context, song) };
-          },
+          showTitle: toTitle,
           end: finish,
         },
       },
@@ -224,18 +233,15 @@ export function createRoomMachine(datasets: readonly Dataset[]) {
         on: {
           "bet.place": ({ context, event }) => {
             const { dataset, song } = current(context);
-            return { context: placeBet(context, event, boardOf(dataset, song), false) };
+            return { context: placeBet(context, event, boardFor(dataset, song)) };
           },
-          "bet.undo": ({ context, event }) => ({ context: undoBet(context, event, false) }),
+          "bet.undo": ({ context, event }) => ({ context: undoBet(context, event) }),
           // 締切時刻 + 猶予に達したら締める。DO のアラームと、各操作の前の確かめの両方から届く。
           deadline: ({ context, event }) => {
             if (event.now < context.deadline! + GRACE_MS) return undefined;
             return { target: "locked", context: { deadline: null } };
           },
-          abort: ({ context }) => ({
-            target: "titleShown",
-            context: { coins: refund(context), bets: [], deadline: null },
-          }),
+          abort,
         },
       },
       locked: {
@@ -252,18 +258,14 @@ export function createRoomMachine(datasets: readonly Dataset[]) {
               },
             };
           },
-          abort: ({ context }) => ({ target: "titleShown", context: { coins: refund(context), bets: [] } }),
+          abort,
         },
       },
       revealed: {
         tags: ["demoAllowed"],
         on: {
           undo: ({ context }) => ({ target: "locked", context: { ...context.beforeReveal!, beforeReveal: null } }),
-          nextSong: ({ context, event }) => {
-            const song = playable(context, event.songId);
-            if (!song) return undefined;
-            return { target: "titleShown", context: titleShown(context, song) };
-          },
+          nextSong: toTitle,
           changeArtist,
           final: ({ context }) => (songsLeft(context.rounds.length, context.settings) ? undefined : finish()),
           end: finish,

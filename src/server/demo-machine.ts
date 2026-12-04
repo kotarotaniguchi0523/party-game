@@ -28,8 +28,8 @@ export const demoMachine = createMachine({
   states: {
     practicing: {
       on: {
-        "bet.place": ({ context, event }) => ({ context: placeBet(context, event, DEMO_BOARD, true) }),
-        "bet.undo": ({ context, event }) => ({ context: undoBet(context, event, true) }),
+        "bet.place": ({ context, event }) => ({ context: placeBet(context, event, DEMO_BOARD) }),
+        "bet.undo": ({ context, event }) => ({ context: undoBet(context, event) }),
         demoReveal: ({ context }) => {
           const { payouts } = settleRound(context.bets, DEMO_DATASET, DEMO_SONG);
           return { target: "practiceRevealed", context: { coins: addPayouts(context.coins, payouts) } };

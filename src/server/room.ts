@@ -1,7 +1,8 @@
-import { type Connection, type ConnectionContext, Server, type WSMessage } from "partyserver";
+import { env } from "cloudflare:workers";
+import { type Connection, type ConnectionContext, getServerByName, Server, type WSMessage } from "partyserver";
 import * as v from "valibot";
 import { dataVersion, datasets } from "virtual:datasets";
-import { ClientMessageSchema, CLOSE_REFUSED, type JoinRoomResult, type RoomPeek } from "../shared/protocol";
+import { ClientMessageSchema, CLOSE_REFUSED, PassSchema, type JoinRoomResult, type RoomPeek } from "../shared/protocol";
 import type { Settings } from "../shared/rules";
 import { type Outgoing, RoomCore, type RoomCoreDeps, type SavedRoom } from "./room-core";
 
@@ -12,8 +13,7 @@ type Who = { memberId: string; token: string };
 /** 届いたメッセージ。JSON の文字列でなければ捨てる。 */
 const IncomingSchema = v.pipe(v.string(), v.parseJson(), ClientMessageSchema);
 const deps: RoomCoreDeps = { datasets, dataVersion, now: Date.now, newId: () => crypto.randomUUID() };
-/** 接続に付ける札。メンバーの ID は UUID なので、それより長いものは付けない（札は 256 文字まで）。 */
-const MEMBER_ID_MAX = 64;
+/** 接続に付ける札。参加証のメンバーの ID の形（64 文字まで）でなければ付けない（札は 256 文字まで）。 */
 const memberTag = (memberId: string) => `member:${memberId}`;
 /** これだけ操作がなければ、同じ部屋番号を新しいルームに使ってよい。 */
 const STALE_MS = 12 * 60 * 60 * 1000;
@@ -34,8 +34,8 @@ export class Room extends Server<Env> {
   // 休止から起きるたびに呼ばれる。締切時刻を過ぎていれば RoomCore が締め切り、次の配信に載せる
   onStart(): void {
     const stored = this.ctx.storage.kv.get<Stored>("room");
-    // データセットを入れ替えて公開したあとは、前のデータで始めたルームを続けない（曲やオッズが食い違うため）
-    if (!stored || stored.saved.dataVersion !== dataVersion) return;
+    if (!stored) return;
+    // データセットの版が今と違えば null（前のデータで始めたルームは続けない）
     this.#core = RoomCore.restore(deps, stored.saved);
     this.#touchedAt = stored.touchedAt;
   }
@@ -43,7 +43,7 @@ export class Room extends Server<Env> {
   /** 送った人にだけ返せるよう、接続にメンバーの ID を付ける。確かめるのは onConnect。 */
   getConnectionTags(_connection: Connection, ctx: ConnectionContext): string[] {
     const memberId = new URL(ctx.request.url).searchParams.get("memberId");
-    return memberId && memberId.length <= MEMBER_ID_MAX ? [memberTag(memberId)] : [];
+    return v.is(PassSchema.entries.memberId, memberId) ? [memberTag(memberId)] : [];
   }
 
   onConnect(connection: Connection<Who>, ctx: ConnectionContext): void {
@@ -72,7 +72,7 @@ export class Room extends Server<Env> {
 
   /** この部屋番号でルームを作る。使われている番号なら false。 */
   create(settings: Settings): boolean {
-    const inUse = this.#core && this.#core.peek().phase !== "closed" && Date.now() - this.#touchedAt < STALE_MS;
+    const inUse = this.#core && this.#core.phase !== "closed" && Date.now() - this.#touchedAt < STALE_MS;
     if (inUse) return false;
     for (const connection of this.getConnections()) connection.close(CLOSE_REFUSED, "replaced");
     this.#core = RoomCore.create(deps, { code: this.name, settings });
@@ -108,3 +108,6 @@ export class Room extends Server<Env> {
     void (alarmAt === null ? this.ctx.storage.deleteAlarm() : this.ctx.storage.setAlarm(alarmAt));
   }
 }
+
+// 同じ Worker の Durable Object へのバインディングは cloudflare.config.ts から型が付かない（worker を名前で指すため）ので、ここで1回だけ付ける
+export const roomOf = (code: string) => getServerByName(env.ROOM as DurableObjectNamespace<Room>, code);

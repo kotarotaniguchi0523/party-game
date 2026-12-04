@@ -77,3 +77,6 @@ export function boardOf(dataset: Dataset, song: Song): Word[] {
 
 export const datasetOf = (datasets: readonly Dataset[], artistId: string | null): Dataset | undefined =>
   datasets.find((dataset) => dataset.artist.id === artistId);
+
+export const songOf = (dataset: Dataset | undefined, songId: string | null): Song | undefined =>
+  dataset?.songs.find((song) => song.id === songId);

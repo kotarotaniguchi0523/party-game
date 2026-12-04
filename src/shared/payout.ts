@@ -20,7 +20,7 @@ export function settleRound(bets: readonly Bet[], dataset: Dataset, song: Song):
   return { answers: song.answers, payouts, deltas };
 }
 
-export type Ranked = { team: Team; rank: number };
+type Ranked = { team: Team; rank: number };
 
 /** 残高の多い順。同じ残高は同じ順位にし、次の順位は人数分だけ飛ばす（1, 1, 3）。 */
 export function ranking(teams: readonly Team[]): Ranked[] {

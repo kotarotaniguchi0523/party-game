@@ -22,7 +22,6 @@ export type DemoView = {
   /** チームごとの練習用の残高。 */
   coins: Record<string, number>;
   bets: Bet[];
-  result: RoundResult | null;
 };
 
 export type RoomView = {
@@ -38,16 +37,14 @@ export type RoomView = {
   artistId: string | null;
   /** いまの曲（titleShown から revealed まで）。 */
   songId: string | null;
-  /** いまの曲が何曲目か（1から）。開示した曲数 + いまの曲。 */
-  round: number;
+  /** 開示まで済んだ曲の数。画面のラウンドの番号は端末がここから出す。 */
+  played: number;
   /** 開示まで済んだ曲。もう選べない。 */
   playedSongIds: string[];
   /** 締切時刻（サーバーの時計、ミリ秒）。betting のときだけ。 */
   deadline: number | null;
   /** いまの曲に置かれたチップ（betting、locked、revealed）。 */
   bets: Bet[];
-  /** revealed のときだけ。 */
-  result: RoundResult | null;
   /** finished と closed のときだけ。 */
   final: FinalStats | null;
   /** デモを開いているあいだだけ。下にある本番の局面は変わらない。 */
@@ -72,19 +69,20 @@ const IdSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(64));
 export const PassSchema = v.object({ code: RoomCodeSchema, memberId: IdSchema, token: IdSchema });
 export type Pass = v.InferOutput<typeof PassSchema>;
 
-const kind = <const K extends string>(k: K) => v.object({ kind: v.literal(k) });
+const kind = <const K extends string, E extends v.ObjectEntries = {}>(k: K, entries = {} as E) =>
+  v.object({ kind: v.literal(k), ...entries });
 
 export const AdminActionSchema = v.variant("kind", [
-  v.object({ kind: v.literal("updateSettings"), settings: SettingsSchema }),
+  kind("updateSettings", { settings: SettingsSchema }),
   kind("addTeam"),
   kind("startGame"),
-  v.object({ kind: v.literal("changeArtist"), artistId: IdSchema }),
-  v.object({ kind: v.literal("showTitle"), songId: IdSchema }),
+  kind("changeArtist", { artistId: IdSchema }),
+  kind("showTitle", { songId: IdSchema }),
   kind("betStart"),
   kind("abort"),
   kind("reveal"),
   kind("undo"),
-  v.object({ kind: v.literal("nextSong"), songId: IdSchema }),
+  kind("nextSong", { songId: IdSchema }),
   kind("final"),
   kind("end"),
   kind("playAgain"),
