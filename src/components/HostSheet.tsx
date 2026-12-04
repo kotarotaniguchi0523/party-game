@@ -124,8 +124,14 @@ function HostActions() {
     case "waiting":
       return (
         <div className="actions">
-          <ArtistPicker />
-          <SongPicker kind="showTitle" label="曲名を表示" />
+          {songsLeft ? (
+            <>
+              <ArtistPicker />
+              <SongPicker kind="showTitle" label="曲名を表示" />
+            </>
+          ) : (
+            <p className="sheet-note">設定の曲数を流し終えました。「終了」で最終結果に進みます。</p>
+          )}
           <Act action={{ kind: "demoStart" }}>デモ（ルール説明）</Act>
           <Act action={{ kind: "end" }} tone="danger">
             終了

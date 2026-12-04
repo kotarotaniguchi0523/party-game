@@ -173,8 +173,8 @@ export class RoomCore {
   }
 
   private bet(memberId: string, message: Extract<ClientMessage, { type: "bet.place" | "bet.undo" }>): Outgoing[] {
-    const repeated = (this.demo ?? this.room).context.ops[message.opId];
-    if (repeated) return [{ to: { memberId }, message: repeated }];
+    const { ops } = (this.demo ?? this.room).context;
+    if (Object.hasOwn(ops, message.opId)) return [{ to: { memberId }, message: ops[message.opId]! }];
     const { teamId } = this.room.context.members.find((m) => m.id === memberId)!;
     const event = { ...message, memberId, teamId };
     if (this.demo) this.demo = transition(demoMachine, this.demo, event)[0];

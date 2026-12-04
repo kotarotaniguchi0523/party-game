@@ -6,6 +6,8 @@ import type { Settings } from "../shared/rules";
 import { type Outgoing, RoomCore, type RoomCoreDeps, type SavedRoom } from "./room-core";
 
 type Stored = { saved: SavedRoom; touchedAt: number };
+/** 接続に持たせる参加証。メッセージのたびに確かめる。 */
+type Who = { memberId: string; token: string };
 
 const deps: RoomCoreDeps = { datasets, dataVersion, now: Date.now, newId: () => crypto.randomUUID() };
 /** これだけ操作がなければ、同じ部屋番号を新しいルームに使ってよい。 */
@@ -25,7 +27,8 @@ export class Room extends Server<Env> {
   // 休止から起きるたびに呼ばれる。締切時刻を過ぎていれば RoomCore が締め切り、次の配信に載せる
   onStart(): void {
     const stored = this.ctx.storage.kv.get<Stored>("room");
-    if (!stored) return;
+    // データセットを入れ替えて公開したあとは、前のデータで始めたルームを続けない（曲やオッズが食い違うため）
+    if (!stored || stored.saved.room.context.dataVersion !== dataVersion) return;
     this.#core = RoomCore.restore(deps, stored.saved);
     this.#touchedAt = stored.touchedAt;
   }
@@ -35,18 +38,18 @@ export class Room extends Server<Env> {
     return [new URL(ctx.request.url).searchParams.get("memberId") ?? ""];
   }
 
-  onConnect(connection: Connection<{ memberId: string }>, ctx: ConnectionContext): void {
+  onConnect(connection: Connection<Who>, ctx: ConnectionContext): void {
     const params = new URL(ctx.request.url).searchParams;
-    const memberId = params.get("memberId") ?? "";
-    if (!this.#core?.authenticate(memberId, params.get("token") ?? ""))
-      return connection.close(CLOSE_REFUSED, "refused");
-    connection.setState({ memberId });
-    connection.send(JSON.stringify(this.#core.snapshotFor(memberId)));
+    const who = { memberId: params.get("memberId") ?? "", token: params.get("token") ?? "" };
+    if (!this.#core?.authenticate(who.memberId, who.token)) return connection.close(CLOSE_REFUSED, "refused");
+    connection.setState(who);
+    connection.send(JSON.stringify(this.#core.snapshotFor(who.memberId)));
   }
 
-  onMessage(connection: Connection<{ memberId: string }>, raw: WSMessage): void {
-    const memberId = connection.state?.memberId;
-    if (!this.#core || !memberId || typeof raw !== "string") return;
+  onMessage(connection: Connection<Who>, raw: WSMessage): void {
+    const who = connection.state;
+    // 同じ部屋番号で作り直す前のルームにいた端末から、遅れて届いたメッセージは捨てる
+    if (!who || !this.#core?.authenticate(who.memberId, who.token) || typeof raw !== "string") return;
     let input: unknown;
     try {
       input = JSON.parse(raw);
@@ -54,7 +57,7 @@ export class Room extends Server<Env> {
       return;
     }
     const message = v.safeParse(ClientMessageSchema, input);
-    if (message.success) this.#commit(this.#core.handle(memberId, message.output));
+    if (message.success) this.#commit(this.#core.handle(who.memberId, message.output));
   }
 
   onAlarm(): void {

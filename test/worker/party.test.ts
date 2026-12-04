@@ -46,6 +46,8 @@ describe("ルームの WebSocket の入口", () => {
   it("よそのサイトや Origin のない接続は 403 で断る", async () => {
     expect((await upgrade("/parties/room/0001", { origin: "https://evil.example" })).status).toBe(403);
     expect((await upgrade("/parties/room/0001", {})).status).toBe(403);
+    // 部屋番号の形でない名前では、ルームを起こさない
+    expect((await upgrade("/parties/room/abc")).status).toBe(404);
   });
 
   it("WebSocket でないリクエストはルームを起こさずに 404、知らない party は 400", async () => {

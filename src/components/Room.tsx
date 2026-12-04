@@ -24,12 +24,13 @@ export function Room({ pass, onRefused }: { pass: Pass; onRefused: () => void })
       if (room.store.get(atoms.connection) === "refused") onRefused();
     });
     setStore(room.store);
-    // 再読み込みで参加ボタンを通らなかった端末も、最初のタップで音を出せるようにする
-    addEventListener("pointerdown", unlockAudio, { once: true });
+    // 再読み込みで参加ボタンを通らなかった端末も、最初のタップで音を出せるようにする。
+    // タッチの pointerdown は「ユーザーの操作」に数えられないので、click で受ける
+    addEventListener("click", unlockAudio, { once: true });
     return () => {
       unsubscribe();
       room.close();
-      removeEventListener("pointerdown", unlockAudio);
+      removeEventListener("click", unlockAudio);
     };
   }, [pass, onRefused]);
   if (!store) return <Connecting />;

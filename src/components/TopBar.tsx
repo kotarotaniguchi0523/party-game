@@ -17,6 +17,10 @@ const PHASE_LABEL: Record<RoomView["phase"], string> = {
   closed: "最終結果",
 };
 
+/** 曲を待っているあいだは、次の曲が何曲目かを出す。 */
+const roundLabel = ({ phase, round, settings }: RoomView) =>
+  phase === "waiting" ? Math.min(round + 1, settings.songCount) : round;
+
 /** どの画面でも上に出す帯。部屋番号、ラウンド、残り時間、全チームの残高と順位、メニュー。 */
 export function TopBar() {
   const view = useAtomValue(atoms.snapshot)!;
@@ -27,7 +31,7 @@ export function TopBar() {
       <div className="topbar-row">
         <div className="room-meta">
           <span>部屋 {view.code}</span>
-          <span>{view.phase === "lobby" ? "ロビー" : `ラウンド ${view.round}/${view.settings.songCount}`}</span>
+          <span>{view.phase === "lobby" ? "ロビー" : `ラウンド ${roundLabel(view)}/${view.settings.songCount}`}</span>
         </div>
         <div className="topbar-center">
           {demo ? (
