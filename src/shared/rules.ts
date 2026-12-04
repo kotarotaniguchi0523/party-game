@@ -26,5 +26,8 @@ export type Settings = v.InferOutput<typeof SettingsSchema>;
 
 export const DEFAULT_SETTINGS: Settings = { initialCoins: 1000, songCount: 10, betSeconds: 20 };
 
+/** 開示した曲数が、設定の曲数に達していない。 */
+export const songsLeft = (played: number, settings: Settings) => played < settings.songCount;
+
 export const NicknameSchema = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(NICKNAME_MAX));
 export const RoomCodeSchema = v.pipe(v.string(), v.regex(/^\d{4}$/));

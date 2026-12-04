@@ -8,7 +8,6 @@ export default defineConfig({
     projects: [
       {
         // ゲームのルールや計算、端末の状態。Workers に依存しないので Node だけで速く回す
-        plugins: [datasetsPlugin()],
         test: {
           name: "node",
           include: ["test/*.test.ts", "test/model/**/*.test.ts"],

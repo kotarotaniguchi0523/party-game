@@ -11,6 +11,7 @@ import * as atoms from "./atoms";
 export function openRoom(pass: Pass) {
   const store = createStore();
   store.set(atoms.data, { version: dataVersion, datasets });
+  store.set(atoms.myId, pass.memberId);
 
   const socket = new PartySocket({
     host: location.host,

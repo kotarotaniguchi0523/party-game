@@ -1,21 +1,20 @@
 import { useAtomValue, useSetAtom } from "jotai/react";
 import {
   Button,
-  Dialog,
   DialogTrigger,
   Form,
   Heading,
   Input,
   Label,
-  Modal,
-  ModalOverlay,
   Radio,
   RadioGroup,
   TextField,
 } from "react-aria-components";
 import { useState } from "react";
+import * as v from "valibot";
 import * as atoms from "../client/atoms";
-import { NICKNAME_MAX } from "../shared/rules";
+import { NICKNAME_MAX, NicknameSchema } from "../shared/rules";
+import { CenteredDialog } from "./ConfirmDialog";
 import { teamStyle } from "./team";
 
 /** S3 ロビー。部屋番号、チームとメンバー、いまの設定。チームとニックネームはここでだけ変えられる。 */
@@ -26,7 +25,7 @@ export function Lobby() {
   const { initialCoins, songCount, betSeconds } = view.settings;
   return (
     <>
-      <main className="screen lobby">
+      <main className="screen">
         <section className="room-code">
           <p>部屋番号</p>
           <strong>{view.code}</strong>
@@ -44,7 +43,7 @@ export function Lobby() {
                 </h2>
                 <ul>
                   {members.map((member) => (
-                    <li key={member.id} data-me={member.id === me?.id || undefined}>
+                    <li key={member.id}>
                       {member.nickname}
                       {member.id === me?.id && <span className="you">あなた</span>}
                     </li>
@@ -81,35 +80,31 @@ function ChangeTeam() {
   return (
     <DialogTrigger>
       <Button className="button plain">チームを変更</Button>
-      <ModalOverlay className="confirm-overlay" isDismissable>
-        <Modal className="confirm">
-          <Dialog className="confirm-dialog">
-            {({ close }) => (
-              <>
-                <Heading slot="title">チームを変更</Heading>
-                <RadioGroup
-                  className="picker"
-                  aria-label="チーム"
-                  value={me?.teamId ?? null}
-                  onChange={(teamId) => {
-                    update({ teamId });
-                    close();
-                  }}
-                >
-                  {view.teams.map((team, index) => (
-                    <Radio key={team.id} value={team.id} className="pick team-pick" style={teamStyle(index)}>
-                      {team.name}
-                    </Radio>
-                  ))}
-                </RadioGroup>
-                <Button className="button plain" slot="close">
-                  やめる
-                </Button>
-              </>
-            )}
-          </Dialog>
-        </Modal>
-      </ModalOverlay>
+      <CenteredDialog>
+        {({ close }) => (
+          <>
+            <Heading slot="title">チームを変更</Heading>
+            <RadioGroup
+              className="picker"
+              aria-label="チーム"
+              value={me?.teamId ?? null}
+              onChange={(teamId) => {
+                update({ teamId });
+                close();
+              }}
+            >
+              {view.teams.map((team, index) => (
+                <Radio key={team.id} value={team.id} className="pick team-pick" style={teamStyle(index)}>
+                  {team.name}
+                </Radio>
+              ))}
+            </RadioGroup>
+            <Button className="button plain" slot="close">
+              やめる
+            </Button>
+          </>
+        )}
+      </CenteredDialog>
     </DialogTrigger>
   );
 }
@@ -118,11 +113,7 @@ function ChangeNickname() {
   return (
     <DialogTrigger>
       <Button className="button plain">ニックネーム変更</Button>
-      <ModalOverlay className="confirm-overlay" isDismissable>
-        <Modal className="confirm">
-          <Dialog className="confirm-dialog">{({ close }) => <NicknameForm close={close} />}</Dialog>
-        </Modal>
-      </ModalOverlay>
+      <CenteredDialog>{({ close }) => <NicknameForm close={close} />}</CenteredDialog>
     </DialogTrigger>
   );
 }
@@ -131,11 +122,12 @@ function NicknameForm({ close }: { close: () => void }) {
   const me = useAtomValue(atoms.me);
   const update = useSetAtom(atoms.updateMember);
   const [nickname, setNickname] = useState(me?.nickname ?? "");
+  const valid = v.is(NicknameSchema, nickname);
   return (
     <Form
       onSubmit={(event) => {
         event.preventDefault();
-        if (nickname.trim()) update({ nickname: nickname.trim() });
+        if (valid) update({ nickname: nickname.trim() });
         close();
       }}
     >
@@ -155,7 +147,7 @@ function NicknameForm({ close }: { close: () => void }) {
         <Button className="button plain" slot="close">
           やめる
         </Button>
-        <Button className="button primary" type="submit" isDisabled={!nickname.trim()}>
+        <Button className="button primary" type="submit" isDisabled={!valid}>
           変更する
         </Button>
       </div>

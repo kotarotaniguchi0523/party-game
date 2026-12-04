@@ -12,30 +12,31 @@ import { WordCard } from "./WordCard";
  * 見るものは上、押すもの（チップ）は下に置く。
  */
 export function Board() {
-  const view = useAtomValue(atoms.snapshot)!;
-  const table = useAtomValue(atoms.table)!;
+  const table = useAtomValue(atoms.table);
+  const phase = useAtomValue(atoms.phase);
+  const deadline = useAtomValue(atoms.deadline) ?? null;
+  const result = useAtomValue(atoms.result);
   const canBet = useAtomValue(atoms.canBet);
-  const timeUp = useTimeUp(table.demo ? null : view.deadline);
+  const timeUp = useTimeUp(table.demo ? null : deadline);
 
-  if (!table.demo && view.phase === "waiting") return <Waiting artist={table.dataset?.artist.name} />;
+  if (!table.demo && phase === "waiting") return <Waiting artist={table.dataset?.artist.name} />;
 
-  const locked = !table.demo && view.phase === "locked";
+  const locked = !table.demo && phase === "locked";
   const live = canBet && !timeUp;
-  const answers = table.result?.answers;
   return (
     <>
       <main className="screen board" data-locked={locked || undefined} data-demo={table.demo || undefined}>
         <SongHeading demo={table.demo} title={table.song?.title} artist={table.dataset?.artist.name}>
           {table.demo
-            ? table.result
+            ? result
               ? "練習の答えです。点数には数えません"
               : "時間制限なし。チップを置いてみましょう"
-            : view.phase === "titleShown"
+            : phase === "titleShown"
               ? "BETスタートまでチップは置けません"
               : null}
         </SongHeading>
-        {table.demo && table.result && <DemoResult deltas={table.result.deltas} />}
-        <CardGrid answers={answers} live={live} />
+        {table.demo && result && <DemoResult deltas={result.deltas} />}
+        <CardGrid answers={result?.answers} live={live} />
         {locked && (
           <div className="closed-banner" role="status">
             <strong>BET受付終了</strong>
@@ -98,7 +99,7 @@ function DemoResult({ deltas }: { deltas: Record<string, number> }) {
 
 function Waiting({ artist }: { artist?: string }) {
   return (
-    <main className="screen waiting">
+    <main className="screen">
       <div className="waiting-head">
         <p className="waiting-title">曲を待っています</p>
         <p className="waiting-artist">{artist ? `いまの歌手: ${artist}` : "司会者が歌手と曲を選びます"}</p>

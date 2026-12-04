@@ -1,5 +1,6 @@
 import { useAtomValue } from "jotai/react";
 import * as atoms from "../client/atoms";
+import { datasetOf } from "../shared/dataset";
 import { RankingTable } from "./RankingTable";
 import { formatDelta, teamStyle } from "./team";
 
@@ -13,9 +14,7 @@ export function FinalResult() {
   const teamName = (id: string) => view.teams.find((team) => team.id === id)?.name ?? "";
   const bestHit = view.final?.bestHit;
   const bestRound = view.final?.bestRound;
-  const hitWord = bestHit
-    ? datasets.find((dataset) => dataset.artist.id === bestHit.artistId)?.words.find((w) => w.id === bestHit.wordId)
-    : undefined;
+  const hitWord = bestHit && datasetOf(datasets, bestHit.artistId)?.words.find((w) => w.id === bestHit.wordId);
   return (
     <main className="screen final">
       {view.phase === "closed" && <p className="closed-note">このルームは閉じました。結果だけ見られます。</p>}

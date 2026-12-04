@@ -1,6 +1,8 @@
 import * as v from "valibot";
 import { initialTransition, isUnhandled, transition, type EventFromLogic, type SnapshotFrom } from "xstate";
-import type { Dataset } from "../shared/dataset";
+import { datasetOf, type Dataset } from "../shared/dataset";
+import { DEMO_DATASET, DEMO_SONG } from "../shared/demo";
+import { settleRound } from "../shared/payout";
 import type {
   AdminAction,
   AdminRejectReason,
@@ -13,7 +15,8 @@ import type {
   ServerMessage,
 } from "../shared/protocol";
 import { GRACE_MS, NicknameSchema, type Settings } from "../shared/rules";
-import { demoMachine, type DemoContext } from "./demo-machine";
+import { demoMachine } from "./demo-machine";
+import type { Ledger } from "./room-ledger";
 import { createRoomMachine, finalStats, type RoomContext, type RoomMachine } from "./room-machine";
 
 export type Outgoing = { to: "all" | { memberId: string }; message: ServerMessage };
@@ -25,8 +28,12 @@ export type RoomCoreDeps = {
 };
 /** DO の SQLite に JSON で置く形。参加証の合言葉、取り消し用の点数、デモ、この曲の処理済みの操作番号まで入る。 */
 export type SavedRoom = {
+  /** 司会者の操作の版番号（RoomView.version）。 */
+  version: number;
+  /** 作ったときのデータセットの版。DO は起きたときに今の版と比べる。 */
+  dataVersion: string;
   room: { value: Phase; context: RoomContext };
-  demo: { value: DemoView["phase"]; context: DemoContext } | null;
+  demo: { value: DemoView["phase"]; context: Ledger } | null;
   tokens: Record<string, string>;
 };
 
@@ -48,6 +55,8 @@ export class RoomCore {
     private room: RoomSnapshot,
     private demo: DemoSnapshot | null,
     private tokens: Record<string, string>,
+    private version: number,
+    private readonly dataVersion: string,
   ) {}
 
   private get phase(): Phase {
@@ -56,14 +65,15 @@ export class RoomCore {
 
   static create(deps: RoomCoreDeps, init: { code: string; settings: Settings }): RoomCore {
     const machine = createRoomMachine(deps.datasets);
-    const [room] = initialTransition(machine, { ...init, dataVersion: deps.dataVersion });
-    return new RoomCore(deps, machine, room, null, {});
+    const [room] = initialTransition(machine, init);
+    return new RoomCore(deps, machine, room, null, {}, 0, deps.dataVersion);
   }
 
   static restore(deps: RoomCoreDeps, saved: SavedRoom): RoomCore {
     const machine = createRoomMachine(deps.datasets);
     const demo = saved.demo && demoMachine.resolveState(saved.demo);
-    const core = new RoomCore(deps, machine, machine.resolveState(saved.room), demo, saved.tokens);
+    const room = machine.resolveState(saved.room);
+    const core = new RoomCore(deps, machine, room, demo, saved.tokens, saved.version, saved.dataVersion);
     core.pending = core.expire();
     return core;
   }
@@ -71,6 +81,8 @@ export class RoomCore {
   save(): SavedRoom {
     const { room, demo } = this;
     return {
+      version: this.version,
+      dataVersion: this.dataVersion,
       room: { value: room.value, context: room.context },
       demo: demo && { value: demo.value, context: demo.context },
       tokens: this.tokens,
@@ -81,27 +93,31 @@ export class RoomCore {
     const c = this.room.context;
     const phase = this.room.value;
     const playing = phase === "titleShown" || phase === "betting" || phase === "locked";
+    const dataset = datasetOf(this.deps.datasets, c.artistId);
+    const song = dataset?.songs.find((s) => s.id === c.songId);
     return {
       code: c.code,
-      version: c.version,
-      dataVersion: c.dataVersion,
+      version: this.version,
+      dataVersion: this.dataVersion,
       phase,
       settings: c.settings,
       teams: c.teams.map((t) => ({ ...t, coins: c.coins[t.id] ?? 0 })),
       members: c.members,
       artistId: c.artistId,
       songId: c.songId,
-      round: c.playedSongIds.length + (playing ? 1 : 0),
-      playedSongIds: c.playedSongIds,
+      round: c.rounds.length + (playing ? 1 : 0),
+      playedSongIds: c.rounds.map((r) => r.songId),
       deadline: c.deadline,
       bets: c.bets,
-      result: c.result,
+      // 開示の結果は賭けと曲から決まるので、持たずにその都度出す
+      result: phase === "revealed" ? settleRound(c.bets, dataset!, song!) : null,
       final: phase === "finished" || phase === "closed" ? finalStats(c.rounds) : null,
       demo: this.demo && {
         phase: this.demo.value,
         coins: this.demo.context.coins,
         bets: this.demo.context.bets,
-        result: this.demo.context.result,
+        result:
+          this.demo.value === "practiceRevealed" ? settleRound(this.demo.context.bets, DEMO_DATASET, DEMO_SONG) : null,
       },
     };
   }
@@ -117,7 +133,7 @@ export class RoomCore {
   join(input: {
     nickname: string;
     teamId: string;
-  }): { pass: Pass; nickname: string; out: Outgoing[] } | { error: "started" | "invalid" } {
+  }): { pass: Pass; out: Outgoing[] } | { error: "started" | "invalid" } {
     if (this.phase !== "lobby") return { error: "started" };
     const nickname = v.safeParse(NicknameSchema, input.nickname);
     if (!nickname.success) return { error: "invalid" };
@@ -126,17 +142,15 @@ export class RoomCore {
       return { error: "invalid" };
     const token = this.deps.newId();
     this.tokens = { ...this.tokens, [memberId]: token };
-    const { code, members } = this.room.context;
-    const member = members.find((m) => m.id === memberId)!;
-    return { pass: { code, memberId, token }, nickname: member.nickname, out: this.broadcast() };
+    return { pass: { code: this.room.context.code, memberId, token }, out: this.broadcast() };
   }
 
   authenticate(memberId: string, token: string): boolean {
     return Object.hasOwn(this.tokens, memberId) && this.tokens[memberId] === token;
   }
 
-  snapshotFor(memberId: string): ServerMessage {
-    return { type: "room.snapshot", serverNow: this.deps.now(), view: this.view(), you: { memberId } };
+  snapshot(): ServerMessage {
+    return { type: "room.snapshot", serverNow: this.deps.now(), view: this.view() };
   }
 
   handle(memberId: string, message: ClientMessage): Outgoing[] {
@@ -147,8 +161,7 @@ export class RoomCore {
         return [...out, ...this.bet(memberId, message)];
       case "member.update": {
         // 受け付けなかったら、送った端末に今の状態を返して表示を戻させる
-        if (!this.step({ ...message, memberId }))
-          return [...out, { to: { memberId }, message: this.snapshotFor(memberId) }];
+        if (!this.step({ ...message, memberId })) return [...out, { to: { memberId }, message: this.snapshot() }];
         return [...out, ...this.broadcast()];
       }
       case "admin":
@@ -186,9 +199,9 @@ export class RoomCore {
 
   private admin(memberId: string, expectedVersion: number, action: AdminAction): Outgoing[] {
     const reject = (reason: AdminRejectReason): Outgoing[] => [
-      { to: { memberId }, message: { type: "admin.rejected", version: this.room.context.version, reason } },
+      { to: { memberId }, message: { type: "admin.rejected", version: this.version, reason } },
     ];
-    if (expectedVersion !== this.room.context.version) return reject("stale");
+    if (expectedVersion !== this.version) return reject("stale");
     switch (action.kind) {
       case "demoStart":
         if (this.demo || !this.room.hasTag("demoAllowed")) return reject("invalid");
@@ -211,6 +224,8 @@ export class RoomCore {
         if (this.demo && action.kind !== "startGame") return reject("invalid");
         if (!this.step(adminEvent(action, this.deps.now()))) return reject("invalid");
         this.demo = null;
+        // 設定とチームの追加は局面を変えないので、版番号を上げない（ほかの司会者の操作を古くしない）
+        if (action.kind !== "updateSettings" && action.kind !== "addTeam") this.version++;
       }
     }
     return this.broadcast();
@@ -224,13 +239,8 @@ export class RoomCore {
     return true;
   }
 
-  /** 全員へのスナップショット。`you` が人ごとに違うので、メンバーごとに1通ずつ作る。 */
+  /** 全員へのスナップショット。 */
   private broadcast(): Outgoing[] {
-    const view = this.view();
-    const serverNow = this.deps.now();
-    return this.room.context.members.map((m) => ({
-      to: { memberId: m.id },
-      message: { type: "room.snapshot", serverNow, view, you: { memberId: m.id } },
-    }));
+    return [{ to: "all", message: this.snapshot() }];
   }
 }

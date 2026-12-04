@@ -749,8 +749,7 @@ button {
   box-shadow: 0 -6px 16px rgb(0 0 0 / 0.4);
 }
 
-.tray > *,
-.dock {
+.tray > * {
   max-width: 560px;
   margin-inline: auto;
 }
@@ -759,8 +758,6 @@ button {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
-  max-width: none;
-  margin-inline: 0;
 }
 
 .tray-info {
@@ -934,14 +931,28 @@ button {
   --fg: #fff;
   --odds: #fff3b0;
   border-color: #ffe08a;
+}
+
+/* いちばん熱いカードの光。影そのものではなく、影を持つ層の濃さだけを動かす（描き直しを起こさない） */
+.card[data-heat="4"]::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  box-shadow: 0 0 16px 3px rgb(255 120 80 / 0.75);
+  opacity: 0;
+  pointer-events: none;
   animation: hot 1.6s ease-in-out infinite alternate;
+}
+
+/* 当たりの点灯に替わる */
+.card[data-hit="true"]::before {
+  display: none;
 }
 
 @keyframes hot {
   to {
-    box-shadow:
-      0 3px 0 rgb(0 0 0 / 0.35),
-      0 0 16px 3px rgb(255 120 80 / 0.75);
+    opacity: 1;
   }
 }
 
@@ -1214,20 +1225,32 @@ button {
   font-size: 30px;
 }
 
+/*
+ * 大穴は文字の上を虹色が流れる。白い文字に、横に動かす虹の層を乗算で重ね、黒い地はスクリーンで消す。
+ * 動かすのは層の位置だけ（描き直しを起こさない）
+ */
 .my-win[data-tier="jackpot"] {
-  background: linear-gradient(90deg, #ff8ad8, #fff27a, #8ae8ff, #ff8ad8);
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation:
-    pop 0.5s ease-out 0.4s both,
-    shine 1.2s linear infinite;
+  position: relative;
+  overflow: hidden;
+  background: #000;
+  color: #fff;
+  mix-blend-mode: screen;
+}
+
+.my-win[data-tier="jackpot"]::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 400%;
+  background: linear-gradient(90deg, #ff8ad8, #fff27a, #8ae8ff, #ff8ad8, #fff27a, #8ae8ff, #ff8ad8);
+  mix-blend-mode: multiply;
+  pointer-events: none;
+  animation: shine 1.2s linear infinite;
 }
 
 @keyframes shine {
   to {
-    background-position: 200% 0;
+    transform: translateX(-50%);
   }
 }
 
@@ -1722,11 +1745,12 @@ button {
 
 @media (prefers-reduced-motion: reduce) {
   .timer[data-urgent],
-  .card[data-heat="4"],
+  .card[data-heat="4"]::before,
   .card[data-hit],
   .disc,
   .answers li,
   .my-win,
+  .my-win::after,
   .winner-name,
   .sheet[data-entering] {
     animation: none;

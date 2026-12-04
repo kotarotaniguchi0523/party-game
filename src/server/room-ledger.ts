@@ -15,6 +15,11 @@ export function rejectBet(ledger: Ledger, opId: string, reason: BetRejectReason)
   return { ops: { ...ledger.ops, [opId]: { type: "bet.rejected", opId, reason } } };
 }
 
+/** 受付中でない局面の賭けと取り消し。本番とデモの機械の根で受ける。 */
+export const rejectClosed = ({ context, event }: { context: Ledger; event: { opId: string } }) => ({
+  context: rejectBet(context, event.opId, "closed"),
+});
+
 export function placeBet(ledger: Ledger, event: PlaceEvent, board: readonly Word[], demo: boolean): Partial<Ledger> {
   if (!board.some((word) => word.id === event.wordId)) return rejectBet(ledger, event.opId, "invalid");
   const left = (ledger.coins[event.teamId] ?? 0) - event.amount;
@@ -40,6 +45,10 @@ export function undoBet(ledger: Ledger, event: UndoEvent, demo: boolean): Partia
     ops: { ...ledger.ops, [event.opId]: { type: "bet.applied", op, teamId: bet.teamId, coins, demo } },
   };
 }
+
+/** どのチームにも同じ額を配った残高。 */
+export const coinsFor = (teamIds: readonly string[], amount: number): Record<string, number> =>
+  Object.fromEntries(teamIds.map((id) => [id, amount]));
 
 /** 賭けを全部持ち主に戻した残高（中断）。 */
 export function refund(ledger: Ledger): Record<string, number> {

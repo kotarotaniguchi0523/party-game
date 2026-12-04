@@ -52,7 +52,7 @@ function Game() {
   const stale = useAtomValue(atoms.dataStale);
   if (!screen) return <Connecting />;
   return (
-    <div className="app" data-screen={screen}>
+    <div className="app">
       <div className="top">
         <TopBar />
         {connection === "reconnecting" && (

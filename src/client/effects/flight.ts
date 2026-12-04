@@ -1,9 +1,12 @@
+/** 端末で「動きを減らす」がオンになっている。演出を出さずに結果だけを見せる。 */
+export const prefersReducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 /**
  * チップが弧を描いて飛ぶ動き。要素を1つ足して Web Animations で動かし、終わったら消す。
  * 横は等速、縦は上がってから落ちる2段にして放物線に見せる。
  */
-export function flyChip(from: Element, to: Element, className: string) {
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+export function flyChip(from: Element, to: Element, amount: number) {
+  if (prefersReducedMotion()) return;
   const a = from.getBoundingClientRect();
   const b = to.getBoundingClientRect();
   const dx = b.left + b.width / 2 - (a.left + a.width / 2);
@@ -15,7 +18,7 @@ export function flyChip(from: Element, to: Element, className: string) {
   outer.className = "flying";
   outer.style.left = `${a.left + a.width / 2}px`;
   outer.style.top = `${a.top + a.height / 2}px`;
-  chip.className = className;
+  chip.className = `chip-face chip-${amount}`;
   outer.appendChild(chip);
   document.body.appendChild(outer);
 

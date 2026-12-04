@@ -1,10 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { RoomCore, type Outgoing } from "../src/server/room-core";
-import type { ClientMessage, RoomView } from "../src/shared/protocol";
-import { DEFAULT_SETTINGS, GRACE_MS, RESCUE_COINS } from "../src/shared/rules";
-import { admin, createRoom, joinAs } from "./fixtures";
+import type { AdminAction, ClientMessage, RoomView } from "../src/shared/protocol";
+import { DEFAULT_SETTINGS, GRACE_MS, RESCUE_COINS, type Chip } from "../src/shared/rules";
+import { admin, bettingRoom, createRoom, joinAs, startedRoom } from "./fixtures";
 
-const place = (opId: string, wordId: string, amount: 10 | 50 | 100 | 500): ClientMessage => ({
+const place = (opId: string, wordId: string, amount: Chip): ClientMessage => ({
   type: "bet.place",
   opId,
   wordId,
@@ -14,30 +14,23 @@ const undoChip = (opId: string, target: string): ClientMessage => ({ type: "bet.
 const types = (out: Outgoing[]) => out.map((o) => o.message.type);
 const coinsOf = (view: RoomView) => Object.fromEntries(view.teams.map((t) => [t.id, t.coins]));
 const withoutVersion = (view: RoomView) => ({ ...view, version: 0 });
+const nicknameOf = (core: RoomCore, memberId: string) => core.view().members.find((m) => m.id === memberId)?.nickname;
 
-/** 2チームに1人ずつ入れて開始し、歌手Aを選んだ待機の局面。 */
-function startedRoom(settings = DEFAULT_SETTINGS) {
-  const room = createRoom(settings);
-  const alice = joinAs(room.core, "アリス", "t1");
-  const bob = joinAs(room.core, "ボブ", "t2");
-  const host = alice;
-  const go = (action: Parameters<typeof admin>[1], by = host) => room.core.handle(by, admin(room.core, action));
-  go({ kind: "startGame" });
-  go({ kind: "changeArtist", artistId: "artist-a" });
-  return { ...room, alice, bob, host, go };
-}
+type Playing = { core: RoomCore; clock: { now: number }; go: (action: AdminAction) => Outgoing[] };
 
-/** 曲名を出して BETスタートまで進める。 */
-function bettingRoom(settings = DEFAULT_SETTINGS) {
-  const room = startedRoom(settings);
-  room.go({ kind: "showTitle", songId: "a1" });
-  room.go({ kind: "betStart" });
-  return room;
-}
-
-function lock(room: ReturnType<typeof bettingRoom>) {
+/** 締切時刻 + 猶予まで時計を進め、アラームで締める。 */
+function lock(room: Omit<Playing, "go">) {
   room.clock.now = room.core.alarmAt()!;
   return room.core.deadline();
+}
+
+/** 1曲を開示まで進める。待機中なら曲名表示、開示のあとなら次の曲から。`bets` は締める前に置く。 */
+function playSong(room: Playing, songId: string, bets: [string, string, string, Chip][] = []) {
+  room.go(room.core.view().phase === "waiting" ? { kind: "showTitle", songId } : { kind: "nextSong", songId });
+  room.go({ kind: "betStart" });
+  for (const [member, opId, wordId, amount] of bets) room.core.handle(member, place(opId, wordId, amount));
+  lock(room);
+  room.go({ kind: "reveal" });
 }
 
 describe("参加と開始", () => {
@@ -53,14 +46,10 @@ describe("参加と開始", () => {
 
     const joined = core.join({ nickname: "  たろう ", teamId: "t1" });
     if ("error" in joined) throw new Error(joined.error);
-    expect(joined.nickname).toBe("たろう");
     expect(joined.pass).toEqual({ code: "1234", memberId: "id1", token: "id2" });
-    expect(joined.out).toEqual([
-      {
-        to: { memberId: "id1" },
-        message: expect.objectContaining({ type: "room.snapshot", you: { memberId: "id1" } }),
-      },
-    ]);
+    expect(nicknameOf(core, "id1")).toBe("たろう");
+    expect(joined.out).toEqual([{ to: "all", message: expect.objectContaining({ type: "room.snapshot" }) }]);
+    expect(joined.out[0]!.message).not.toHaveProperty("you");
     expect(core.authenticate("id1", "id2")).toBe(true);
     expect(core.authenticate("id1", "id1")).toBe(false);
     expect(core.authenticate("toString", "id2")).toBe(false);
@@ -75,16 +64,14 @@ describe("参加と開始", () => {
   it("同じチームの同じ名前には番号を付け、名前やチームの変更も同じ規則で受け付ける", () => {
     const { core } = createRoom();
     joinAs(core, "たろう", "t1");
-    const second = core.join({ nickname: "たろう", teamId: "t1" });
-    const other = core.join({ nickname: "たろう", teamId: "t2" });
-    expect("nickname" in second && second.nickname).toBe("たろう2");
-    expect("nickname" in other && other.nickname).toBe("たろう");
+    expect(nicknameOf(core, joinAs(core, "たろう", "t1"))).toBe("たろう2");
+    const id = joinAs(core, "たろう", "t2");
+    expect(nicknameOf(core, id)).toBe("たろう");
     expect(core.join({ nickname: "   ", teamId: "t1" })).toEqual({ error: "invalid" });
     expect(core.join({ nickname: "はなこ", teamId: "t9" })).toEqual({ error: "invalid" });
 
-    const id = "nickname" in other ? other.pass.memberId : "";
     const out = core.handle(id, { type: "member.update", teamId: "t1" });
-    expect(out).toHaveLength(3);
+    expect(types(out)).toEqual(["room.snapshot"]);
     expect(core.view().members.find((m) => m.id === id)).toEqual({ id, nickname: "たろう3", teamId: "t1" });
     expect(core.peek()).toEqual({
       phase: "lobby",
@@ -123,7 +110,9 @@ describe("参加と開始", () => {
 describe("1曲の流れ", () => {
   it("曲名表示、BETスタート、締め切り、開示", () => {
     const { core, clock, alice, bob, go } = startedRoom();
-    expect(types(go({ kind: "showTitle", songId: "a1" }))).toEqual(["room.snapshot", "room.snapshot"]);
+    expect(go({ kind: "showTitle", songId: "a1" })).toEqual([
+      { to: "all", message: expect.objectContaining({ type: "room.snapshot" }) },
+    ]);
     expect(core.view()).toMatchObject({ phase: "titleShown", songId: "a1", round: 1, deadline: null });
     expect(types(core.handle(alice, place("x:1", "a-summer", 100)))).toEqual(["bet.rejected"]);
 
@@ -157,7 +146,7 @@ describe("1曲の流れ", () => {
     clock.now = core.alarmAt()! - 1;
     expect(core.deadline()).toEqual([]);
     clock.now += 1;
-    expect(types(core.deadline())).toEqual(["room.snapshot", "room.snapshot"]);
+    expect(types(core.deadline())).toEqual(["room.snapshot"]);
     expect(core.view()).toMatchObject({ phase: "locked", deadline: null });
     expect(core.alarmAt()).toBeNull();
     expect(core.deadline()).toEqual([]);
@@ -166,7 +155,11 @@ describe("1曲の流れ", () => {
     const view = core.view();
     expect(view).toMatchObject({ phase: "revealed", round: 1, playedSongIds: ["a1"] });
     // 夏 100 × 2.2 = 220、自転車 50 × 14 = 700。涙は外れ
-    expect(view.result).toEqual({ answers: ["a-summer", "a-bike"], deltas: { t1: 920 - 150, t2: -500 } });
+    expect(view.result).toEqual({
+      answers: ["a-summer", "a-bike"],
+      payouts: { t1: 920, t2: 0 },
+      deltas: { t1: 920 - 150, t2: -500 },
+    });
     expect(coinsOf(view)).toEqual({ t1: 1000 - 150 + 920, t2: 500, t3: 1000 });
     expect(view.bets).toHaveLength(3);
   });
@@ -179,7 +172,7 @@ describe("1曲の流れ", () => {
 
     clock.now = deadline + GRACE_MS;
     const out = core.handle(alice, place("a:2", "a-summer", 10));
-    expect(types(out)).toEqual(["room.snapshot", "room.snapshot", "bet.rejected"]);
+    expect(types(out)).toEqual(["room.snapshot", "bet.rejected"]);
     expect(out.at(-1)).toEqual({
       to: { memberId: alice },
       message: { type: "bet.rejected", opId: "a:2", reason: "closed" },
@@ -328,15 +321,14 @@ describe("1曲の流れ", () => {
     const room = startedRoom();
     const { core, alice, bob } = room;
     const message = admin(core, { kind: "showTitle", songId: "a1" });
-    expect(types(core.handle(alice, message))).toEqual(["room.snapshot", "room.snapshot"]);
+    expect(types(core.handle(alice, message))).toEqual(["room.snapshot"]);
     expect(core.handle(bob, message)).toEqual([
       { to: { memberId: bob }, message: { type: "admin.rejected", version: core.view().version, reason: "stale" } },
     ]);
     // 答えの開示の二度押しも、点数が二重に入らない（例外19）
     core.handle(alice, admin(core, { kind: "betStart" }));
     core.handle(alice, place("a:1", "a-summer", 100));
-    room.clock.now = core.alarmAt()!;
-    core.deadline();
+    lock(room);
     const reveal = admin(core, { kind: "reveal" });
     core.handle(alice, reveal);
     const coins = coinsOf(core.view());
@@ -346,9 +338,10 @@ describe("1曲の流れ", () => {
 
   it("曲名を出せるのは、選んだ歌手のまだ流していない曲で、曲数が残っているときだけ", () => {
     const room = createRoom({ ...DEFAULT_SETTINGS, songCount: 5 });
-    const { core, clock } = room;
+    const { core } = room;
     const host = joinAs(core, "司会", "t1");
-    const go = (action: Parameters<typeof admin>[1]) => core.handle(host, admin(core, action));
+    const go = (action: AdminAction) => core.handle(host, admin(core, action));
+    const played = { ...room, go };
     const rejected = (out: Outgoing[]) => out[0]!.message.type === "admin.rejected";
     go({ kind: "startGame" });
     expect(rejected(go({ kind: "showTitle", songId: "a1" }))).toBe(true); // 歌手を選んでいない
@@ -356,21 +349,14 @@ describe("1曲の流れ", () => {
     go({ kind: "changeArtist", artistId: "artist-a" });
     expect(rejected(go({ kind: "showTitle", songId: "b1" }))).toBe(true); // 別の歌手の曲
 
-    const play = (songId: string, first: boolean) => {
-      go(first ? { kind: "showTitle", songId } : { kind: "nextSong", songId });
-      go({ kind: "betStart" });
-      clock.now = core.alarmAt()!;
-      core.deadline();
-      go({ kind: "reveal" });
-    };
-    play("a1", true);
+    playSong(played, "a1");
     expect(rejected(go({ kind: "nextSong", songId: "a1" }))).toBe(true); // 流した曲
     expect(rejected(go({ kind: "final" }))).toBe(true); // 曲数が残っている
-    play("a2", false);
-    play("a3", false);
+    playSong(played, "a2");
+    playSong(played, "a3");
     go({ kind: "changeArtist", artistId: "artist-b" });
-    play("b1", true);
-    play("b2", false);
+    playSong(played, "b1");
+    playSong(played, "b2");
     expect(core.view()).toMatchObject({ phase: "revealed", round: 5 });
     expect(rejected(go({ kind: "nextSong", songId: "a1" }))).toBe(true);
     go({ kind: "final" });
@@ -383,20 +369,12 @@ describe("1曲の流れ", () => {
 describe("最終結果ともう一度", () => {
   it("最高配当ワードと1曲でいちばん増えたチームを出し、もう一度遊べる", () => {
     const room = startedRoom({ ...DEFAULT_SETTINGS, songCount: 5 });
-    const { core, clock, alice, bob, go } = room;
-    const round = (songId: string, bets: [string, string, string, 10 | 50 | 100 | 500][]) => {
-      go(core.view().phase === "waiting" ? { kind: "showTitle", songId } : { kind: "nextSong", songId });
-      go({ kind: "betStart" });
-      for (const [member, opId, wordId, amount] of bets) core.handle(member, place(opId, wordId, amount));
-      clock.now = core.alarmAt()!;
-      core.deadline();
-      go({ kind: "reveal" });
-    };
-    round("a1", [
+    const { core, alice, bob, go } = room;
+    playSong(room, "a1", [
       [alice, "a:1", "a-summer", 100], // +120
       [bob, "b:1", "a-bike", 10], // +130
     ]);
-    round("a2", [
+    playSong(room, "a2", [
       [alice, "a:2", "a-tears", 100], // +320
       [bob, "b:2", "a-tears", 100], // +320（同じ値は先の方）
     ]);
@@ -406,6 +384,7 @@ describe("最終結果ともう一度", () => {
       bestRound: { teamId: "t1", delta: 320, round: 2 },
     });
     expect(core.view()).toMatchObject({ phase: "finished", songId: null, bets: [], result: null });
+    expect(core.view().playedSongIds).toEqual(["a1", "a2"]);
 
     go({ kind: "playAgain" });
     expect(core.view()).toMatchObject({ phase: "lobby", final: null });
@@ -462,7 +441,7 @@ describe("デモ", () => {
       expect(core.view().demo).toMatchObject({
         phase: "practiceRevealed",
         coins: { t1: 1250, t2: 1000, t3: 1000 },
-        result: { answers: ["d1", "d3", "d6"], deltas: { t1: 250 } },
+        result: { answers: ["d1", "d3", "d6"], payouts: { t1: 750 }, deltas: { t1: 250 } },
       });
       expect(core.handle(alice, place("d:5", "d1", 10)).at(-1)!.message).toMatchObject({ reason: "closed" });
       go({ kind: "demoRetry" });
@@ -543,8 +522,8 @@ describe("保存と復元", () => {
     const alice = joinAs(room.core, "アリス", "t1");
     const bob = joinAs(room.core, "ボブ", "t2");
     const r = { ...room, alice, bob, host: alice, go: () => [] };
-    const act = (action: Parameters<typeof admin>[1]) => expectSameAfterRestore(r, admin(room.core, action));
-    const { core, clock } = room;
+    const act = (action: AdminAction) => expectSameAfterRestore(r, admin(room.core, action));
+    const { core } = room;
 
     act({ kind: "demoStart" });
     expectSameAfterRestore(r, place("d:1", "d1", 100));
@@ -557,8 +536,7 @@ describe("保存と復元", () => {
     // 処理済みの操作番号も戻るので、復元後の送り直しも二重にならない
     expectSameAfterRestore(r, place("a:1", "a-summer", 100), alice);
     expectSameAfterRestore(r, undoChip("b:1", "a:1"), bob);
-    clock.now = core.alarmAt()!;
-    core.deadline();
+    lock(room);
     act({ kind: "reveal" });
     act({ kind: "demoStart" });
     act({ kind: "demoReveal" });
@@ -588,14 +566,10 @@ describe("保存と復元", () => {
     const restored = RoomCore.restore(room.deps, saved);
     expect(restored.view()).toMatchObject({ phase: "locked", deadline: null, bets: [expect.anything()] });
     expect(restored.alarmAt()).toBeNull();
-    expect(types(restored.deadline())).toEqual(["room.snapshot", "room.snapshot"]);
+    expect(types(restored.deadline())).toEqual(["room.snapshot"]);
     expect(restored.deadline()).toEqual([]);
 
     const other = RoomCore.restore(room.deps, saved);
-    expect(types(other.handle(room.bob, place("b:1", "a-bike", 10)))).toEqual([
-      "room.snapshot",
-      "room.snapshot",
-      "bet.rejected",
-    ]);
+    expect(types(other.handle(room.bob, place("b:1", "a-bike", 10)))).toEqual(["room.snapshot", "bet.rejected"]);
   });
 });

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { boardOf, checkDataset } from "../src/shared/dataset";
 import { payout, ranking, settleRound } from "../src/shared/payout";
 import type { Bet } from "../src/shared/protocol";

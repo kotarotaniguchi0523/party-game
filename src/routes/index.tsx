@@ -1,6 +1,8 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button, Disclosure, DisclosurePanel, Form, Heading, Input, Label, TextField } from "react-aria-components";
+import * as v from "valibot";
+import { CHIPS, RoomCodeSchema } from "../shared/rules";
 
 // ビルド時に事前生成する（tanstackStart の prerender）
 export const Route = createFileRoute("/")({
@@ -11,9 +13,9 @@ export const Route = createFileRoute("/")({
 function Home() {
   const navigate = useNavigate();
   const [code, setCode] = useState("");
-  const valid = /^\d{4}$/.test(code);
+  const valid = v.is(RoomCodeSchema, code);
   return (
-    <main className="page home">
+    <main className="page">
       <header className="hero">
         <p className="hero-kicker">チームで当てる、サビの歌詞</p>
         <h1 className="hero-title">
@@ -22,10 +24,9 @@ function Home() {
           ベッティング
         </h1>
         <div className="hero-chips" aria-hidden>
-          <i className="chip-face chip-10" />
-          <i className="chip-face chip-50" />
-          <i className="chip-face chip-100" />
-          <i className="chip-face chip-500" />
+          {CHIPS.map((amount) => (
+            <i key={amount} className={`chip-face chip-${amount}`} />
+          ))}
         </div>
       </header>
       <Link to="/new" className="button primary big">

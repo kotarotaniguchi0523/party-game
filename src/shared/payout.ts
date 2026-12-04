@@ -7,11 +7,7 @@ export function payout(amount: number, odds: number): number {
 }
 
 /** 1曲分の精算。`payouts` は賭けを引いたあとの残高に足す額、`deltas` は賭ける前と比べた増減。 */
-export function settleRound(
-  bets: readonly Bet[],
-  dataset: Dataset,
-  song: Song,
-): RoundResult & { payouts: Record<string, number> } {
+export function settleRound(bets: readonly Bet[], dataset: Dataset, song: Song): RoundResult {
   const answers = new Set(song.answers);
   const odds = new Map(dataset.words.map((word) => [word.id, word.odds]));
   const payouts: Record<string, number> = {};

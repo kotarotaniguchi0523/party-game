@@ -1,7 +1,8 @@
 import { createStore } from "jotai/vanilla";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
 import * as atoms from "../src/client/atoms";
 import type { Dataset } from "../src/shared/dataset";
+import { settleRound } from "../src/shared/payout";
 import type { Bet, ClientMessage, RoomView, ServerMessage } from "../src/shared/protocol";
 import { DEFAULT_SETTINGS } from "../src/shared/rules";
 
@@ -52,14 +53,17 @@ const bet = (opId: string, memberId: string, wordId: string, amount: number): Be
   amount,
 });
 
+/** 端末が送った賭けか取り消しの操作番号。 */
+const opIdOf = (message?: ClientMessage) => (message as Extract<ClientMessage, { opId: string }>).opId;
+
 function setup(view: RoomView = base) {
   const store = createStore();
   const sent: ClientMessage[] = [];
   store.set(atoms.data, { version: "v1", datasets: [dataset] });
+  store.set(atoms.myId, "m1");
   store.set(atoms.outbox, { post: (message) => sent.push(message) });
   const receive = (message: ServerMessage) => store.set(atoms.receive, message);
-  const snapshot = (next: RoomView) =>
-    receive({ type: "room.snapshot", serverNow: Date.now(), view: next, you: { memberId: "m1" } });
+  const snapshot = (next: RoomView) => receive({ type: "room.snapshot", serverNow: Date.now(), view: next });
   snapshot(view);
   return { store, sent, receive, snapshot };
 }
@@ -88,7 +92,7 @@ describe("atoms", () => {
     expect(store.get(atoms.cardStack("w1"))).toMatchObject([{ teamId: "t1", amount: 100, pending: true }]);
     expect(store.get(atoms.spendable)).toBe(900);
 
-    const opId = (message as Extract<ClientMessage, { type: "bet.place" }>).opId;
+    const opId = opIdOf(message);
     receive({
       type: "bet.applied",
       op: { kind: "place", bet: bet(opId, "m1", "w1", 100) },
@@ -104,7 +108,7 @@ describe("atoms", () => {
   it("却下されたチップは手元へ戻り、理由が出る", () => {
     const { store, sent, receive } = room;
     store.set(atoms.placeBet, "w2");
-    const opId = (sent[0] as Extract<ClientMessage, { type: "bet.place" }>).opId;
+    const opId = opIdOf(sent[0]);
     receive({ type: "bet.rejected", opId, reason: "closed" });
     expect(store.get(atoms.cardStack("w2"))).toEqual([]);
     expect(store.get(atoms.spendable)).toBe(1000);
@@ -140,6 +144,24 @@ describe("atoms", () => {
     ]);
   });
 
+  it("賭けが届いても、曲の情報と盤面は同じものを返す（盤面と見出しは描き直さない）", () => {
+    const { store, receive } = room;
+    const table = store.get(atoms.table);
+    const board = store.get(atoms.board);
+    const phase = store.get(atoms.phase);
+    receive({
+      type: "bet.applied",
+      op: { kind: "place", bet: bet("x1", "m2", "w2", 50) },
+      teamId: "t2",
+      coins: 950,
+      demo: false,
+    });
+    expect(store.get(atoms.bets)).toHaveLength(1);
+    expect(store.get(atoms.table)).toBe(table);
+    expect(store.get(atoms.board)).toBe(board);
+    expect(store.get(atoms.phase)).toBe(phase);
+  });
+
   it("取り消しは自分の最後の1枚で、返事が来るまで取り消し中として見せる", () => {
     const { store, sent, receive } = setup({
       ...base,
@@ -151,7 +173,7 @@ describe("atoms", () => {
     expect(store.get(atoms.cardStack("w2"))).toMatchObject([{ opId: "c", pending: true }]);
     expect(store.get(atoms.lastChip)?.opId).toBe("a");
 
-    const opId = (sent[0] as Extract<ClientMessage, { type: "bet.undo" }>).opId;
+    const opId = opIdOf(sent[0]);
     receive({ type: "bet.applied", op: { kind: "undo", opId, target: "c" }, teamId: "t1", coins: 990, demo: false });
     expect(store.get(atoms.cardStack("w2"))).toEqual([]);
     expect(store.get(atoms.myTeam)?.coins).toBe(990);
@@ -169,7 +191,7 @@ describe("atoms", () => {
     const { store, sent, snapshot } = room;
     store.set(atoms.placeBet, "w1");
     store.set(atoms.placeBet, "w2");
-    const kept = (sent[0] as Extract<ClientMessage, { type: "bet.place" }>).opId;
+    const kept = opIdOf(sent[0]);
     store.set(atoms.connection, "reconnecting");
     expect(store.get(atoms.canBet)).toBe(false);
     snapshot({
@@ -202,7 +224,7 @@ describe("atoms", () => {
     expect(store.get(atoms.board).map((word) => word.id)).toContain("d1");
     store.set(atoms.selectedChip, 500);
     store.set(atoms.placeBet, "d1");
-    const opId = (sent[0] as Extract<ClientMessage, { type: "bet.place" }>).opId;
+    const opId = opIdOf(sent[0]);
     receive({
       type: "bet.applied",
       op: { kind: "place", bet: bet(opId, "m1", "d1", 500) },
@@ -237,7 +259,13 @@ describe("atoms", () => {
   it("局面が進んだら、開いていた確認ダイアログを閉じる", () => {
     const { store, snapshot } = setup({ ...base, phase: "locked", deadline: null });
     store.set(atoms.requestAdmin, { kind: "reveal" });
-    snapshot({ ...base, phase: "revealed", version: 4, deadline: null, result: { answers: ["w1"], deltas: {} } });
+    snapshot({
+      ...base,
+      phase: "revealed",
+      version: 4,
+      deadline: null,
+      result: { answers: ["w1"], payouts: {}, deltas: {} },
+    });
     expect(store.get(atoms.confirm)).toBeNull();
     expect(store.get(atoms.screen)).toBe("roundResult");
   });
@@ -254,15 +282,17 @@ describe("atoms", () => {
     store.set(atoms.selectedChip, 100);
     expect(store.set(atoms.placeBet, "w2")).toBe(true);
     expect(store.get(atoms.myStake)).toBe(110);
-    const opId = (sent[0] as Extract<ClientMessage, { type: "bet.place" }>).opId;
+    const opId = opIdOf(sent[0]);
     receive({ type: "bet.rejected", opId, reason: "insufficient" });
     expect(store.get(atoms.rejection)?.wordId).toBe("w2");
     expect(store.get(atoms.myStake)).toBe(10);
   });
 
   it("開示した曲で戻ったコインから演出の段階を決め、いちばん高いオッズの的中は大穴", () => {
-    const revealed = (bets: Bet[], answers: string[]) =>
-      setup({ ...base, phase: "revealed", songId: "s2", deadline: null, bets, result: { answers, deltas: {} } });
+    const revealed = (bets: Bet[], answers: string[]) => {
+      const result = settleRound(bets, dataset, { id: "s2", title: "曲2", answers });
+      return setup({ ...base, phase: "revealed", songId: "s2", deadline: null, bets, result });
+    };
     expect(revealed([bet("a", "m1", "w1", 100)], ["w3"]).store.get(atoms.myWin)).toEqual({ coins: 0, tier: "none" });
     expect(revealed([bet("a", "m1", "w1", 100)], ["w1"]).store.get(atoms.myWin)).toEqual({ coins: 200, tier: "small" });
     expect(revealed([bet("a", "m1", "w2", 100)], ["w2"]).store.get(atoms.myWin)?.tier).toBe("medium");

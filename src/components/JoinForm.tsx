@@ -1,10 +1,11 @@
 import { useServerFn } from "@tanstack/react-start";
 import { Suspense, use, useState } from "react";
 import { Button, Form, Input, Label, Radio, RadioGroup, TextField } from "react-aria-components";
+import * as v from "valibot";
 import { unlockAudio } from "../client/effects/sound";
 import { savePass } from "../client/pass";
 import type { Pass, PeekRoomResult, RoomPeek } from "../shared/protocol";
-import { NICKNAME_MAX } from "../shared/rules";
+import { NICKNAME_MAX, NicknameSchema, RoomCodeSchema } from "../shared/rules";
 import { joinRoom, peekRoom } from "../server/rooms";
 import { teamStyle } from "./team";
 
@@ -17,12 +18,12 @@ type Props = { code: string; onJoined: (pass: Pass) => void };
 export function JoinForm({ code, onJoined }: Props) {
   const peek = useServerFn(peekRoom);
   const [room] = useState((): Promise<PeekRoomResult | { error: "network" }> =>
-    /^\d{4}$/.test(code)
+    v.is(RoomCodeSchema, code)
       ? peek({ data: { code } }).catch(() => ({ error: "network" as const }))
       : Promise.resolve({ error: "notFound" as const }),
   );
   return (
-    <main className="page join">
+    <main className="page">
       <p className="page-kicker">部屋番号</p>
       <h1 className="page-code">{code}</h1>
       <Suspense fallback={<p className="page-note">ルームを確かめています…</p>}>
@@ -58,7 +59,7 @@ function Fields({ code, teams, onJoined }: Props & { teams: RoomPeek["teams"] })
   const [teamId, setTeamId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const ready = nickname.trim().length > 0 && teamId !== null && !busy;
+  const ready = v.is(NicknameSchema, nickname) && teamId !== null && !busy;
   return (
     <Form
       className="join-form"

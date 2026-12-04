@@ -9,8 +9,8 @@ export type Team = { id: string; name: string; coins: number };
 export type Member = { id: string; nickname: string; teamId: string };
 /** チップ1枚。 */
 export type Bet = { opId: string; memberId: string; teamId: string; wordId: string; amount: number };
-/** `deltas` はチームごとの、その曲での増減（払い戻し − 賭けた合計）。 */
-export type RoundResult = { answers: string[]; deltas: Record<string, number> };
+/** `payouts` はチームごとの払い戻し（賭けた分を含む）、`deltas` はその曲での増減（払い戻し − 賭けた合計）。 */
+export type RoundResult = { answers: string[]; payouts: Record<string, number>; deltas: Record<string, number> };
 export type FinalStats = {
   /** 当たった中でいちばんオッズが高かったワード。 */
   bestHit: { teamId: string; artistId: string; wordId: string; odds: number } | null;
@@ -54,8 +54,6 @@ export type RoomView = {
   demo: DemoView | null;
 };
 
-/** 参加証。端末の localStorage に置き、つなぎ直しに使う。 */
-export type Pass = { code: string; memberId: string; token: string };
 /** 参加証が合わない、またはルームがなくなったときの WebSocket の close コード。端末はつなぎ直さない。 */
 export const CLOSE_REFUSED = 4001;
 
@@ -64,12 +62,16 @@ export type BetRejectReason = "insufficient" | "closed" | "notYours" | "invalid"
 export type AdminRejectReason = "stale" | "invalid";
 
 export type ServerMessage =
-  | { type: "room.snapshot"; serverNow: number; view: RoomView; you: { memberId: string } }
+  | { type: "room.snapshot"; serverNow: number; view: RoomView }
   | { type: "bet.applied"; op: BetOp; teamId: string; coins: number; demo: boolean }
   | { type: "bet.rejected"; opId: string; reason: BetRejectReason }
   | { type: "admin.rejected"; version: number; reason: AdminRejectReason };
 
 const IdSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(64));
+/** 参加証。端末の localStorage に置き、つなぎ直しに使う。 */
+export const PassSchema = v.object({ code: RoomCodeSchema, memberId: IdSchema, token: IdSchema });
+export type Pass = v.InferOutput<typeof PassSchema>;
+
 const kind = <const K extends string>(k: K) => v.object({ kind: v.literal(k) });
 
 export const AdminActionSchema = v.variant("kind", [
@@ -110,4 +112,4 @@ export const JoinRoomInputSchema = v.object({ code: RoomCodeSchema, nickname: Ni
 
 export type RoomPeek = { phase: Phase; teams: { id: string; name: string; memberCount: number }[] };
 export type PeekRoomResult = RoomPeek | { error: "notFound" };
-export type JoinRoomResult = { pass: Pass; nickname: string } | { error: "notFound" | "started" | "invalid" };
+export type JoinRoomResult = { pass: Pass } | { error: "notFound" | "started" | "invalid" };

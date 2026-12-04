@@ -4,13 +4,12 @@
  * 契約（.spec/contract.md）から取ったところには「（契約）」と書いた。
  */
 import { assertTestCoverage, testPaths, type TestSut } from "@xstate/test/paths";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { createMachine, types, type SnapshotFrom, type StateValue } from "xstate";
 import { RoomCore } from "../../src/server/room-core";
 import type { Dataset } from "../../src/shared/dataset";
-import type { AdminAction } from "../../src/shared/protocol";
 import { GRACE_MS, MAX_TEAMS } from "../../src/shared/rules";
-import { testDeps } from "../fixtures";
+import { admin, testDeps } from "../fixtures";
 
 /** 設定の曲数。SUT も同じ設定で作る。 */
 const SONG_COUNT = 5;
@@ -205,6 +204,24 @@ export const roomModel = createMachine({
 
 type ModelSnapshot = SnapshotFrom<typeof roomModel>;
 
+/** 中身のいらない司会者の操作のイベントと、送る操作。 */
+const ADMIN_KIND = {
+  ADD_TEAM: "addTeam",
+  START: "startGame",
+  DEMO_START: "demoStart",
+  DEMO_REVEAL: "demoReveal",
+  DEMO_RETRY: "demoRetry",
+  DEMO_END: "demoEnd",
+  BET_START: "betStart",
+  ABORT: "abort",
+  REVEAL: "reveal",
+  UNDO: "undo",
+  FINAL: "final",
+  END: "end",
+  PLAY_AGAIN: "playAgain",
+  CLOSE: "close",
+} as const;
+
 function phaseOf(value: StateValue) {
   if (typeof value === "string") return { phase: value, demo: null };
   const [phase, inner] = Object.entries(value)[0]!;
@@ -249,8 +266,7 @@ const sut: TestSut<ModelSnapshot, Parameters<typeof roomModel.transition>[1]> = 
     const members: string[] = [];
     let opCount = 0;
     const host = () => members[0] ?? "nobody";
-    const admin = (action: AdminAction, version = core.view().version) =>
-      core.handle(host(), { type: "admin", expectedVersion: version, action });
+    const go = (action: Parameters<typeof admin>[1]) => core.handle(host(), admin(core, action));
     const bet = (wordId: string) =>
       core.handle(host(), { type: "bet.place", opId: `${host()}:${++opCount}`, wordId, amount: 10 });
     const word = () => `${core.view().artistId ?? "x"}-w1`;
@@ -263,6 +279,7 @@ const sut: TestSut<ModelSnapshot, Parameters<typeof roomModel.transition>[1]> = 
 
     return {
       send: (event) => {
+        if (event.type in ADMIN_KIND) return void go({ kind: ADMIN_KIND[event.type as keyof typeof ADMIN_KIND] });
         switch (event.type) {
           case "JOIN": {
             const joined = core.join({ nickname: `m${members.length + 1}`, teamId: "t1" });
@@ -270,35 +287,15 @@ const sut: TestSut<ModelSnapshot, Parameters<typeof roomModel.transition>[1]> = 
             return;
           }
           case "UPDATE_SETTINGS":
-            return void admin({ kind: "updateSettings", settings });
-          case "ADD_TEAM":
-            return void admin({ kind: "addTeam" });
-          case "START":
-            return void admin({ kind: "startGame" });
-          case "DEMO_START":
-          case "DEMO_REVEAL":
-          case "DEMO_RETRY":
-          case "DEMO_END":
-            return void admin({
-              kind: (
-                {
-                  DEMO_START: "demoStart",
-                  DEMO_REVEAL: "demoReveal",
-                  DEMO_RETRY: "demoRetry",
-                  DEMO_END: "demoEnd",
-                } as const
-              )[event.type],
-            });
+            return void go({ kind: "updateSettings", settings });
           case "DEMO_BET":
             return void bet("d1");
           case "CHANGE_ARTIST":
-            return void admin({ kind: "changeArtist", artistId: core.view().artistId === "x" ? "y" : "x" });
+            return void go({ kind: "changeArtist", artistId: core.view().artistId === "x" ? "y" : "x" });
           case "SHOW_TITLE":
-            return void admin({ kind: "showTitle", songId: song() });
+            return void go({ kind: "showTitle", songId: song() });
           case "NEXT_SONG":
-            return void admin({ kind: "nextSong", songId: song() });
-          case "BET_START":
-            return void admin({ kind: "betStart" });
+            return void go({ kind: "nextSong", songId: song() });
           case "BET":
             return void bet(word());
           case "GRACE_BET":
@@ -319,28 +316,11 @@ const sut: TestSut<ModelSnapshot, Parameters<typeof roomModel.transition>[1]> = 
           case "DEADLINE":
             at(core.alarmAt()!);
             return void core.deadline();
-          case "ABORT":
-          case "REVEAL":
-          case "UNDO":
-          case "FINAL":
-          case "END":
-          case "PLAY_AGAIN":
-          case "CLOSE":
-            return void admin({
-              kind: (
-                {
-                  ABORT: "abort",
-                  REVEAL: "reveal",
-                  UNDO: "undo",
-                  FINAL: "final",
-                  END: "end",
-                  PLAY_AGAIN: "playAgain",
-                  CLOSE: "close",
-                } as const
-              )[event.type],
-            });
           case "STALE":
-            return void admin({ kind: "end" }, core.view().version + 1);
+            return void core.handle(host(), {
+              ...admin(core, { kind: "end" }),
+              expectedVersion: core.view().version + 1,
+            });
         }
       },
       read: () => {

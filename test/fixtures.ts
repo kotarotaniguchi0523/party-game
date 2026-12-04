@@ -1,6 +1,6 @@
 import type { Dataset } from "../src/shared/dataset";
 import { DEFAULT_SETTINGS, type Settings } from "../src/shared/rules";
-import type { ClientMessage } from "../src/shared/protocol";
+import type { AdminAction, ClientMessage } from "../src/shared/protocol";
 import { RoomCore, type RoomCoreDeps } from "../src/server/room-core";
 
 /** 盤面を `board` で絞る曲と、ワード表全体を使う曲の両方を持つ歌手。 */
@@ -56,6 +56,25 @@ export function joinAs(core: RoomCore, nickname: string, teamId: string): string
 }
 
 /** いまの版番号を付けた司会者の操作。 */
-export function admin(core: RoomCore, action: Extract<ClientMessage, { type: "admin" }>["action"]): ClientMessage {
+export function admin(core: RoomCore, action: AdminAction): Extract<ClientMessage, { type: "admin" }> {
   return { type: "admin", expectedVersion: core.view().version, action };
+}
+
+/** アリス（t1、司会者）とボブ（t2）が入って開始し、歌手を選んだ待機の局面。`go` は司会者の操作。 */
+export function startedRoom(settings = DEFAULT_SETTINGS, artistId = "artist-a") {
+  const room = createRoom(settings);
+  const alice = joinAs(room.core, "アリス", "t1");
+  const bob = joinAs(room.core, "ボブ", "t2");
+  const go = (action: AdminAction, by = alice) => room.core.handle(by, admin(room.core, action));
+  go({ kind: "startGame" });
+  go({ kind: "changeArtist", artistId });
+  return { ...room, alice, bob, host: alice, go };
+}
+
+/** さらに曲名を出して BETスタートまで進める。 */
+export function bettingRoom(settings = DEFAULT_SETTINGS, artistId = "artist-a", songId = "a1") {
+  const room = startedRoom(settings, artistId);
+  room.go({ kind: "showTitle", songId });
+  room.go({ kind: "betStart" });
+  return room;
 }
