@@ -1,5 +1,6 @@
 name: CI
 
+# main へのデプロイは Cloudflare の GitHub 連携（Workers Builds）が行う。ここでは検査だけをする
 on:
   pull_request:
   push:
@@ -15,13 +16,22 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      # 型チェック・テスト・デプロイ用バンドルの作成（Cloudflare へは何も送らない）
-      - run: npm run check
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Worker の型（.cloudflare/types）は生成物でコミットしないので、検査の前に作る
+      - run: pnpm exec cf workers types
+      # 書式・lint・型
+      - run: pnpm exec vp check
+      # Node だけの単体テストと、workerd の中で動かす Worker のテスト
+      - run: pnpm exec vp test
+      # 画面と Worker のビルド（事前生成を含む）と、デプロイする中身の確認（Cloudflare へは何も送らない）
+      - run: pnpm exec vp run build
+      - run: pnpm exec cf deploy --prebuilt --dry-run
+      - run: pnpm exec cf deploy --dry-run --mode staging
