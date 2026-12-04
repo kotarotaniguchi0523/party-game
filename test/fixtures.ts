@@ -1,0 +1,61 @@
+import type { Dataset } from "../src/shared/dataset";
+import { DEFAULT_SETTINGS, type Settings } from "../src/shared/rules";
+import type { ClientMessage } from "../src/shared/protocol";
+import { RoomCore, type RoomCoreDeps } from "../src/server/room-core";
+
+/** 盤面を `board` で絞る曲と、ワード表全体を使う曲の両方を持つ歌手。 */
+export const artistA: Dataset = {
+  schemaVersion: 1,
+  artist: { id: "artist-a", name: "歌手A" },
+  words: [
+    { id: "a-summer", text: "夏", odds: 2.2 },
+    { id: "a-tears", text: "涙", odds: 4.2 },
+    { id: "a-bike", text: "自転車", odds: 14 },
+    { id: "a-sky", text: "空", odds: 1.5 },
+  ],
+  songs: [
+    { id: "a1", title: "曲A1", answers: ["a-summer", "a-bike"], board: ["a-summer", "a-tears", "a-bike"] },
+    { id: "a2", title: "曲A2", answers: ["a-tears"] },
+    { id: "a3", title: "曲A3", answers: ["a-sky"] },
+  ],
+};
+
+export const artistB: Dataset = {
+  schemaVersion: 1,
+  artist: { id: "artist-b", name: "歌手B" },
+  words: [
+    { id: "b-love", text: "愛", odds: 1.8 },
+    { id: "b-star", text: "星", odds: 3.5 },
+  ],
+  songs: [
+    { id: "b1", title: "曲B1", answers: ["b-star"] },
+    { id: "b2", title: "曲B2", answers: [] },
+  ],
+};
+
+export const datasets = [artistA, artistB];
+
+/** 偽の時計と連番の ID。`clock.now` を書き換えて時間を進める。 */
+export function testDeps(sets: readonly Dataset[] = datasets) {
+  const clock = { now: 1_000_000 };
+  let ids = 0;
+  const deps: RoomCoreDeps = { datasets: sets, dataVersion: "test-1", now: () => clock.now, newId: () => `id${++ids}` };
+  return { deps, clock };
+}
+
+export function createRoom(settings: Settings = DEFAULT_SETTINGS) {
+  const { deps, clock } = testDeps();
+  const core = RoomCore.create(deps, { code: "1234", settings });
+  return { core, deps, clock };
+}
+
+export function joinAs(core: RoomCore, nickname: string, teamId: string): string {
+  const joined = core.join({ nickname, teamId });
+  if ("error" in joined) throw new Error(`join failed: ${joined.error}`);
+  return joined.pass.memberId;
+}
+
+/** いまの版番号を付けた司会者の操作。 */
+export function admin(core: RoomCore, action: Extract<ClientMessage, { type: "admin" }>["action"]): ClientMessage {
+  return { type: "admin", expectedVersion: core.view().version, action };
+}

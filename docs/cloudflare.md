@@ -4,29 +4,31 @@ Workers Free プランの範囲だけで動かす前提の設定です。操作�
 
 ## 構成
 
-| 項目 | 本番 | 検証 |
-| --- | --- | --- |
-| Worker 名 | `party-game` | `party-game-staging`（初回 `npm run deploy:staging` で作成） |
-| URL | `https://party-game.<サブドメイン>.workers.dev` | `https://party-game-staging.<サブドメイン>.workers.dev` |
-| `ENVIRONMENT` | `production` | `staging` |
-| `LOG_LEVEL` | `info` | `debug` |
+| 項目          | 本番                                            | 検証                                                        |
+| ------------- | ----------------------------------------------- | ----------------------------------------------------------- |
+| Worker 名     | `party-game`                                    | `party-game-staging`（初回 `vp run deploy:staging` で作成） |
+| URL           | `https://party-game.<サブドメイン>.workers.dev` | `https://party-game-staging.<サブドメイン>.workers.dev`     |
+| `ENVIRONMENT` | `production`                                    | `staging`                                                   |
+| `LOG_LEVEL`   | `info`                                          | `debug`                                                     |
 
-- `public/` の静的ファイルは Worker を起動せずに配信されます（無料・無制限）。Worker が動くのは `/api/*` だけです。
+- Worker は 1 つです。入口の `src/server.ts` が `/parties/*`（ルームの WebSocket）をルームの Durable Object へつなぎ、残り（画面とサーバー関数）を TanStack Start に渡します。
+- ビルドは `cf build`（中で `vp build`）です。`@cloudflare/vite-plugin` が `cloudflare.config.ts` を直接読み、`.cloudflare/output/` に Worker と静的ファイルを書き出します。`cf deploy` はこれを上げます。Wrangler の設定ファイルは使いません。
+- 事前生成した HTML、JS・CSS、`public/` の静的ファイルは Worker を起動せずに配信されます（無料・無制限）。見出しは `public/_headers` で付け、名前にハッシュが付く `/assets/*` は 1 年キャッシュさせます。
 - バージョンごとの URL（`previewUrls`）は無効にしています。
-- 環境は `--mode` で切り替えます。指定なしが本番、`--mode staging` が検証です。
-- `wrangler.config.ts` は、`cf` が内部で使うバンドラー向けの設定（ソースマップと静的ファイルの場所）だけを持ちます。
+- 環境は `--mode` で切り替えます。指定なしが本番、`--mode staging` が検証です。ただし `cf build` / `cf deploy` は TanStack Start の構成に `--mode` を渡せない（「does not currently support `--mode`」で止まる）ので、検証環境は `vp build --mode staging` でビルドしてから `cf deploy --prebuilt --mode staging` で上げます（`vp run deploy:staging` がこの 2 つを続けて行う）。
+- Worker のソースマップは `cf deploy` がビルドの出力から自動で上げます。
 
 ## オブザーバビリティ
 
 `cloudflare.config.ts` の `observability` で、ログ・トレース・Issues をすべて有効にしています。
 
-| 機能 | 見る場所 | 無料枠 |
-| --- | --- | --- |
-| Workers Logs | ダッシュボード > Workers > party-game > Observability | ログ・トレース・Issues の合計でアカウント全体 1 日 0.5 GB、7 日保持 |
-| Traces | 同上（Traces タブ） | 同上の枠を共有 |
-| Issues（エラーの自動グルーピング） | 同上（Issues タブ） | オープンベータ中は無料 |
-| リアルタイムログ | `npm run tail`（`cf observability tail`） | 無料。Workers Logs が有効な Worker で使える |
-| メトリクス | ダッシュボード > Workers > party-game > Metrics | 無料 |
+| 機能                               | 見る場所                                              | 無料枠                                                              |
+| ---------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------- |
+| Workers Logs                       | ダッシュボード > Workers > party-game > Observability | ログ・トレース・Issues の合計でアカウント全体 1 日 0.5 GB、7 日保持 |
+| Traces                             | 同上（Traces タブ）                                   | 同上の枠を共有                                                      |
+| Issues（エラーの自動グルーピング） | 同上（Issues タブ）                                   | オープンベータ中は無料                                              |
+| リアルタイムログ                   | `vp run tail`（`cf observability tail`）              | 無料。Workers Logs が有効な Worker で使える                         |
+| メトリクス                         | ダッシュボード > Workers > party-game > Metrics       | 無料                                                                |
 
 - 1 日 0.5 GB を超えると、その日（UTC 0 時まで）の新しいログは**課金されずに破棄**されます。足りなくなったら `headSamplingRate` を下げてください。
 - ソースマップをアップロードするので、スタックトレースは TypeScript の行番号で表示されます。
@@ -35,58 +37,58 @@ Workers Free プランの範囲だけで動かす前提の設定です。操作�
 
 ### ログの書き方
 
-`c.get("log")` のロガーを使います。JSON で出力されるので、ダッシュボードで `requestId` や `code` で絞り込めます。
+画面とサーバー関数には `src/start.ts` の共通のミドルウェアがかかり、1 リクエスト 1 行のログ（メソッド、パス、状態、かかった時間）を書きます。サーバー関数の中では、ミドルウェアが context に入れたロガーを使います。JSON で出力されるので、ダッシュボードで `requestId` や `room` で絞り込めます。
 
 ```ts
-const log = c.get("log");
-log.info("room created", { roomId });
-log.error("failed to save score", error, { roomId });
+.handler(async ({ data, context }) => {
+  context.log.info("room created", { room: code });
+  context.log.error("failed to save score", error, { room: code });
+})
 ```
 
+- リクエスト ID は Cloudflare の Ray ID（`cf-ray`）で、応答の `x-request-id` にも付きます。手元の開発では UUID です。問い合わせを受けたら、この ID でログを検索します。
+- ルームの Durable Object には、サーバー関数から `requestId` を引数で渡し、`makeLog`（`src/server/log.ts`）で同じ項目のロガーを作ります。WebSocket の接続は、接続のリクエストの `cf-ray` を使います。
 - `error` は Issues に載ります。利用者の操作ミス（4xx）は `warn` にして、Issues を埋めないようにします。
-- 個人情報や機密値はログに入れないでください。
-- ブラウザ側のエラーは `public/error-reporter.js` が `/api/client-errors` に送り、`message: "client error"` の `warn` ログとして残ります。
+- パスだけを書き、クエリ（GET のサーバー関数の `?payload=`）は書きません。個人情報、参加証、機密値もログに入れないでください。
 
-## エラーハンドリング
+## エラーハンドリングと守り
 
-- 想定内のエラーは `AppError`（`src/lib/errors.ts`）を throw します。`status` と `code` がそのまま JSON で返ります。
-- 想定外の例外は `src/index.ts` の `onError` が受け、スタックをログに残したうえで、詳細を隠した 500 を返します。
-- すべてのレスポンスに `x-request-id`（Cloudflare の Ray ID）が付き、エラー JSON にも `requestId` が入ります。問い合わせを受けたら、この ID でログを検索します。
-
-```json
-{ "error": { "code": "internal_error", "message": "サーバーでエラーが起きました。…", "requestId": "8f…-NRT" } }
-```
+- サーバー関数の中の例外は、TanStack Start が 500 の応答に変えます。共通のミドルウェアは状態の番号でログの重さを決めます（5xx は `error`、4xx は `warn`）。
+- サーバー関数の POST は、`Content-Length` が 16KB を超えるかないときに 413、連打（`API_RATE_LIMITER`、接続元の IP ごとに 60 秒 120 回）は 429 で、中身を読む前に止めます。連打対策のバインディングが落ちているときは止めずに通します。
+- サーバー関数は `createCsrfMiddleware` で自分のサイトの画面からの呼び出しだけを通します（違えば 403）。
+- WebSocket（`/parties/room/{部屋番号}`）は、Origin が自分のサイトでない接続を 403 で断ります。WebSocket でないリクエストはルームを起こさずに 404 にします。
 
 コードで受けられないエラー（Cloudflare がエラーページを返すもの）:
 
-| コード | 原因 | 対策 |
-| --- | --- | --- |
-| 1027 | 1 日 10 万リクエストの無料枠を超えた（UTC 0 時 = 日本時間 9 時にリセット） | 静的ファイルは Worker を通さない。API はレート制限をかける |
-| 1102 | CPU 時間（無料は 1 リクエスト 10 ms）かメモリ（128 MB）の超過 | 重い計算をしない。大きな JSON を何度も parse しない |
-| 1101 | Worker が例外を投げたまま終わった | `onError` で受けているので通常は起きない |
+| コード | 原因                                                                       | 対策                                                               |
+| ------ | -------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| 1027   | 1 日 10 万リクエストの無料枠を超えた（UTC 0 時 = 日本時間 9 時にリセット） | 静的ファイルは Worker を通さない。サーバー関数はレート制限をかける |
+| 1102   | CPU 時間（無料は 1 リクエスト 10 ms）かメモリ（128 MB）の超過              | 重い計算をしない。大きな JSON を何度も parse しない                |
+| 1101   | Worker が例外を投げたまま終わった                                          | 画面とサーバー関数は Start が 500 に変えるので通常は起きない       |
 
 ## 無料枠の上限（このリポジトリに関係するもの）
 
-| 対象 | 無料枠 |
-| --- | --- |
-| Worker のリクエスト | 10 万/日（静的アセットは数えない） |
-| CPU 時間 | 10 ms/リクエスト |
-| サブリクエスト | 50/リクエスト |
-| Worker 数 | 100（環境ごとに 1 つ使う） |
-| Cron Triggers | アカウントで 5 つ |
-| Durable Objects（SQLite のみ） | 10 万リクエスト/日、13,000 GB-s/日、5 GB |
-| KV | 読み取り 10 万/日、書き込み 1,000/日、1 GB |
-| D1 | 読み取り 500 万行/日、書き込み 10 万行/日、5 GB |
-| Queues | 1 万オペレーション/日 |
-| Workers Builds | 3,000 分/月、同時 1 ビルド |
+| 対象                           | 無料枠                                          |
+| ------------------------------ | ----------------------------------------------- |
+| Worker のリクエスト            | 10 万/日（静的アセットは数えない）              |
+| CPU 時間                       | 10 ms/リクエスト                                |
+| サブリクエスト                 | 50/リクエスト                                   |
+| Worker 数                      | 100（環境ごとに 1 つ使う）                      |
+| Cron Triggers                  | アカウントで 5 つ                               |
+| Durable Objects（SQLite のみ） | 10 万リクエスト/日、13,000 GB-s/日、5 GB        |
+| KV                             | 読み取り 10 万/日、書き込み 1,000/日、1 GB      |
+| D1                             | 読み取り 500 万行/日、書き込み 10 万行/日、5 GB |
+| Queues                         | 1 万オペレーション/日                           |
+| Workers Builds                 | 3,000 分/月、同時 1 ビルド                      |
 
 上限を超えると、その種類の操作が UTC 0 時までエラーになります。課金はされません。
 
-### ルームやリアルタイム通信を足すとき
+### ルーム（Durable Object）
 
-無料プランで使えるのは SQLite バックエンドの Durable Objects だけです。`cloudflare.config.ts` の `worker` に、クラスの宣言（`exports`）とバインディング（`env`）を足します。書き方は `cf/config` の型補完と公式ドキュメント（Durable Objects）で確認してください。ストレージは必ず SQLite を指定します。
+無料プランで使えるのは SQLite バックエンドの Durable Objects だけです。ルームは `cloudflare.config.ts` の `exports`（`Room: exports.durableObject({ storage: "sqlite" })`）で宣言し、バインディング `ROOM` で使います。
 
-- WebSocket は Hibernation API（`ctx.acceptWebSocket`）を使ってください。通常の `accept()` は接続中ずっと稼働時間（GB-s）を消費します。
+- WebSocket の URL はバインディング名から決まります（PartyServer の `routePartykitRequest` が `ROOM` を `room` にする）。クライアントは `new PartySocket({ party: "room", room: 部屋番号 })` でつなぎ、実際の URL は `/parties/room/{部屋番号}?_pk={接続 ID}` になります。バインディング名を変えると URL も変わります。
+- ルームは PartyServer の `Server` を継承し、`static options = { hibernate: true }` で Hibernation API を使います。待っている間は稼働時間（GB-s）を消費しません。
 - 受信メッセージは 20 通で 1 リクエストとして数えられます。
 - ランタイム更新で接続が切れることがあるので、クライアントは再接続に対応させます。
 
@@ -96,13 +98,9 @@ log.error("failed to save score", error, { roomId });
 - 機密値は `cf workers secrets` のコマンドで Worker に登録します（引数は `npx cf workers secrets update --help` で確認）。ローカルは `.dev.vars`（`.dev.vars.example` をコピー、コミットしない）。
 - 機密値と同じ名前を `env` に書くと上書きされるので、名前を重ねないでください。
 
-## デプロイ（GitHub Actions）
+## デプロイ
 
-1. Cloudflare ダッシュボード > アカウント API トークン > トークンを作成 > 「Edit Cloudflare Workers」テンプレートで、このアカウントだけに絞って発行する。
-2. GitHub リポジトリの Settings > Secrets and variables > Actions に `CLOUDFLARE_API_TOKEN`（上のトークン）と `CLOUDFLARE_ACCOUNT_ID` を登録する。
-3. 以後、`main` への push で本番にデプロイされます。検証環境は Actions の「Deploy」を手動実行して `staging` を選びます。
-
-Secrets が未登録のあいだ、Deploy ワークフローは警告を出してスキップします。
+`main` は Cloudflare の GitHub 連携（Workers Builds）が本番へデプロイします。連携の設定は、ビルドのコマンドを `pnpm install --frozen-lockfile && pnpm exec vp run build`、デプロイのコマンドを `pnpm exec cf deploy --prebuilt` にします（Node は `.node-version` の 24、pnpm は `packageManager` の 12.26 を使う）。GitHub Actions（`.github/workflows/ci.yml`）は検査とビルド、`cf deploy --dry-run` だけをし、Cloudflare へは何も送りません。検証環境へは手元から `vp run deploy:staging` で出します。
 
 注意: ダッシュボードだけで変えた設定（オブザーバビリティ、workers.dev の有効・無効など）は、次の `cf deploy` で `cloudflare.config.ts` の内容に戻ります。設定は必ずこのファイルで変えてください。
 

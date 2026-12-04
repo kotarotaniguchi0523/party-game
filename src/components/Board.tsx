@@ -1,0 +1,109 @@
+import { useAtomValue } from "jotai/react";
+import type { ReactNode } from "react";
+import * as atoms from "../client/atoms";
+import { ChipTray } from "./ChipTray";
+import { useTimeUp } from "./clock";
+import { CoinRain } from "./CoinRain";
+import { RankingTable } from "./RankingTable";
+import { WordCard } from "./WordCard";
+
+/**
+ * S4 盤面。曲を待つ、曲名を表示、BET受付中、BET受付終了、デモで見た目だけが変わる。
+ * 見るものは上、押すもの（チップ）は下に置く。
+ */
+export function Board() {
+  const view = useAtomValue(atoms.snapshot)!;
+  const table = useAtomValue(atoms.table)!;
+  const canBet = useAtomValue(atoms.canBet);
+  const timeUp = useTimeUp(table.demo ? null : view.deadline);
+
+  if (!table.demo && view.phase === "waiting") return <Waiting artist={table.dataset?.artist.name} />;
+
+  const locked = !table.demo && view.phase === "locked";
+  const live = canBet && !timeUp;
+  const answers = table.result?.answers;
+  return (
+    <>
+      <main className="screen board" data-locked={locked || undefined} data-demo={table.demo || undefined}>
+        <SongHeading demo={table.demo} title={table.song?.title} artist={table.dataset?.artist.name}>
+          {table.demo
+            ? table.result
+              ? "練習の答えです。点数には数えません"
+              : "時間制限なし。チップを置いてみましょう"
+            : view.phase === "titleShown"
+              ? "BETスタートまでチップは置けません"
+              : null}
+        </SongHeading>
+        {table.demo && table.result && <DemoResult deltas={table.result.deltas} />}
+        <CardGrid answers={answers} live={live} />
+        {locked && (
+          <div className="closed-banner" role="status">
+            <strong>BET受付終了</strong>
+            <span>{table.song?.title}</span>
+            <span>{table.dataset?.artist.name}</span>
+          </div>
+        )}
+      </main>
+      <ChipTray live={live} />
+    </>
+  );
+}
+
+function SongHeading({
+  demo,
+  title,
+  artist,
+  children,
+}: {
+  demo: boolean;
+  title?: string;
+  artist?: string;
+  children: ReactNode;
+}) {
+  return (
+    <header className="song">
+      <h1 className="song-title">{title}</h1>
+      {!demo && <p className="song-artist">{artist}</p>}
+      {children && <p className="song-note">{children}</p>}
+    </header>
+  );
+}
+
+export function CardGrid({ answers, live }: { answers?: string[]; live: boolean }) {
+  const board = useAtomValue(atoms.board);
+  return (
+    <div className="grid">
+      {board.map((word) => (
+        <WordCard
+          key={word.id}
+          word={word}
+          live={live}
+          hit={answers?.includes(word.id)}
+          order={answers?.indexOf(word.id)}
+        />
+      ))}
+    </div>
+  );
+}
+
+function DemoResult({ deltas }: { deltas: Record<string, number> }) {
+  const win = useAtomValue(atoms.myWin);
+  return (
+    <section className="demo-result">
+      <RankingTable deltas={deltas} />
+      {win && <CoinRain tier={win.tier} />}
+    </section>
+  );
+}
+
+function Waiting({ artist }: { artist?: string }) {
+  return (
+    <main className="screen waiting">
+      <div className="waiting-head">
+        <p className="waiting-title">曲を待っています</p>
+        <p className="waiting-artist">{artist ? `いまの歌手: ${artist}` : "司会者が歌手と曲を選びます"}</p>
+      </div>
+      <RankingTable />
+    </main>
+  );
+}

@@ -1,0 +1,54 @@
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
+import { useState } from "react";
+import { Button } from "react-aria-components";
+import { SettingsFields } from "../components/SettingsFields";
+import { createRoom } from "../server/rooms";
+import { DEFAULT_SETTINGS } from "../shared/rules";
+
+export const Route = createFileRoute("/new")({
+  component: NewRoom,
+});
+
+/** S2 ゲーム設定。3つだけ選んでルームを作り、そのルームへ進む。 */
+function NewRoom() {
+  const create = useServerFn(createRoom);
+  const navigate = useNavigate();
+  const [settings, setSettings] = useState(DEFAULT_SETTINGS);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <main className="page new">
+      <h1 className="page-title">ゲーム設定</h1>
+      <SettingsFields value={settings} onChange={setSettings} isDisabled={busy} />
+      <p className="page-note">設定はロビーでも司会者モードから変えられます。歌手はゲームの中で選びます。</p>
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="page-actions">
+        <Link to="/" className="button plain">
+          戻る
+        </Link>
+        <Button
+          className="button primary big"
+          isDisabled={busy}
+          onPress={async () => {
+            setBusy(true);
+            setError(null);
+            try {
+              const { code } = await create({ data: settings });
+              await navigate({ to: "/room/$code", params: { code } });
+            } catch {
+              setError("ルームを作れませんでした。もう一度押してください");
+              setBusy(false);
+            }
+          }}
+        >
+          {busy ? "作っています…" : "ルームを作る"}
+        </Button>
+      </div>
+    </main>
+  );
+}
