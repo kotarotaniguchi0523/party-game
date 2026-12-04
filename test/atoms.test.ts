@@ -37,7 +37,7 @@ const base: RoomView = {
   songId: "s1",
   round: 1,
   playedSongIds: [],
-  deadline: 10_000,
+  deadline: Date.now() + 60_000,
   bets: [],
   result: null,
   final: null,
@@ -240,6 +240,54 @@ describe("atoms", () => {
     snapshot({ ...base, phase: "revealed", version: 4, deadline: null, result: { answers: ["w1"], deltas: {} } });
     expect(store.get(atoms.confirm)).toBeNull();
     expect(store.get(atoms.screen)).toBe("roundResult");
+  });
+
+  it("締切時刻を過ぎたら、サーバーの締め切りが届く前でも置けない", () => {
+    const { store, sent } = setup({ ...base, deadline: Date.now() - 1, bets: [bet("a", "m1", "w1", 10)] });
+    expect(store.set(atoms.placeBet, "w1")).toBe(false);
+    store.set(atoms.undoLast);
+    expect(sent).toEqual([]);
+  });
+
+  it("却下されたカードを知らせ、このラウンドで自チームが賭けた額を数える", () => {
+    const { store, sent, receive } = setup({ ...base, bets: [bet("a", "m1", "w1", 10), bet("b", "m2", "w1", 50)] });
+    store.set(atoms.selectedChip, 100);
+    expect(store.set(atoms.placeBet, "w2")).toBe(true);
+    expect(store.get(atoms.myStake)).toBe(110);
+    const opId = (sent[0] as Extract<ClientMessage, { type: "bet.place" }>).opId;
+    receive({ type: "bet.rejected", opId, reason: "insufficient" });
+    expect(store.get(atoms.rejection)?.wordId).toBe("w2");
+    expect(store.get(atoms.myStake)).toBe(10);
+  });
+
+  it("開示した曲で戻ったコインから演出の段階を決め、いちばん高いオッズの的中は大穴", () => {
+    const revealed = (bets: Bet[], answers: string[]) =>
+      setup({ ...base, phase: "revealed", songId: "s2", deadline: null, bets, result: { answers, deltas: {} } });
+    expect(revealed([bet("a", "m1", "w1", 100)], ["w3"]).store.get(atoms.myWin)).toEqual({ coins: 0, tier: "none" });
+    expect(revealed([bet("a", "m1", "w1", 100)], ["w1"]).store.get(atoms.myWin)).toEqual({ coins: 200, tier: "small" });
+    expect(revealed([bet("a", "m1", "w2", 100)], ["w2"]).store.get(atoms.myWin)?.tier).toBe("medium");
+    expect(revealed([bet("a", "m1", "w2", 500)], ["w2"]).store.get(atoms.myWin)?.tier).toBe("large");
+    expect(revealed([bet("a", "m1", "w3", 10)], ["w3"]).store.get(atoms.myWin)).toEqual({
+      coins: 140,
+      tier: "jackpot",
+    });
+    expect(revealed([bet("a", "m2", "w3", 10)], ["w3"]).store.get(atoms.myWin)?.tier).toBe("none");
+  });
+
+  it("ロビーでの名前とチームの変更を送り、チームの並びはチームが増えたときだけ変わる", () => {
+    const { store, sent, snapshot } = setup({ ...base, phase: "lobby", deadline: null });
+    store.set(atoms.updateMember, { teamId: "t2" });
+    expect(sent).toEqual([{ type: "member.update", teamId: "t2" }]);
+    const ids = store.get(atoms.teamIds);
+    snapshot({ ...base, phase: "lobby", deadline: null, members: [] });
+    expect(store.get(atoms.teamIds)).toBe(ids);
+    snapshot({
+      ...base,
+      phase: "lobby",
+      deadline: null,
+      teams: [...base.teams, { id: "t3", name: "チーム3", coins: 0 }],
+    });
+    expect(store.get(atoms.teamIds)).toEqual(["t1", "t2", "t3"]);
   });
 
   it("データセットの版がサーバーと違えば知らせる", () => {

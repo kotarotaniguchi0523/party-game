@@ -5,12 +5,12 @@
  * store はルームごとに作る。サーバーから届いたメッセージは `atoms.receive` に渡し、
  * 画面からの操作は `atoms.placeBet`、`atoms.undoLast`、`atoms.requestAdmin` などに渡す。
  */
-import { atom } from "jotai/vanilla";
+import { atom, type Getter } from "jotai/vanilla";
 import { selectAtom } from "jotai/vanilla/utils";
 import { atomFamily } from "jotai-family";
 import { boardOf, type Dataset } from "../shared/dataset";
 import { DEMO_DATASET, DEMO_SONG } from "../shared/demo";
-import { ranking as rank } from "../shared/payout";
+import { payout, ranking as rank } from "../shared/payout";
 import type { AdminAction, Bet, ClientMessage, RoomView, ServerMessage } from "../shared/protocol";
 import { CHIPS, type Chip } from "../shared/rules";
 
@@ -23,6 +23,8 @@ export type PendingOp =
 /** カードに積んで見せるチップ1枚。`pending` は返事待ち（置いた直後か、取り消し中）。 */
 export type StackChip = { opId: string; wordId: string; teamId: string; amount: number; pending: boolean };
 export type Screen = "lobby" | "board" | "roundResult" | "final";
+/** 演出の段階（要件の「演出の仕様」）。 */
+export type WinTier = "none" | "small" | "medium" | "large" | "jackpot";
 
 // ---- 元の値 ----
 
@@ -44,6 +46,8 @@ export const confirm = atom<AdminAction | null>(null);
 export const adminBusy = atom(false);
 /** 画面の上に短く出す知らせ。同じ文でも出し直せるよう番号を付ける。 */
 export const notice = atom<{ id: number; text: string } | null>(null);
+/** 却下されたチップを置こうとしたカード。カードを揺らすのに使う。 */
+export const rejection = atom<{ id: number; wordId: string } | null>(null);
 /** サーバーへの送り口。つないだときに差し替える。 */
 export const outbox = atom<{ post: (message: ClientMessage) => void }>({ post: () => {} });
 
@@ -69,6 +73,13 @@ export const teams = atom((get) => {
   const demoCoins = view.demo?.coins;
   return demoCoins ? view.teams.map((team) => ({ ...team, coins: demoCoins[team.id] ?? 0 })) : view.teams;
 });
+
+/** チームの並び順（チームの色を決める）。チームが増えたときだけ変わる。 */
+export const teamIds = selectAtom(
+  snapshot,
+  (view) => view?.teams.map((team) => team.id) ?? [],
+  (a, b) => a.join() === b.join(),
+);
 
 export const me = atom((get) => get(snapshot)?.members.find((member) => member.id === get(myId)) ?? null);
 export const myTeam = atom((get) => get(teams).find((team) => team.id === get(me)?.teamId) ?? null);
@@ -115,6 +126,30 @@ export const cardStack = atomFamily((wordId: string) =>
   selectAtom(chips, (all) => all.filter((chip) => chip.wordId === wordId), sameChips),
 );
 
+/** このラウンドで自チームが賭けた額（返事待ちを含む）。 */
+export const myStake = atom((get) => {
+  const teamId = get(me)?.teamId;
+  let sum = 0;
+  for (const chip of get(chips)) if (chip.teamId === teamId) sum += chip.amount;
+  return sum;
+});
+
+/** 開示した曲で自チームに戻ったコインと、演出の段階。大穴は盤面でいちばん高いオッズのワードを当てたとき。 */
+export const myWin = atom((get): { coins: number; tier: WinTier } | null => {
+  const current = get(table);
+  const teamId = get(me)?.teamId;
+  if (!current?.result || !current.dataset || !current.song || !teamId) return null;
+  const board = boardOf(current.dataset, current.song);
+  const answers = new Set(current.result.answers);
+  const hits = current.bets.filter((bet) => bet.teamId === teamId && answers.has(bet.wordId));
+  const odds = (wordId: string) => board.find((word) => word.id === wordId)?.odds ?? 0;
+  const coins = hits.reduce((sum, bet) => sum + payout(bet.amount, odds(bet.wordId)), 0);
+  const top = board.reduce((a, b) => (b.odds > a.odds ? b : a));
+  const jackpot = hits.some((bet) => bet.wordId === top.id);
+  const tier = jackpot ? "jackpot" : coins >= 1000 ? "large" : coins >= 300 ? "medium" : coins > 0 ? "small" : "none";
+  return { coins, tier };
+});
+
 /** 取り消しボタンで外すチップ。この端末が最後に置いた1枚。 */
 export const lastChip = atom((get): Bet | null => {
   const current = get(table);
@@ -149,8 +184,15 @@ export const dataStale = atom((get) => {
 
 // ---- 操作 ----
 
-let noticeId = 0;
-export const notify = atom(null, (_get, set, text: string) => set(notice, { id: ++noticeId, text }));
+// 同じ文や同じカードでも出し直せるよう、知らせと却下に番号を付ける
+let serial = 0;
+export const notify = atom(null, (_get, set, text: string) => set(notice, { id: ++serial, text }));
+
+/** 端末の時計で締切時刻を過ぎた。サーバーの締め切りが届く前でもタップを受け付けない（要件の例外12）。 */
+const pastDeadline = (get: Getter) => {
+  const deadline = get(snapshot)?.deadline;
+  return typeof deadline === "number" && Date.now() + get(clockOffset) >= deadline;
+};
 
 const BET_REJECTED = {
   insufficient: "コインが足りません",
@@ -196,10 +238,13 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
       settle(message.op.kind === "place" ? message.op.bet.opId : message.op.opId);
       break;
     }
-    case "bet.rejected":
+    case "bet.rejected": {
+      const op = get(pendingOps).find((each) => each.opId === message.opId);
+      if (op?.kind === "place") set(rejection, { id: ++serial, wordId: op.wordId });
       settle(message.opId);
       set(notify, BET_REJECTED[message.reason]);
       break;
+    }
     case "admin.rejected":
       set(adminBusy, false);
       set(notify, message.reason === "stale" ? "ほかの人が先に進めました" : "いまはその操作ができません");
@@ -207,24 +252,34 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
   }
 });
 
-/** 選んでいるチップを、そのワードに1枚置く。返事を待たずに積んで見せる。 */
-export const placeBet = atom(null, (get, set, wordId: string) => {
-  if (!get(canBet)) return;
+/** 選んでいるチップを、そのワードに1枚置く。返事を待たずに積んで見せる。置いたら true。 */
+export const placeBet = atom(null, (get, set, wordId: string): boolean => {
+  if (!get(canBet) || pastDeadline(get)) return false;
   const amount = get(selectedChip);
-  if (amount > get(spendable)) return set(notify, BET_REJECTED.insufficient);
+  if (amount > get(spendable)) {
+    set(rejection, { id: ++serial, wordId });
+    set(notify, BET_REJECTED.insufficient);
+    return false;
+  }
   const opId = crypto.randomUUID();
   set(pendingOps, (ops) => [...ops, { kind: "place", opId, wordId, amount }]);
   get(outbox).post({ type: "bet.place", opId, wordId, amount });
+  return true;
 });
 
 /** この端末が最後に置いたチップを1枚外す。 */
 export const undoLast = atom(null, (get, set) => {
   const target = get(lastChip)?.opId;
-  if (!target || !get(canBet)) return;
+  if (!target || !get(canBet) || pastDeadline(get)) return;
   const opId = crypto.randomUUID();
   set(pendingOps, (ops) => [...ops, { kind: "undo", opId, target }]);
   get(outbox).post({ type: "bet.undo", opId, target });
 });
+
+/** ロビーでニックネームやチームを変える。 */
+export const updateMember = atom(null, (get, _set, change: { nickname?: string; teamId?: string }) =>
+  get(outbox).post({ type: "member.update", ...change }),
+);
 
 /** 司会者の操作を送る。版番号を付けるので、2人が同時に押しても片方だけが通る。 */
 export const admin = atom(null, (get, set, action: AdminAction) => {

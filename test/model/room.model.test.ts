@@ -3,7 +3,7 @@
  * モデルは要件定義書の「ルーム（ゲーム全体）の状態」の表と例外の表から書いた。実装は見ていない。
  * 契約（.spec/contract.md）から取ったところには「（契約）」と書いた。
  */
-import { formatTestCoverage, assertTestCoverage, testPaths, type TestSut } from "@xstate/test/paths";
+import { assertTestCoverage, testPaths, type TestSut } from "@xstate/test/paths";
 import { describe, expect, it } from "vitest";
 import { createMachine, types, type SnapshotFrom, type StateValue } from "xstate";
 import { RoomCore } from "../../src/server/room-core";
@@ -50,7 +50,7 @@ const demo = {
       on: { DEMO_RETRY: { target: "practicing", context: { demoBets: 0 } } },
     },
   },
-} as const;
+};
 
 const endRound = { bets: 0 };
 
@@ -208,7 +208,7 @@ type ModelSnapshot = SnapshotFrom<typeof roomModel>;
 function phaseOf(value: StateValue) {
   if (typeof value === "string") return { phase: value, demo: null };
   const [phase, inner] = Object.entries(value)[0]!;
-  return { phase, demo: typeof inner === "object" ? String(Object.values(inner)[0]) : null };
+  return { phase, demo: typeof inner === "object" ? (Object.values(inner)[0] as string) : null };
 }
 
 /** 画面に見えるものだけ。ラウンドの数え方は契約から（開示した曲 + いまの曲）。 */
@@ -390,9 +390,18 @@ describe("ルームの進行（モデル）", () => {
         START: early,
       },
     });
-    console.log(formatTestCoverage(coverage), results.length);
     assertTestCoverage(coverage, { transitions: 1, stateNodes: 1, unknown: "fail", sutComparisons: 1 });
     expect(coverage.requirements.uncovered).toEqual([]);
     expect(results.every((r) => r.passed)).toBe(true);
+  }, 120_000);
+
+  it("1曲目の開示までは、単純な道（同じ状態を2度通らない道）を全部通る", async () => {
+    // 曲を重ねると道の数が指数で増える（2曲目までで25万本）ので、1曲目で区切る
+    const { results } = await testPaths(roomModel, {
+      pathGenerator: "simple",
+      sut,
+      stopWhen: (snapshot) => stopWhen(snapshot) || snapshot.context.played > 0,
+    });
+    expect(results.length).toBeGreaterThan(500);
   }, 120_000);
 });

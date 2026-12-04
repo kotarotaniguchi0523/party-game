@@ -13,7 +13,7 @@ const place = (opId: string, wordId: string, amount: 10 | 50 | 100 | 500): Clien
 const undoChip = (opId: string, target: string): ClientMessage => ({ type: "bet.undo", opId, target });
 const types = (out: Outgoing[]) => out.map((o) => o.message.type);
 const coinsOf = (view: RoomView) => Object.fromEntries(view.teams.map((t) => [t.id, t.coins]));
-const withoutVersion = ({ version: _, ...view }: RoomView) => view;
+const withoutVersion = (view: RoomView) => ({ ...view, version: 0 });
 
 /** 2チームに1人ずつ入れて開始し、歌手Aを選んだ待機の局面。 */
 function startedRoom(settings = DEFAULT_SETTINGS) {
