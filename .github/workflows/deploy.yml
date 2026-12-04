@@ -48,9 +48,8 @@ jobs:
         if: steps.guard.outputs.ready == 'true'
       - run: npm run typecheck && npm test
         if: steps.guard.outputs.ready == 'true'
-      - uses: cloudflare/wrangler-action@v4
+      - name: Cloudflare へデプロイ
         if: steps.guard.outputs.ready == 'true'
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: deploy --env=${{ env.TARGET == 'staging' && 'staging' || '' }}
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx cf deploy ${{ env.TARGET == 'staging' && '--mode staging' || '' }}
