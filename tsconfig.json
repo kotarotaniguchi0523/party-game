@@ -5,10 +5,11 @@
     "moduleResolution": "Bundler",
     "lib": ["ES2024", "DOM", "DOM.Iterable"],
     "jsx": "react-jsx",
-    "types": ["./.cloudflare/types/index.d.ts", "@cloudflare/vitest-plugin/types"],
+    "types": ["./.cloudflare/types/index.d.ts", "@cloudflare/vitest-plugin/types", "node"],
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
     "skipLibCheck": true

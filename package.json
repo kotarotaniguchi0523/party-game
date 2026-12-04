@@ -6,11 +6,14 @@
   "scripts": {
     "build": "cf build",
     "deploy": "cf deploy",
-    "deploy:staging": "cf deploy --mode staging",
+    "build:staging": "vp build --mode staging",
+    "deploy:staging": "vp build --mode staging && cf deploy --prebuilt --mode staging",
     "tail": "cf observability tail --worker party-game",
     "tail:staging": "cf observability tail --worker party-game-staging",
     "types": "cf workers types",
-    "typecheck": "cf workers types && vp check --no-fmt --no-lint"
+    "typecheck": "cf workers types && vp check --no-fmt --no-lint",
+    "check-data": "node scripts/check-data.ts",
+    "pull-data": "node scripts/pull-data.ts"
   },
   "dependencies": {
     "@pixi/sound": "^6.0.3",
@@ -30,6 +33,7 @@
   "devDependencies": {
     "@cloudflare/vite-plugin": "2.0.0-rc.9",
     "@cloudflare/vitest-plugin": "^1.10.3",
+    "@types/node": "^24.19.4",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",

@@ -9,8 +9,8 @@ import { bindings, defineConfig, exports } from "cf/config";
  *   --mode staging   = 検証（Worker 名: party-game-staging）
  */
 const modes = {
-  production: { name: "party-game", logLevel: "info" },
-  staging: { name: "party-game-staging", logLevel: "debug" },
+  production: { name: "party-game", logLevel: "info", rateLimitNamespace: "1001" },
+  staging: { name: "party-game-staging", logLevel: "debug", rateLimitNamespace: "1002" },
 } as const;
 
 export default defineConfig((ctx) => {
@@ -57,6 +57,11 @@ export default defineConfig((ctx) => {
         LOG_LEVEL: bindings.text(mode.logLevel),
         // ログにデプロイ中のバージョン ID を載せる
         CF_VERSION_METADATA: bindings.versionMetadata(),
+        // サーバー関数の連打対策（ロケーション単位の概算）。ルームを作るたびに Durable Object を使うので無料枠を守る
+        API_RATE_LIMITER: bindings.rateLimit({
+          namespace: mode.rateLimitNamespace,
+          simple: { limit: 120, period: 60 },
+        }),
         ASSETS: bindings.assets(),
         // サーバー関数と WebSocket からルームへ届く口。WebSocket の URL はこの名前から決まる（ROOM → /parties/room/{部屋番号}）
         ROOM: bindings.durableObject({ worker: mode.name, exportName: "Room" }),

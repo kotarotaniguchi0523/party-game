@@ -34,4 +34,6 @@ jobs:
       # 画面と Worker のビルド（事前生成を含む）と、デプロイする中身の確認（Cloudflare へは何も送らない）
       - run: pnpm exec vp run build
       - run: pnpm exec cf deploy --prebuilt --dry-run
-      - run: pnpm exec cf deploy --dry-run --mode staging
+      # cf は TanStack Start と判定すると --mode を通さないので、検証環境は vp で直接ビルドしてから確かめる
+      - run: pnpm exec vp run build:staging
+      - run: pnpm exec cf deploy --prebuilt --dry-run --mode staging

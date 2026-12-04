@@ -1,4 +1,4 @@
-import { createLogger, type Logger } from "../lib/logger";
+import { createLogger } from "../lib/logger";
 
 /**
  * リクエスト ID。Cloudflare の Ray ID を使い、ダッシュボードのログや応答の CF-Ray と突き合わせられるようにする。
@@ -6,10 +6,12 @@ import { createLogger, type Logger } from "../lib/logger";
  */
 export const requestIdOf = (request: Request): string => request.headers.get("cf-ray") ?? crypto.randomUUID();
 
-/** 入口でもサーバー関数でも、同じ項目のロガーを作る */
-export const makeLog = (env: Env, requestId: string): Logger =>
+/** 共通のミドルウェア、サーバー関数、ルームで同じ項目のロガーを作る */
+export const makeLog = (env: Env, requestId: string) =>
   createLogger(env.LOG_LEVEL, {
     requestId,
     environment: env.ENVIRONMENT,
     version: env.CF_VERSION_METADATA?.id,
   });
+
+export type Log = ReturnType<typeof makeLog>;

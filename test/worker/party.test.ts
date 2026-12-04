@@ -1,0 +1,116 @@
+import { env, runInDurableObject, SELF } from "cloudflare:test";
+import { getServerByName } from "partyserver";
+import { describe, expect, it } from "vite-plus/test";
+import type { Room } from "../../src/server/room";
+import type { ClientMessage, Pass, ServerMessage } from "../../src/shared/protocol";
+import { DEFAULT_SETTINGS } from "../../src/shared/rules";
+
+const origin = "https://example.com";
+const roomOf = (code: string) => getServerByName(env.ROOM as DurableObjectNamespace<Room>, code);
+const upgrade = (path: string, headers: Record<string, string> = { origin }) =>
+  SELF.fetch(`${origin}${path}`, { headers: { upgrade: "websocket", ...headers } });
+
+/** つないで、届いたメッセージを順に取り出せるようにする。 */
+async function connect({ code, memberId, token }: Pass) {
+  const response = await upgrade(`/parties/room/${code}?memberId=${memberId}&token=${token}`);
+  expect(response.status).toBe(101);
+  const socket = response.webSocket!;
+  const inbox: ServerMessage[] = [];
+  let wake = () => {};
+  socket.addEventListener("message", (event) => {
+    inbox.push(JSON.parse(String(event.data)) as ServerMessage);
+    wake();
+  });
+  const closed = new Promise<number>((resolve) => socket.addEventListener("close", (event) => resolve(event.code)));
+  socket.accept();
+  return {
+    closed,
+    send: (message: ClientMessage) => socket.send(JSON.stringify(message)),
+    async next<T extends ServerMessage["type"]>(type: T): Promise<Extract<ServerMessage, { type: T }>> {
+      for (;;) {
+        const index = inbox.findIndex((message) => message.type === type);
+        if (index >= 0) return inbox.splice(index, 1)[0] as Extract<ServerMessage, { type: T }>;
+        await new Promise<void>((resolve) => (wake = resolve));
+      }
+    },
+  };
+}
+
+async function join(code: string, nickname: string, teamId: string) {
+  const result = await (await roomOf(code)).join({ nickname, teamId });
+  if ("error" in result) throw new Error(result.error);
+  return result.pass;
+}
+
+describe("ルームの WebSocket の入口", () => {
+  it("よそのサイトや Origin のない接続は 403 で断る", async () => {
+    expect((await upgrade("/parties/room/0001", { origin: "https://evil.example" })).status).toBe(403);
+    expect((await upgrade("/parties/room/0001", {})).status).toBe(403);
+  });
+
+  it("WebSocket でないリクエストはルームを起こさずに 404、知らない party は 400", async () => {
+    expect((await SELF.fetch(`${origin}/parties/room/0001`)).status).toBe(404);
+    expect((await SELF.fetch(`${origin}/parties/nope/0001`)).status).toBe(400);
+  });
+
+  it("ルームがない、または参加証が合わない接続は 4001 で閉じる", async () => {
+    const noRoom = await connect({ code: "0002", memberId: "x", token: "y" });
+    expect(await noRoom.closed).toBe(4001);
+
+    await (await roomOf("0003")).create(DEFAULT_SETTINGS);
+    const pass = await join("0003", "たろう", "t1");
+    const wrong = await connect({ ...pass, token: "wrong" });
+    expect(await wrong.closed).toBe(4001);
+  });
+});
+
+describe("ルーム", () => {
+  it("使われている部屋番号では作れず、ないルームはのぞけない", async () => {
+    const room = await roomOf("0010");
+    expect(await room.peek()).toBeNull();
+    expect(await room.join({ nickname: "たろう", teamId: "t1" })).toEqual({ error: "notFound" });
+    expect(await room.create(DEFAULT_SETTINGS)).toBe(true);
+    expect(await room.create(DEFAULT_SETTINGS)).toBe(false);
+    expect((await room.peek())?.teams).toHaveLength(3);
+  });
+
+  it("参加してつなぐと局面が届き、賭けは全員に配られ、締め切りのアラームが合う", async () => {
+    const code = "0011";
+    await (await roomOf(code)).create({ ...DEFAULT_SETTINGS, betSeconds: 15 });
+    const taro = await connect(await join(code, "たろう", "t1"));
+    const first = await taro.next("room.snapshot");
+    expect(first.view.phase).toBe("lobby");
+
+    const hanako = await connect(await join(code, "はなこ", "t2"));
+    await hanako.next("room.snapshot");
+    // 参加は全員に配られる
+    expect((await taro.next("room.snapshot")).view.members).toHaveLength(2);
+
+    let last = first.view;
+    const admin = async (action: Extract<ClientMessage, { type: "admin" }>["action"]) => {
+      taro.send({ type: "admin", expectedVersion: last.version, action });
+      await hanako.next("room.snapshot");
+      last = (await taro.next("room.snapshot")).view;
+    };
+
+    await admin({ kind: "startGame" });
+    await admin({ kind: "changeArtist", artistId: "sample-a" });
+    await admin({ kind: "showTitle", songId: "s001" });
+    await admin({ kind: "betStart" });
+    expect(last.phase).toBe("betting");
+
+    taro.send({ type: "bet.place", opId: "op1", wordId: "w01", amount: 100 });
+    const applied = await hanako.next("bet.applied");
+    expect(applied).toMatchObject({ teamId: "t1", coins: 900, demo: false });
+    await taro.next("bet.applied");
+
+    // 形の合わないメッセージは捨てられ、次の操作はそのまま通る
+    taro.send({ type: "bet.place", opId: "op2", wordId: "w01", amount: 7 } as never);
+    hanako.send({ type: "bet.place", opId: "op3", wordId: "nope", amount: 10 });
+    expect(await hanako.next("bet.rejected")).toMatchObject({ opId: "op3", reason: "invalid" });
+
+    // 締め切りはアラームに任せる
+    const stub = env.ROOM.get(env.ROOM.idFromName(code));
+    expect(await runInDurableObject(stub, (_, state) => state.storage.getAlarm())).toBe(last.deadline! + 3000);
+  });
+});

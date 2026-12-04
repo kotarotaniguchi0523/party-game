@@ -2,9 +2,12 @@ import { cloudflare } from "@cloudflare/vite-plugin";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
 import { defineConfig } from "vite-plus";
+import { datasetsPlugin } from "./scripts/datasets-plugin.ts";
 
 export default defineConfig({
   plugins: [
+    // 検査を通ったデータセットを virtual:datasets として画面と Worker の両方に埋め込む
+    datasetsPlugin(),
     // Worker の設定は cloudflare.config.ts から読む。Start のサーバー側（ssr）を Worker の中で動かす
     cloudflare({ viteEnvironment: { name: "ssr" } }),
     tanstackStart({ prerender: { enabled: true } }),
@@ -12,7 +15,8 @@ export default defineConfig({
   ],
   fmt: {
     printWidth: 120,
-    ignorePatterns: ["src/routeTree.gen.ts", ".spec/**"],
+    // 生成物（ルート表、R2 から取ってくるデータ）と、外の資料から写した文書は整えない
+    ignorePatterns: ["src/routeTree.gen.ts", "src/data/**", ".spec/**", "docs/design-doc.md", "docs/requirements.md"],
   },
   lint: {
     ignorePatterns: ["src/routeTree.gen.ts"],

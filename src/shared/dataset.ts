@@ -61,7 +61,8 @@ export function checkDataset(input: unknown): DatasetCheck {
     }
     if (song.board) {
       const board = new Set(song.board);
-      for (const id of song.answers) if (!board.has(id)) issues.push(`${where}.answers: 「${id}」が board に入っていません`);
+      for (const id of song.answers)
+        if (!board.has(id)) issues.push(`${where}.answers: 「${id}」が board に入っていません`);
     }
   }
   return issues.length > 0 ? { ok: false, issues } : { ok: true, dataset };

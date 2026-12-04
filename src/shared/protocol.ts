@@ -56,6 +56,8 @@ export type RoomView = {
 
 /** 参加証。端末の localStorage に置き、つなぎ直しに使う。 */
 export type Pass = { code: string; memberId: string; token: string };
+/** 参加証が合わない、またはルームがなくなったときの WebSocket の close コード。端末はつなぎ直さない。 */
+export const CLOSE_REFUSED = 4001;
 
 export type BetOp = { kind: "place"; bet: Bet } | { kind: "undo"; opId: string; target: string };
 export type BetRejectReason = "insufficient" | "closed" | "notYours" | "invalid";
@@ -104,8 +106,6 @@ export const ClientMessageSchema = v.variant("type", [
 ]);
 export type ClientMessage = v.InferOutput<typeof ClientMessageSchema>;
 
-export const CreateRoomInputSchema = SettingsSchema;
-export const PeekRoomInputSchema = v.object({ code: RoomCodeSchema });
 export const JoinRoomInputSchema = v.object({ code: RoomCodeSchema, nickname: NicknameSchema, teamId: IdSchema });
 
 export type RoomPeek = { phase: Phase; teams: { id: string; name: string; memberCount: number }[] };

@@ -96,7 +96,13 @@ const chips = atom((get): StackChip[] => {
   const undoing = new Set(pending.map((op) => (op.kind === "undo" ? op.target : "")));
   const teamId = get(me)?.teamId ?? "";
   return [
-    ...current.bets.map(({ opId, wordId, teamId, amount }) => ({ opId, wordId, teamId, amount, pending: undoing.has(opId) })),
+    ...current.bets.map(({ opId, wordId, teamId, amount }) => ({
+      opId,
+      wordId,
+      teamId,
+      amount,
+      pending: undoing.has(opId),
+    })),
     ...pending.flatMap((op) => (op.kind === "place" ? [{ ...op, teamId, pending: true }] : [])),
   ];
 });
@@ -153,14 +159,21 @@ const BET_REJECTED = {
   invalid: "賭けられませんでした",
 } as const;
 
-function applyBet(view: RoomView, { op, teamId, coins, demo }: Extract<ServerMessage, { type: "bet.applied" }>): RoomView {
-  const next = (bets: Bet[]) => (op.kind === "place" ? [...bets, op.bet] : bets.filter((bet) => bet.opId !== op.target));
+function applyBet(
+  view: RoomView,
+  { op, teamId, coins, demo }: Extract<ServerMessage, { type: "bet.applied" }>,
+): RoomView {
+  const next = (bets: Bet[]) =>
+    op.kind === "place" ? [...bets, op.bet] : bets.filter((bet) => bet.opId !== op.target);
   if (!demo) {
     const teams = view.teams.map((team) => (team.id === teamId ? { ...team, coins } : team));
     return { ...view, bets: next(view.bets), teams };
   }
   if (!view.demo) return view;
-  return { ...view, demo: { ...view.demo, bets: next(view.demo.bets), coins: { ...view.demo.coins, [teamId]: coins } } };
+  return {
+    ...view,
+    demo: { ...view.demo, bets: next(view.demo.bets), coins: { ...view.demo.coins, [teamId]: coins } },
+  };
 }
 
 /** サーバーから届いたメッセージを入れる。 */

@@ -1,10 +1,10 @@
-import { createFetchHandler } from "../../src/server/handler";
+import { routeParty } from "../../src/server/party";
 
-// テスト用の入口。TanStack Start はビルドしないと動かないので、受け取った context を返すだけの偽物に差し替える
+// テスト用の入口。TanStack Start はビルドしないと動かないので、src/server.ts のうち WebSocket の振り分けだけを持つ
 export { Room } from "../../src/server/room";
 
 export default {
-  fetch: createFetchHandler((request, { context }) =>
-    Response.json({ start: true, path: new URL(request.url).pathname, context }),
-  ),
+  async fetch(request, env) {
+    return (await routeParty(request, env)) ?? new Response("Not Found", { status: 404 });
+  },
 } satisfies ExportedHandler<Env>;
