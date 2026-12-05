@@ -84,9 +84,13 @@ const demo = {
   states: {
     practicing: {
       on: {
-        DEMO_BET: ({ context }: { context: Context }) => {
-          if (context.members.length === 0) return undefined;
-          return { context: { demoBets: context.demoBets + 1, reply: "applied" as const } };
+        DEMO_BET: {
+          to: ({ context }: { context: Context }) => {
+            // 参加証のない端末は送れない（設計）
+            if (context.members.length === 0) return undefined;
+            return { context: { demoBets: context.demoBets + 1, reply: "applied" as const } };
+          },
+          meta: { requirements: ["F19"] },
         },
         DEMO_REVEAL: { target: "practiceRevealed", meta: { requirements: ["F19"] } },
       },
@@ -98,23 +102,30 @@ const demo = {
   },
 };
 
+/** 開示を取り消して、開示の前の残高に戻す（例外22）。 */
+const unreveal = ({ context }: { context: Context }) => ({
+  played: context.played - 1,
+  coins: context.beforeReveal,
+  beforeReveal: [],
+});
 /**
  * 開示から入ったデモ。デモを開いたまま開示を取り消せる（例外45）。デモの局面はそのままで、下の局面だけ受付終了に戻る。
  */
-const undoReveal = (inner: "practicing" | "practiceRevealed") => ({
-  target: `#room.locked.demo.${inner}`,
-  context: ({ context }: { context: Context }) => ({
-    played: context.played - 1,
-    coins: context.beforeReveal,
-    beforeReveal: [],
-  }),
-  meta: { requirements: ["例外45"] },
-});
 const revealedDemo = {
   ...demo,
   states: {
-    practicing: { on: { ...demo.states.practicing.on, UNDO: undoReveal("practicing") } },
-    practiceRevealed: { on: { ...demo.states.practiceRevealed.on, UNDO: undoReveal("practiceRevealed") } },
+    practicing: {
+      on: {
+        ...demo.states.practicing.on,
+        UNDO: { target: "#room.locked.demo.practicing", context: unreveal, meta: { requirements: ["例外45"] } },
+      },
+    },
+    practiceRevealed: {
+      on: {
+        ...demo.states.practiceRevealed.on,
+        UNDO: { target: "#room.locked.demo.practiceRevealed", context: unreveal, meta: { requirements: ["例外45"] } },
+      },
+    },
   },
 };
 
@@ -127,6 +138,8 @@ const toTitle = (context: Context) => ({
 });
 /** 開示の画面を離れる。いまの曲のチップは消える。 */
 const leaveRevealed = { chips: [], beforeTitle: [], beforeReveal: [] };
+/** 中断で、置いたチップを全部それぞれのチームに戻す（例外14、21）。 */
+const refund = ({ context }: { context: Context }) => ({ chips: [], coins: add(context.coins, staked(context.chips)) });
 
 export const roomModel = createMachine({
   id: "room",
@@ -194,19 +207,28 @@ export const roomModel = createMachine({
     // 休止から起きても局面、賭け、点数は消えない（例外7）
     RESTORE: { context: {}, meta: { requirements: ["例外7", "F13"] } },
     // 受付中でないチップは置けない（未決事項2、例外10）
-    BET: ({ context }) => {
-      if (context.members.length === 0) return undefined;
-      return { context: { reply: "closed" as const } };
+    BET: {
+      to: ({ context }) => {
+        if (context.members.length === 0) return undefined;
+        return { context: { reply: "closed" as const } };
+      },
+      meta: { requirements: ["未決事項2", "例外10"] },
     },
     // 締め切ったあとは外せない（未決事項25）
-    UNDO_CHIP: ({ context, event }) => {
-      if (!context.chips.some((chip) => chip.mine === (event.whose === "mine"))) return undefined;
-      return { context: { reply: "closed" as const } };
+    UNDO_CHIP: {
+      to: ({ context, event }) => {
+        if (!context.chips.some((chip) => chip.mine === (event.whose === "mine"))) return undefined;
+        return { context: { reply: "closed" as const } };
+      },
+      meta: { requirements: ["未決事項25"] },
     },
     // 処理済みの操作番号は二重に置かず、同じ返事を返す（例外17）
-    RESEND: ({ context }) => {
-      if (!context.chips.some((chip) => chip.mine)) return undefined;
-      return { context: { reply: "applied" as const } };
+    RESEND: {
+      to: ({ context }) => {
+        if (!context.chips.some((chip) => chip.mine)) return undefined;
+        return { context: { reply: "applied" as const } };
+      },
+      meta: { requirements: ["例外17"] },
     },
   },
   initial: "lobby",
@@ -215,28 +237,41 @@ export const roomModel = createMachine({
       meta: { requirements: ["F4", "F20", "例外48"] },
       initial: "main",
       on: {
-        // ロビーとゲーム開始前のデモのあいだだけ入れる
-        JOIN: ({ context, event }) => {
-          const name =
-            event.name === "new" ? `m${context.members.length + 1}` : numbered(context.members, context.members[0]!);
-          return { context: { members: [...context.members, name] }, meta: { requirements: ["F4"] } };
+        // ロビーとゲーム開始前のデモのあいだだけ入れる。同じ名前には番号を付ける（例外33）
+        JOIN: {
+          to: ({ context, event }) => {
+            if (event.name === "duplicate") {
+              return { context: { members: [...context.members, numbered(context.members, context.members[0]!)] } };
+            }
+            return { context: { members: [...context.members, `m${context.members.length + 1}`] } };
+          },
+          meta: { requirements: ["F4", "例外33"] },
         },
-        UPDATE_MEMBER: ({ context }) => {
-          if (context.members.length === 0) return undefined;
-          return { context: { members: ["改名", ...context.members.slice(1)] } };
+        UPDATE_MEMBER: {
+          to: ({ context }) => {
+            if (context.members.length === 0) return undefined;
+            return { context: { members: ["改名", ...context.members.slice(1)] } };
+          },
+          meta: { requirements: ["例外48"] },
         },
-        START: ({ context }) => {
-          if (context.members.length === 0) return undefined;
-          // 全チームのコインを設定の初期コインにする。デモを開いていたら閉じる（例外42、43）
-          return {
-            target: "waiting",
-            context: { coins: context.coins.map(() => context.initialCoins), demoBets: 0 },
-          };
+        // 全チームのコインを設定の初期コインにする。デモを開いていたら閉じる（例外42、43）
+        START: {
+          to: ({ context }) => {
+            if (context.members.length === 0) return undefined;
+            return {
+              target: "waiting",
+              context: { coins: context.coins.map(() => context.initialCoins), demoBets: 0 },
+            };
+          },
+          meta: { requirements: ["F4", "未決事項9", "例外42", "例外43"] },
         },
-        // チームを作れるのはロビーのとき（デモ中を含む。決定18）
-        ADD_TEAM: ({ context }) => {
-          if (context.coins.length >= MAX_TEAMS) return undefined;
-          return { context: { coins: [...context.coins, 0] } };
+        // チームを作れるのはロビーのとき（デモ中を含む。未決事項18）
+        ADD_TEAM: {
+          to: ({ context }) => {
+            if (context.coins.length >= MAX_TEAMS) return undefined;
+            return { context: { coins: [...context.coins, 0] } };
+          },
+          meta: { requirements: ["未決事項18", "未決事項24"] },
         },
       },
       states: {
@@ -259,9 +294,13 @@ export const roomModel = createMachine({
         main: {
           on: {
             CHANGE_ARTIST: { target: "main", context: { artist: true }, meta: { requirements: ["F15", "例外23"] } },
-            SHOW_TITLE: ({ context }) => {
-              if (!context.artist || context.played >= SONG_COUNT) return undefined;
-              return { target: "#room.titleShown", context: toTitle(context) };
+            // 歌手を選ぶまで、また曲数に達したら曲名を出せない（未決事項15、例外32、49）
+            SHOW_TITLE: {
+              to: ({ context }) => {
+                if (!context.artist || context.played >= SONG_COUNT) return undefined;
+                return { target: "#room.titleShown", context: toTitle(context) };
+              },
+              meta: { requirements: ["F7", "例外32", "例外36"] },
             },
             END: { target: "#room.finished", meta: { requirements: ["未決事項12"] } },
             DEMO_START: { target: "demo", meta: { requirements: ["F19", "例外44"] } },
@@ -274,45 +313,66 @@ export const roomModel = createMachine({
       meta: { requirements: ["F7", "未決事項2", "例外36"] },
       on: {
         BET_START: { target: "betting", meta: { requirements: ["F10"] } },
-        UNDO: ({ context }) => ({ target: "waiting", context: { coins: context.beforeTitle, beforeTitle: [] } }),
+        // 救済で配った分も戻す（設計）
+        UNDO: {
+          target: "waiting",
+          context: ({ context }) => ({ coins: context.beforeTitle, beforeTitle: [] }),
+          meta: { requirements: ["例外20"] },
+        },
       },
     },
     betting: {
       meta: { requirements: ["F6", "F9", "F10", "F21", "F22"] },
       on: {
-        BET: ({ context, event }) => {
-          const amount = fitting(context.coins[0]!);
-          if (event.amount === "exceeds") return { context: { reply: "insufficient" as const } };
-          if (amount === undefined) return undefined;
-          const chip = { amount, mine: event.who === "mine", hit: event.word === "hit" };
-          return {
-            context: { chips: [...context.chips, chip], coins: add(context.coins, -amount), reply: "applied" as const },
-          };
+        // 残高を超えるチップは置かない（例外16）
+        BET: {
+          to: ({ context, event }) => {
+            if (event.amount === "exceeds") return { context: { reply: "insufficient" as const } };
+            const amount = fitting(context.coins[0]!);
+            if (amount === undefined) return undefined;
+            const chip = { amount, mine: event.who === "mine", hit: event.word === "hit" };
+            return {
+              context: {
+                chips: [...context.chips, chip],
+                coins: add(context.coins, -amount),
+                reply: "applied" as const,
+              },
+            };
+          },
+          meta: { requirements: ["F6", "F9", "例外15", "例外16"] },
         },
-        GRACE_BET: ({ context }) => {
-          const amount = fitting(context.coins[0]!);
-          if (amount === undefined) return undefined;
-          const chip = { amount, mine: true, hit: true };
-          return {
-            context: { chips: [...context.chips, chip], coins: add(context.coins, -amount), reply: "applied" as const },
-          };
+        // 締切時刻のあとでも猶予のうちに届いた操作は受け付ける（未決事項6、例外12）
+        GRACE_BET: {
+          to: ({ context }) => {
+            const amount = fitting(context.coins[0]!);
+            if (amount === undefined) return undefined;
+            const chip = { amount, mine: true, hit: true };
+            return {
+              context: {
+                chips: [...context.chips, chip],
+                coins: add(context.coins, -amount),
+                reply: "applied" as const,
+              },
+            };
+          },
+          meta: { requirements: ["未決事項6", "例外12"] },
         },
-        // ほかの人のチップは外せない（例外38）
-        UNDO_CHIP: ({ context, event }) => {
-          const index = context.chips.findLastIndex((chip) => chip.mine === (event.whose === "mine"));
-          if (index < 0) return undefined;
-          if (event.whose === "other") return { context: { reply: "notYours" as const } };
-          const chips = context.chips.filter((_, i) => i !== index);
-          return {
-            context: { chips, coins: add(context.coins, context.chips[index]!.amount), reply: "applied" as const },
-          };
+        // 自分の最後のチップから外す。ほかの人のチップは外せない（例外38）
+        UNDO_CHIP: {
+          to: ({ context, event }) => {
+            if (!context.chips.some((chip) => chip.mine === (event.whose === "mine"))) return undefined;
+            if (event.whose === "other") return { context: { reply: "notYours" as const } };
+            const index = context.chips.findLastIndex((chip) => chip.mine);
+            const chips = context.chips.filter((_, i) => i !== index);
+            return {
+              context: { chips, coins: add(context.coins, context.chips[index]!.amount), reply: "applied" as const },
+            };
+          },
+          meta: { requirements: ["F22", "未決事項25", "例外38"] },
         },
         DEADLINE: { target: "locked", meta: { requirements: ["F10", "例外6", "例外50"] } },
         LATE_BET: { target: "locked", context: { reply: "closed" }, meta: { requirements: ["例外10"] } },
-        ABORT: ({ context }) => ({
-          target: "titleShown",
-          context: { chips: [], coins: add(context.coins, staked(context.chips)) },
-        }),
+        ABORT: { target: "titleShown", context: refund, meta: { requirements: ["例外14", "例外21"] } },
       },
     },
     locked: {
@@ -321,17 +381,17 @@ export const roomModel = createMachine({
       states: {
         main: {
           on: {
-            REVEAL: ({ context }) => {
-              const payout = staked(context.chips.filter((chip) => chip.hit)) * HIT_ODDS;
-              return {
-                target: "#room.revealed",
-                context: { played: context.played + 1, beforeReveal: context.coins, coins: add(context.coins, payout) },
-              };
+            // 当たりのワードのチップに額 × オッズを払い戻す。外れは戻らない（F8、F11）
+            REVEAL: {
+              target: "#room.revealed",
+              context: ({ context }) => ({
+                played: context.played + 1,
+                beforeReveal: context.coins,
+                coins: add(context.coins, staked(context.chips.filter((chip) => chip.hit)) * HIT_ODDS),
+              }),
+              meta: { requirements: ["F8", "F11", "F18"] },
             },
-            ABORT: ({ context }) => ({
-              target: "#room.titleShown",
-              context: { chips: [], coins: add(context.coins, staked(context.chips)) },
-            }),
+            ABORT: { target: "#room.titleShown", context: refund, meta: { requirements: ["例外21"] } },
           },
         },
         // 開示から入ったデモの中で開示を取り消したときだけ来る。デモを終えるまで本番は進めない（設計）
@@ -344,22 +404,25 @@ export const roomModel = createMachine({
       states: {
         main: {
           on: {
-            UNDO: ({ context }) => ({
-              target: "#room.locked",
-              context: { played: context.played - 1, coins: context.beforeReveal, beforeReveal: [] },
-            }),
-            NEXT_SONG: ({ context }) => {
-              if (context.played >= SONG_COUNT) return undefined;
-              return { target: "#room.titleShown", context: toTitle(context) };
+            UNDO: { target: "#room.locked", context: unreveal, meta: { requirements: ["例外22", "未決事項19"] } },
+            NEXT_SONG: {
+              to: ({ context }) => {
+                if (context.played >= SONG_COUNT) return undefined;
+                return { target: "#room.titleShown", context: toTitle(context) };
+              },
+              meta: { requirements: ["F14", "例外36", "例外49"] },
             },
             CHANGE_ARTIST: {
               target: "#room.waiting",
               context: { artist: true, ...leaveRevealed },
               meta: { requirements: ["F15", "F16"] },
             },
-            FINAL: ({ context }) => {
-              if (context.played < SONG_COUNT) return undefined;
-              return { target: "#room.finished", context: leaveRevealed };
+            FINAL: {
+              to: ({ context }) => {
+                if (context.played < SONG_COUNT) return undefined;
+                return { target: "#room.finished", context: leaveRevealed };
+              },
+              meta: { requirements: ["F12", "例外49"] },
             },
             END: { target: "#room.finished", context: leaveRevealed, meta: { requirements: ["未決事項12"] } },
             DEMO_START: { target: "demo", meta: { requirements: ["F19", "例外44"] } },
@@ -374,7 +437,11 @@ export const roomModel = createMachine({
         UNDO: { target: "waiting", meta: { requirements: ["例外24"] } },
         // 同じメンバー、チーム、設定で新しいゲーム（案）
         // 残高は開始のときに配り直すので、ロビーではまだない。選んだ歌手はそのまま（設計）
-        PLAY_AGAIN: ({ context }) => ({ target: "lobby", context: { played: 0, coins: context.coins.map(() => 0) } }),
+        PLAY_AGAIN: {
+          target: "lobby",
+          context: ({ context }) => ({ played: 0, coins: context.coins.map(() => 0) }),
+          meta: { requirements: ["F12"] },
+        },
         CLOSE: { target: "closed", meta: { requirements: ["例外24"] } },
       },
     },
@@ -528,7 +595,7 @@ const sut: TestSut<ModelSnapshot, ModelEvent> = {
               expectedVersion: room.core.view().version + 1,
             });
           case "RESTORE":
-            room.core = RoomCore.restore(room.deps, JSON.parse(JSON.stringify(room.core.save())));
+            room.core = RoomCore.restore(room.deps, JSON.parse(JSON.stringify(room.core.save())))!;
             return;
         }
       },
@@ -647,11 +714,11 @@ const temporal = [
     refused("UPDATE_MEMBER", (s) => !s.matches("lobby")),
   ),
   sometimes(
-    "決定18、未決事項24: 8チームより多くは作れない",
+    "未決事項18、24: 8チームより多くは作れない",
     refused("ADD_TEAM", (s) => s.context.coins.length === MAX_TEAMS),
   ),
   sometimes(
-    "決定18: 開始後はチームを作れない",
+    "未決事項18: 開始後はチームを作れない",
     refused("ADD_TEAM", (s) => !s.matches("lobby")),
   ),
   sometimes(
@@ -696,7 +763,7 @@ describe("ルームの進行（モデル）", () => {
         // 開始後の参加と名前の変更（例外34、40、46、48）
         JOIN: early,
         UPDATE_MEMBER: early,
-        // チームは8まで、ロビーのときだけ（決定18）。メンバーがいなければ始められない
+        // チームは8まで、ロビーのときだけ（未決事項18）。メンバーがいなければ始められない
         ADD_TEAM: early,
         START: early,
         UPDATE_SETTINGS: early,

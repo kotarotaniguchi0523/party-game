@@ -54,6 +54,8 @@ export class Room extends Server<Env> {
     const own = data.version === dataVersion ? datasets : data.datasets;
     this.#core = RoomCore.restore(depsFor(own), stored.saved);
     this.#touchedAt = stored.touchedAt;
+    // 機械の版が違う保存は戻さない。ルームはなかったことになり、同じ番号で作り直せる
+    if (!this.#core) makeLog(this.env, crypto.randomUUID()).info("room discarded", { room: this.name });
   }
 
   onConnect(connection: Connection<Who>, ctx: ConnectionContext): void {
