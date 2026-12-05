@@ -114,5 +114,4 @@ export type ClientMessage = v.InferOutput<typeof ClientMessageSchema>;
 export const JoinRoomInputSchema = v.object({ code: RoomCodeSchema, nickname: NicknameSchema, teamId: IdSchema });
 
 export type RoomPeek = { phase: Phase; teams: { id: string; name: string; memberCount: number }[] };
-export type PeekRoomResult = RoomPeek | { error: "notFound" };
 export type JoinRoomResult = { pass: Pass } | { error: "notFound" | "started" | "full" | "invalid" };

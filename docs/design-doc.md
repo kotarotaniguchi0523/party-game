@@ -87,7 +87,7 @@ flowchart LR
 import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
 import { getServerByName } from "partyserver";
-import { JoinRoomInputSchema } from "../shared/protocol";
+import { JoinRoomInputSchema, type JoinRoomResult } from "../shared/protocol";
 import { SettingsSchema } from "../shared/rules";
 import type { Room } from "./room.server";
 
@@ -111,7 +111,7 @@ export const createRoom = createServerFn({ method: "POST" })
 /** ニックネームとチームを登録して、参加証を受け取る。ゲームが始まっていれば断られる。 */
 export const joinRoom = createServerFn({ method: "POST" })
   .validator(JoinRoomInputSchema)
-  .handler(async ({ data: { code, ...member }, context }) => {
+  .handler(async ({ data: { code, ...member }, context }): Promise<JoinRoomResult> => {
     const room = await roomOf(code);
     const result = await room.join(member);
     context.log.info("room join", { room: code, result: "error" in result ? result.error : "joined" });
@@ -120,7 +120,7 @@ export const joinRoom = createServerFn({ method: "POST" })
 ```
 
 - **部屋番号:** 4桁の数字を乱数で引き、使われていれば引き直す（5回まで）。閉じたルーム、12時間操作のないルーム、誰も入らないまま10分たったルームの番号は使い直してよく、そのときは前のルームの接続を 4001 で閉じて作り直す。
-- **のぞく:** `peekRoom` は、参加する前にチームを選ぶため、局面とチームごとの人数を返す。ルームがなければ `notFound`。
+- **のぞく:** `peekRoom` は、参加する前にチームを選ぶため、局面とチームごとの人数を返す。ルームがなければ `notFound()` を投げ、それを呼んだ `/room/$code` の loader が「ルームが見つかりません」を出す。
 
 ### 入口と WebSocket（12/4）
 
@@ -345,7 +345,7 @@ Hono をやめたあと、PR #1 と前の案の仕組みをどこに置くかを
 
 - **ビルド時のデータ:** `src/data/*.json` を、Vite の仮想モジュール `virtual:datasets`（`scripts/datasets-plugin.ts`）がビルドのときに Valibot で検査し、`datasets` と `dataVersion` として Worker に埋め込む（だめならビルドを止める）。画面からは読まない（答えを端末に配らないため）。ルームの Durable Object は作ったときにこれを自分の KV（キー `data`）に置き、そのルームではずっとそれを使う。端末にはつないだときに答えを抜いて `room.data` で渡すので、盤面と判定のデータはいつもそのルームのものにそろう。R2 から取ってくる手順は8章。
 - **事前生成:** `tanstackStart({ prerender: { enabled: true } })` で、データで決まるページを HTML にする。経路に変数があるページ（`/room/$code` など）は対象にならない。
-- **ゲームの画面:** ルームとゲームの経路は `ssr: false`。PixiJS と WebSocket は端末でしか動かないため。
+- **ゲームの画面:** ルームとゲームの経路は `ssr: false`。PixiJS と WebSocket は端末でしか動かないため。経路の loader（端末だけで動く）が、参加証があればそれを、なければ `peekRoom` でのぞいたルームを返す。参加したときと参加証を断られたときは、参加証を置くか消すかしてから `router.invalidate()` で loader を流し直す。
 - **Cloudflare への載せ方:** 設定は Vite+ の `defineConfig`（`vite-plus` から読む）に、`datasetsPlugin()`、`@cloudflare/vite-plugin`（`viteEnvironment: { name: "ssr" }`）、`tanstackStart()`、`@vitejs/plugin-react` を並べる。Worker の設定は `cloudflare.config.ts`（`cf` の形）に書き、プラグインがそこから読む。
 - **Hono は使わない:** WebSocket は入口から PartyServer の `routePartykitRequest` を直接呼んで受ける（12/4 決定）。PR #1 の `/api/health` と `/api/client-errors` は外し、ログ、見出し、連打対策は TanStack Start のミドルウェアに移す（1章）。画面からの呼び出しはサーバー関数にそろえる。
 - **キャッシュ:** 名前にハッシュが付く `/assets/*` の JS・CSS は `public/_headers` で `Cache-Control: public, max-age=31536000, immutable` にし、HTML は既定のままにする。音はその場で作るのでファイルがない。
@@ -790,7 +790,7 @@ stateDiagram-v2
 | メソッドとパス | 用途 |
 | --- | --- |
 | `createRoom`（サーバー関数、POST） | ルームを作る。設定（初期コイン、曲数、制限時間）を受け取り、4桁の部屋番号を返す |
-| `peekRoom`（サーバー関数、POST） | 参加する前にルームをのぞく。局面とチームごとの人数を返す。なければ `notFound` |
+| `peekRoom`（サーバー関数、POST） | 参加する前にルームをのぞく。局面とチームごとの人数を返す。なければ `notFound()` を投げる |
 | `joinRoom`（サーバー関数、POST） | ニックネームとチームを登録して参加する。参加証（`{ code, memberId, token }`）を返す。ゲームが始まっていれば `started` |
 | `GET /parties/room/{code}?memberId=&token=` | ルームの WebSocket。`routePartykitRequest` がルームの Durable Object へつなぐ。Origin が自分のサイトでなければ 403、部屋番号の形が違えば 404、連打なら 429。参加証が合わなければ、つないだあとに 4001 で閉じる |
 

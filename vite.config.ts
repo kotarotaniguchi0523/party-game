@@ -10,7 +10,11 @@ export default defineConfig({
     datasetsPlugin(),
     // Worker の設定は cloudflare.config.ts から読む。Start のサーバー側（ssr）を Worker の中で動かす
     cloudflare({ viteEnvironment: { name: "ssr" } }),
-    tanstackStart({ prerender: { enabled: true } }),
+    tanstackStart({
+      prerender: { enabled: true },
+      // *.server.ts のほかに、Worker でしか使わないモジュールも画面から読めないようにする
+      importProtection: { client: { specifiers: ["cloudflare:workers", "virtual:datasets", "partyserver"] } },
+    }),
     viteReact(),
   ],
   // 演出で初めて import() したときに開発サーバーが依存を作り直してページを読み込み直さないよう、先に用意しておく
