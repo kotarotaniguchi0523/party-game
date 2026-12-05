@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { Suspense, use, useState } from "react";
+import { startTransition, Suspense, use, useState } from "react";
 import { Button, Form, Label, RadioGroup } from "react-aria-components";
 import * as v from "valibot";
 import { unlockAudio } from "../client/effects/sound";
@@ -23,37 +23,48 @@ type Props = { code: string; onJoined: (pass: Pass) => void };
 /** 参加証がない端末の入口。ルームをのぞいてチームを出し、ニックネームとチームを選んで入る。 */
 export function JoinForm({ code, onJoined }: Props) {
   const peek = useServerFn(peekRoom);
-  const [room] = useState((): Promise<PeekRoomResult | { error: "network" }> =>
+  const look = (): Promise<PeekRoomResult | { error: "network" }> =>
     v.is(RoomCodeSchema, code)
       ? peek({ data: { code } }).catch(() => ({ error: "network" as const }))
-      : Promise.resolve({ error: "notFound" as const }),
-  );
+      : Promise.resolve({ error: "notFound" as const });
+  const [room, setRoom] = useState(look);
+  // のぞき直す。チームが増えた、前のゲームが終わってロビーに戻った、を拾う
+  const refresh = () => startTransition(() => setRoom(look()));
   return (
     <main className="page">
       <p className="page-kicker">部屋番号</p>
       <h1 className="page-code">{code}</h1>
       <Suspense fallback={<p className="page-note">ルームを確かめています…</p>}>
-        <JoinFields code={code} room={room} onJoined={onJoined} />
+        <JoinFields code={code} room={room} onJoined={onJoined} onRefresh={refresh} />
       </Suspense>
     </main>
   );
 }
 
-function JoinFields({ code, room, onJoined }: Props & { room: Promise<PeekRoomResult | { error: "network" }> }) {
+type FieldsProps = Props & { onRefresh: () => void };
+
+function JoinFields({
+  code,
+  room,
+  onJoined,
+  onRefresh,
+}: FieldsProps & { room: Promise<PeekRoomResult | { error: "network" }> }) {
   const peek = use(room);
   if ("error" in peek) {
-    return (
-      <Stop text={peek.error === "notFound" ? JOIN_ERROR.notFound : "つながりませんでした。読み込み直してください"} />
-    );
+    const text = peek.error === "notFound" ? JOIN_ERROR.notFound : "つながりませんでした";
+    return <Stop text={text} onRefresh={onRefresh} />;
   }
-  if (peek.phase !== "lobby") return <Stop text={JOIN_ERROR.started} />;
-  return <Fields code={code} teams={peek.teams} onJoined={onJoined} />;
+  if (peek.phase !== "lobby") return <Stop text={JOIN_ERROR.started} onRefresh={onRefresh} />;
+  return <Fields code={code} teams={peek.teams} onJoined={onJoined} onRefresh={onRefresh} />;
 }
 
-function Stop({ text }: { text: string }) {
+function Stop({ text, onRefresh }: { text: string; onRefresh: () => void }) {
   return (
     <div className="stop">
       <p role="alert">{text}</p>
+      <Button className="button plain" onPress={onRefresh}>
+        もう一度確かめる
+      </Button>
       <Link to="/" className="button plain">
         トップへ戻る
       </Link>
@@ -61,7 +72,7 @@ function Stop({ text }: { text: string }) {
   );
 }
 
-function Fields({ code, teams, onJoined }: Props & { teams: RoomPeek["teams"] }) {
+function Fields({ code, teams, onJoined, onRefresh }: FieldsProps & { teams: RoomPeek["teams"] }) {
   const join = useServerFn(joinRoom);
   const [nickname, setNickname] = useState("");
   const [teamId, setTeamId] = useState<string | null>(null);
@@ -83,6 +94,8 @@ function Fields({ code, teams, onJoined }: Props & { teams: RoomPeek["teams"] })
           if ("error" in result) {
             setError(JOIN_ERROR[result.error]);
             setBusy(false);
+            // 断られたのは、のぞいたときから様子が変わったため。チームと局面を取り直す
+            onRefresh();
             return;
           }
           savePass(result.pass);

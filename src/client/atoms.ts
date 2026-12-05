@@ -204,11 +204,12 @@ export const myWin = atom((get): { coins: number; tier: WinTier } | null => {
   const teamId = get(me)?.teamId;
   if (!settled || words.length === 0 || !teamId) return null;
   const coins = Math.max(0, settled.deltas[teamId] ?? 0);
-  const top = words.reduce((a, b) => (b.odds > a.odds ? b : a));
+  // いちばん高いオッズのワードが複数あれば、そのどれを当てても大穴
+  const top = Math.max(...words.map((word) => word.odds));
+  const tops = new Set(words.filter((word) => word.odds === top).map((word) => word.id));
   const jackpot =
     coins > 0 &&
-    settled.answers.includes(top.id) &&
-    get(bets).some((bet) => bet.teamId === teamId && bet.wordId === top.id);
+    get(bets).some((bet) => bet.teamId === teamId && tops.has(bet.wordId) && settled.answers.includes(bet.wordId));
   const tier = jackpot ? "jackpot" : coins >= 1000 ? "large" : coins >= 300 ? "medium" : coins > 0 ? "small" : "none";
   return { coins, tier };
 });
@@ -294,8 +295,11 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
       if (get(connection) !== "live") set(pendingOps, []);
       const before = get(snapshot);
       if (before?.version !== message.view.version) set(confirm, null);
-      // 開示の演出は、開示の知らせを受けたときだけ。デモから戻ったときや読み込み直しでは繰り返さない
-      set(fanfare, before !== null && before.phase !== "revealed" && message.view.phase === "revealed");
+      // 開示の演出は、その曲の開示を初めて受けたときに始める。デモから戻ったときや読み込み直しでは繰り返さず、
+      // 結果の画面のあいだにつなぎ直しても止めない
+      const { view } = message;
+      if (view.phase !== "revealed" || view.demo) set(fanfare, false);
+      else if (before && (before.phase !== "revealed" || before.played !== view.played)) set(fanfare, true);
       set(rejection, null);
       set(snapshot, message.view);
       set(clockOffset, message.serverNow - Date.now());
@@ -366,6 +370,8 @@ export const CONFIRM_QUESTION: Partial<Record<AdminAction["kind"], string>> = {
   reveal: "答えを開示しますか？",
   final: "最終結果へ進みますか？",
   end: "ゲームを終了して、最終結果を出しますか？",
+  playAgain: "いまの結果を消して、同じメンバーでもう一度遊びますか？",
+  close: "ルームを閉じますか？",
 };
 
 /** 大事な操作は確認ダイアログを挟み、ほかはそのまま送る。 */

@@ -5,6 +5,8 @@ import * as atoms from "./atoms";
 
 /** これより長く裏に回っていたら、戻ったときにつなぎ直す。 */
 const SLEEP_MS = 5000;
+/** 操作の返事をこれだけ待っても来なければ、切れているとみなす。 */
+const REPLY_MS = 4000;
 
 /**
  * 参加証でルームにつなぎ、そのルーム用の store を作る。届いたメッセージを store に入れ、
@@ -53,11 +55,29 @@ export function openRoom(pass: Pass) {
   document.addEventListener("visibilitychange", onVisibility);
   addEventListener("online", wake);
 
+  // 画面が出たまま通信だけが切れると、切れた知らせが来ない。返事の来ない操作が残っていたら、つなぎ直す
+  let overdue: ReturnType<typeof setTimeout> | undefined;
+  const watch = () => {
+    const waiting = store.get(atoms.pendingOps).length > 0 || store.get(atoms.adminBusy);
+    if (!waiting) {
+      clearTimeout(overdue);
+      overdue = undefined;
+    } else {
+      overdue ??= setTimeout(() => {
+        overdue = undefined;
+        wake();
+      }, REPLY_MS);
+    }
+  };
+  const unwatch = [store.sub(atoms.pendingOps, watch), store.sub(atoms.adminBusy, watch)];
+
   return {
     store,
     close: () => {
       document.removeEventListener("visibilitychange", onVisibility);
       removeEventListener("online", wake);
+      for (const stop of unwatch) stop();
+      clearTimeout(overdue);
       socket.close();
     },
   };

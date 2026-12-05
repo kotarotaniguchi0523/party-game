@@ -10,5 +10,12 @@ export function loadPass(code: string): Pass | null {
   return pass.success && pass.output.code === code ? pass.output : null;
 }
 
-export const savePass = (pass: Pass) => localStorage.setItem(key(pass.code), JSON.stringify(pass));
+/** 保存できない端末（保存を切っている、いっぱい）でも、この画面を開いているあいだは遊べるよう、失敗は黙って通す。 */
+export function savePass(pass: Pass) {
+  try {
+    localStorage.setItem(key(pass.code), JSON.stringify(pass));
+  } catch {
+    // 読み込み直すと入り直しになるだけ
+  }
+}
 export const clearPass = (code: string) => localStorage.removeItem(key(code));

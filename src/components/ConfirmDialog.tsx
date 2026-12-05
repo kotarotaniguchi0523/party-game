@@ -35,7 +35,11 @@ export function ConfirmDialog() {
       }}
     >
       <Heading slot="title">{action && atoms.CONFIRM_QUESTION[action.kind]}</Heading>
-      <p>押し間違えたら、司会者モードの「取り消し」で1つ前に戻せます。</p>
+      <p>
+        {action?.kind === "playAgain" || action?.kind === "close"
+          ? "この操作は取り消せません。"
+          : "押し間違えたら、司会者モードの「取り消し」で1つ前に戻せます。"}
+      </p>
       <div className="confirm-buttons">
         <Button className="button plain" onPress={() => setConfirm(null)}>
           やめる

@@ -357,4 +357,17 @@ describe("atoms", () => {
     expect(store.get(atoms.result)).toEqual({ answers: ["w1"], payouts: { t1: 200 }, deltas: { t1: 100 } });
     expect(store.get(atoms.screen)).toBe("roundResult");
   });
+
+  it("開示の演出は、その曲の開示を受けたときに始め、結果の画面のあいだにつなぎ直しても止めない", () => {
+    const { store, receive } = setup({ ...base, phase: "locked", deadline: null });
+    const snap = (view: Partial<RoomView>) =>
+      receive({ type: "room.snapshot", serverNow: Date.now(), view: { ...base, deadline: null, ...view } });
+    expect(store.get(atoms.fanfare)).toBe(false);
+    snap({ phase: "revealed", played: 1, answers: ["w1"] });
+    expect(store.get(atoms.fanfare)).toBe(true);
+    snap({ phase: "revealed", played: 1, answers: ["w1"] });
+    expect(store.get(atoms.fanfare)).toBe(true);
+    snap({ phase: "titleShown", played: 1 });
+    expect(store.get(atoms.fanfare)).toBe(false);
+  });
 });
