@@ -18,7 +18,17 @@ export default defineConfig({
   fmt: {
     printWidth: 120,
     // 生成物（ルート表、R2 から取ってくるデータ）と、外の資料から写した文書は整えない
-    ignorePatterns: ["src/routeTree.gen.ts", "src/data/**", ".spec/**", "docs/design-doc.md", "docs/requirements.md"],
+    ignorePatterns: [
+      "src/routeTree.gen.ts",
+      "src/data/**",
+      ".spec/**",
+      "docs/design-doc.md",
+      "docs/requirements.md",
+      // 外から入れた Skill はそのまま置く
+      ".agents/**",
+      ".claude/**",
+      "skills-lock.json",
+    ],
   },
   lint: {
     ignorePatterns: ["src/routeTree.gen.ts"],
