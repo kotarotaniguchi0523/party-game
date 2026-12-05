@@ -1,5 +1,5 @@
 import { Provider, useAtomValue } from "jotai/react";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { Button } from "react-aria-components";
 import * as atoms from "../client/atoms";
 import { unlockAudio } from "../client/effects/sound";
@@ -19,10 +19,12 @@ type Store = ReturnType<typeof openRoom>["store"];
 /** 参加証でルームにつなぎ、このルーム用の store を配る。断られたら `onRefused` で参加の画面に戻す。 */
 export function Room({ pass, onRefused }: { pass: Pass; onRefused: () => void }) {
   const [store, setStore] = useState<Store | null>(null);
+  // 親が描き直しても、つなぎ直さない
+  const refused = useEffectEvent(onRefused);
   useEffect(() => {
     const room = openRoom(pass);
     const unsubscribe = room.store.sub(atoms.connection, () => {
-      if (room.store.get(atoms.connection) === "refused") onRefused();
+      if (room.store.get(atoms.connection) === "refused") refused();
     });
     setStore(room.store);
     // 再読み込みで参加ボタンを通らなかった端末も、タップで音を出せるようにする。
@@ -34,7 +36,7 @@ export function Room({ pass, onRefused }: { pass: Pass; onRefused: () => void })
       room.close();
       removeEventListener("click", unlockAudio);
     };
-  }, [pass, onRefused]);
+  }, [pass]);
   if (!store) return <Connecting />;
   return (
     <Provider store={store}>

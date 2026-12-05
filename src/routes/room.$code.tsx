@@ -1,5 +1,5 @@
 import { createFileRoute, Link, notFound, useRouter } from "@tanstack/react-router";
-import { useCallback, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Button } from "react-aria-components";
 import * as v from "valibot";
 import { clearPass, loadPass, savePass } from "../client/pass";
@@ -23,9 +23,9 @@ export const Route = createFileRoute("/room/$code")({
     if (room.phase === "closed") throw notFound();
     return { pass: null, room };
   },
+  head: ({ params }) => ({ meta: [{ title: `部屋 ${params.code} | ${SITE_TITLE}` }] }),
   // 別の部屋番号へ移ったら作り直して、参加の画面の入力を持ち越さない
   remountDeps: ({ params }) => params,
-  head: ({ params }) => ({ meta: [{ title: `部屋 ${params.code} | ${SITE_TITLE}` }] }),
   pendingComponent: () => (
     <Entrance>
       <p className="page-note">ルームを確かめています…</p>
@@ -54,10 +54,10 @@ function RoomPage() {
     void router.invalidate();
   };
   // 参加証が断られたら消して、参加の画面（ゲームが始まっていれば、参加できない知らせ）に戻す
-  const refuse = useCallback(() => {
+  const refuse = () => {
     clearPass(code);
     void router.invalidate();
-  }, [code, router]);
+  };
   if (pass) return <Room key={pass.token} pass={pass} onRefused={refuse} />;
   return (
     <Entrance>
