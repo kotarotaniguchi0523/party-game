@@ -2,7 +2,7 @@ import { useAtom, useAtomValue } from "jotai/react";
 import { ViewTransition, type CSSProperties } from "react";
 import { Button, Dialog, DialogTrigger, Popover, Switch } from "react-aria-components";
 import * as atoms from "../client/atoms";
-import type { Phase } from "../shared/protocol";
+import { isDemoStage, type Phase } from "../shared/protocol";
 import { useRemaining } from "./clock";
 import { HostSheet } from "./HostSheet";
 import { formatCoins, teamStyle } from "./team";
@@ -30,7 +30,7 @@ export function TopBar() {
   const { songCount } = useAtomValue(atoms.settings)!;
   const deadline = useAtomValue(atoms.deadline);
   const hostMode = useAtomValue(atoms.hostMode);
-  const demo = stage === "practicing" || stage === "practiceRevealed";
+  const demo = isDemoStage(stage);
   return (
     <header className="topbar">
       <div className="topbar-row">

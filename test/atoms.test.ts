@@ -111,7 +111,7 @@ describe("atoms", () => {
     store.set(atoms.placeBet, "w2");
     const opId = opIdOf(sent[0]);
     receive({ type: "bet.rejected", opId, reason: "closed" });
-    expect(store.get(atoms.returned)).toEqual([{ opId, wordId: "w2", amount: 10 }]);
+    expect(store.get(atoms.returned)).toEqual([{ kind: "place", opId, wordId: "w2", amount: 10 }]);
     expect(store.get(atoms.cardStack("w2"))).toEqual([]);
     expect(store.get(atoms.spendable)).toBe(1000);
     expect(store.get(atoms.notice)?.text).toBe("受付は終わりました");
@@ -206,7 +206,7 @@ describe("atoms", () => {
     expect(store.get(atoms.cardStack("w1"))).toMatchObject([{ opId: kept, pending: false }]);
     expect(store.get(atoms.cardStack("w2"))).toEqual([]);
     // 届いていなかった1枚だけを、手元へ飛ばして戻す
-    expect(store.get(atoms.returned)).toEqual([{ opId: opIdOf(sent[1]), wordId: "w2", amount: 10 }]);
+    expect(store.get(atoms.returned)).toEqual([{ kind: "place", opId: opIdOf(sent[1]), wordId: "w2", amount: 10 }]);
     expect(store.get(atoms.spendable)).toBe(990);
   });
 
@@ -269,6 +269,7 @@ describe("atoms", () => {
     });
     expect(store.get(atoms.screen)).toBe("board");
     expect(store.get(atoms.stage)).toBe("practicing");
+    expect(store.get(atoms.table)).toMatchObject({ demo: true, open: true });
     expect(store.get(atoms.board).map((word) => word.id)).toContain("d1");
     store.set(atoms.selectedChip, 500);
     store.set(atoms.placeBet, "d1");
@@ -293,6 +294,7 @@ describe("atoms", () => {
     };
     snapshot({ ...base, phase: "waiting", songId: null, deadline: null, demo });
     expect(store.get(atoms.result)).toEqual({ answers: ["d1", "d3", "d6"], payouts: { t1: 750 }, deltas: { t1: 250 } });
+    expect(store.get(atoms.table)).toMatchObject({ demo: true, open: false });
     expect(store.get(atoms.screen)).toBe("board");
   });
 
@@ -314,17 +316,20 @@ describe("atoms", () => {
     expect(sent).toHaveLength(2);
     // ほかの人の参加などで局面が届いても、それは返事ではない
     snapshot({ ...base, phase: "titleShown", version: 4, deadline: null });
-    expect(store.get(atoms.canAdmin)).toBe(false);
+    expect(store.get(atoms.adminBusy)).toBe(true);
     receive({ type: "admin.accepted" });
-    expect(store.get(atoms.canAdmin)).toBe(true);
+    expect(store.get(atoms.adminBusy)).toBe(false);
 
     // つなぎ直したら返事は届かないので、つないだ直後の局面で待つのをやめる
     store.set(atoms.admin, { kind: "undo" });
     expect(sent).toHaveLength(3);
     store.set(atoms.connection, "reconnecting");
-    expect(store.get(atoms.canAdmin)).toBe(false);
     snapshot({ ...base, phase: "titleShown", version: 4, deadline: null });
-    expect(store.get(atoms.canAdmin)).toBe(true);
+    expect(store.get(atoms.adminBusy)).toBe(false);
+    // つながっていないあいだは送らない
+    store.set(atoms.connection, "reconnecting");
+    store.set(atoms.admin, { kind: "betStart" });
+    expect(sent).toHaveLength(3);
   });
 
   it("局面が進んだら、開いていた確認ダイアログを閉じる", () => {

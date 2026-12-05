@@ -196,12 +196,13 @@ button {
   transform: translateY(2px);
 }
 
-.button[data-disabled] {
+/* aria-disabled は、押した結果で押せなくなるボタン（フォーカスを残すため、無効にしない） */
+.button:is([data-disabled], [aria-disabled="true"]) {
   opacity: 0.4;
   cursor: not-allowed;
 }
 
-/* 押したあと、済むまで待っている（useTransition の isPending） */
+/* 押したあと、済むまで待っている（useTransition の isPending と、司会者の操作の返事待ち） */
 .button[data-pending] {
   opacity: 0.75;
   cursor: progress;
@@ -1307,7 +1308,7 @@ button {
   cursor: pointer;
 }
 
-.undo[data-disabled] {
+.undo:is([data-disabled], [aria-disabled="true"]) {
   opacity: 0.35;
   cursor: not-allowed;
 }
@@ -1317,6 +1318,23 @@ button {
 .song {
   padding: 12px 16px 0;
   text-align: center;
+}
+
+/*
+ * 曲名、歌手名、ワード、チーム名、ニックネームはデータや入力から来る。区切りのない長い1語でも折り返し、
+ * 360px の幅からはみ出さない（グリッドやフレックスの子は、縮められるよう min-width: 0）
+ */
+.song-title,
+.song-artist,
+.waiting-artist,
+.closed-banner span,
+.ranking-name,
+.winner-name,
+.award strong,
+.award span,
+.menu-me {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .song-title {
@@ -2117,7 +2135,9 @@ button {
 }
 
 .result-round::before,
-.result-round::after {
+.result-round::after,
+.award h2::before,
+.award h2::after {
   content: "♠";
   margin: 0 6px;
   color: var(--gold);
@@ -2580,14 +2600,6 @@ button {
   translate: -50% 0;
   font-size: 13px;
   white-space: nowrap;
-}
-
-.award h2::before,
-.award h2::after {
-  content: "♠";
-  margin: 0 6px;
-  color: var(--gold);
-  font-size: 0.85em;
 }
 
 .award p {

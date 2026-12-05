@@ -56,9 +56,12 @@ export function ChipTray({ live }: { live: boolean }) {
             </ToggleButton>
           ))}
         </ToggleButtonGroup>
+        {/* 最後の1枚を外すと外すチップがなくなる。そこで無効にするとフォーカスが外れるので、aria-disabled で知らせる
+            （押しても undoLast が何もしない） */}
         <Button
           className="undo"
-          isDisabled={!live || !lastChip}
+          isDisabled={!live}
+          aria-disabled={!lastChip || undefined}
           onPress={() => {
             // 締切を過ぎたなどで外せなかったときは、飛ばさない
             const undone = undo();

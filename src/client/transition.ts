@@ -7,7 +7,7 @@
  * Transition にせず、そのまま入れる。Transition は急ぎの更新（タップ、残り時間）を待たせない。
  */
 import { addTransitionType, startTransition } from "react";
-import type { DemoView, Phase } from "../shared/protocol";
+import { isDemoStage, type DemoView, type Phase } from "../shared/protocol";
 import { prefersReducedMotion } from "./dom";
 
 type Stage = Phase | DemoView["phase"];
@@ -23,14 +23,14 @@ const ORDER: Record<Phase, number> = {
   finished: 6,
   closed: 7,
 };
-const isDemo = (stage: Stage): stage is DemoView["phase"] => stage === "practicing" || stage === "practiceRevealed";
 
 /** 局面の移り変わりの種類。局面が変わらなければ null。 */
 export function stageChange(before: Stage | undefined, after: Stage): StageChange | null {
   if (before === undefined || before === after) return null;
   if (after === "practiceRevealed") return "reveal";
   // デモに入るのは進む、出るのと、デモのやり直しは戻る
-  if (isDemo(before) || isDemo(after)) return isDemo(after) && !isDemo(before) ? "stage-forward" : "stage-back";
+  if (isDemoStage(before) || isDemoStage(after))
+    return isDemoStage(after) && !isDemoStage(before) ? "stage-forward" : "stage-back";
   if (after === "revealed") return "reveal";
   if (after === "finished") return "final";
   // 結果から次の曲へは進む。ほかで前の局面へ移るのは、取り消し、中断、もう一度遊ぶ

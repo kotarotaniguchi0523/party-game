@@ -11,7 +11,14 @@ import { atomFamily } from "jotai-family";
 import { boardOf, datasetOf, songOf, type Dataset } from "../shared/dataset";
 import { DEMO_DATASET, DEMO_SONG } from "../shared/demo";
 import { ranking as rank, settleRound } from "../shared/payout";
-import type { AdminAction, Bet, ClientMessage, RoomView, ServerMessage } from "../shared/protocol";
+import {
+  isDemoStage,
+  type AdminAction,
+  type Bet,
+  type ClientMessage,
+  type RoomView,
+  type ServerMessage,
+} from "../shared/protocol";
 import { CHIPS, type Chip } from "../shared/rules";
 
 /** 設計の 6.3。参加証を持ってルームの画面に入ったあとの状態だけを持つ。 */
@@ -22,8 +29,6 @@ type PendingOp =
   | { kind: "undo"; opId: string; target: string };
 /** カードに積んで見せるチップ1枚。`pending` は返事待ち（置いた直後か、取り消し中）。 */
 type StackChip = { opId: string; wordId: string; teamId: string; amount: number; pending: boolean };
-/** カードから手元へ飛ばして戻すチップ1枚。 */
-type ReturnedChip = { opId: string; wordId: string; amount: Chip };
 type Screen = "lobby" | "board" | "roundResult" | "final";
 /** 司会者の操作の流れ。確認ダイアログで聞いている（confirming）か、送って返事を待っている（sending）。 */
 type AdminRequest =
@@ -58,9 +63,9 @@ export const rejection = atom<{ id: number; wordId: string } | null>(null);
  * 却下されたか、つなぎ直しで届いていなかった自分のチップ。カードから手元へ飛ばして戻す。
  * 1回だけの知らせで、トレイが飛ばしたら空にする。局面が変わったときも空にする（もうカードの上にない）。
  */
-export const returned = atom<readonly ReturnedChip[]>([]);
+export const returned = atom<readonly Extract<PendingOp, { kind: "place" }>[]>([]);
 /** 開示の演出（コインと音）を出す曲。その曲の開示を初めて受けたときの、開示まで済んだ曲の数。 */
-export const fanfareRound = atom<number | null>(null);
+const fanfareRound = atom<number | null>(null);
 /** 最終結果の演出を出す。最終結果に進んだのを受けたときに立て、最終結果の画面を離れたら下ろす。 */
 export const finale = atom(false);
 /** サーバーへの送り口。つないだときに差し替える。 */
@@ -101,7 +106,7 @@ export const round = atom((get) => {
 /** いま賭ける曲。デモ中は練習の盤面。賭けや残高だけが変わったときは同じものを返す。 */
 export const table = atom((get) => {
   const current = get(stage);
-  if (current === "practicing" || current === "practiceRevealed") {
+  if (current && isDemoStage(current)) {
     return { demo: true, open: current === "practicing", dataset: DEMO_DATASET, song: DEMO_SONG };
   }
   const dataset = datasetOf(get(data), get(artistId) ?? null);
@@ -179,7 +184,7 @@ export const confirm = atom((get) => {
 /** 司会者の操作を送って、受け付けたか断ったかの返事を待っているあいだ true。 */
 export const adminBusy = atom((get) => get(adminRequest).status === "sending");
 /** 司会者の操作をいま送れるか。前の操作の返事を待っているあいだと、つながっていないあいだは送れない。 */
-export const canAdmin = atom((get) => get(connection) === "live" && !get(adminBusy));
+const canAdmin = atom((get) => get(connection) === "live" && !get(adminBusy));
 
 /** 開示の演出（コインと音）を出すか。デモ中と、結果の画面を離れたあとは出さない。 */
 export const fanfare = atom((get) => {
@@ -292,13 +297,6 @@ const pastDeadline = (get: Getter) => {
   return typeof at === "number" && serverNow(get(clockOffset)) >= at;
 };
 
-/** 返事待ちのチップから、手元へ戻すチップ。 */
-const returnOf = ({ opId, wordId, amount }: Extract<PendingOp, { kind: "place" }>): ReturnedChip => ({
-  opId,
-  wordId,
-  amount,
-});
-
 /**
  * つなぎ直す前と同じ曲（デモなら同じ練習）の賭けの途中か。デモは練習の最中のまま、本番は同じ曲で受付中か締め切ったあと。
  */
@@ -356,9 +354,7 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
       if (get(connection) !== "live") {
         if (before && sameTable(before, view)) {
           const kept = new Set([...view.bets, ...(view.demo?.bets ?? [])].map((bet) => bet.opId));
-          const lost = get(pendingOps).flatMap((op) =>
-            op.kind === "place" && !kept.has(op.opId) ? [returnOf(op)] : [],
-          );
+          const lost = get(pendingOps).flatMap((op) => (op.kind === "place" && !kept.has(op.opId) ? [op] : []));
           if (lost.length > 0) set(returned, (chips) => [...chips, ...lost]);
         }
         set(pendingOps, []);
@@ -389,7 +385,7 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
       const op = get(pendingOps).find((each) => each.opId === message.opId);
       if (op?.kind === "place") {
         set(rejection, { id: ++serial, wordId: op.wordId });
-        set(returned, (chips) => [...chips, returnOf(op)]);
+        set(returned, (chips) => [...chips, op]);
       }
       settle(message.opId);
       set(notify, BET_REJECTED[message.reason]);

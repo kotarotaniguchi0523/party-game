@@ -25,7 +25,7 @@ export function ConfirmDialog() {
   const action = useAtomValue(atoms.confirm);
   const cancel = useSetAtom(atoms.cancelAdmin);
   const admin = useSetAtom(atoms.admin);
-  const canAdmin = useAtomValue(atoms.canAdmin);
+  const live = useAtomValue(atoms.connection) === "live";
   return (
     <CenteredDialog
       role="alertdialog"
@@ -44,7 +44,8 @@ export function ConfirmDialog() {
         <Button className="button plain" onPress={() => cancel()}>
           やめる
         </Button>
-        <Button className="button primary" isDisabled={!canAdmin} onPress={() => action && admin(action)}>
+        {/* 押すと返事待ちになってダイアログが閉じる。閉じる動きのあいだも無効にしない（フォーカスが外れる） */}
+        <Button className="button primary" isDisabled={!live} onPress={() => action && admin(action)}>
           はい
         </Button>
       </div>
