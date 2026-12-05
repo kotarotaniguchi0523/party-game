@@ -139,7 +139,7 @@ export const result = atom((get) => {
 });
 
 /** チームと、いま使える残高。デモ中は練習用の残高になる。 */
-export const teams = atom((get) => {
+const teams = atom((get) => {
   const view = get(snapshot);
   if (!view) return [];
   const demoCoins = view.demo?.coins;
@@ -175,7 +175,9 @@ export const spendable = atom((get) => {
   return coins;
 });
 
-export const canBet = atom((get) => get(connection) === "live" && get(table).open && get(me) !== null);
+/** つながっていて、操作を送れる。 */
+export const live = atom((get) => get(connection) === "live");
+export const canBet = atom((get) => get(live) && get(table).open && get(me) !== null);
 /** 確認ダイアログで聞いている操作。 */
 export const confirm = atom((get) => {
   const request = get(adminRequest);
@@ -183,8 +185,6 @@ export const confirm = atom((get) => {
 });
 /** 司会者の操作を送って、受け付けたか断ったかの返事を待っているあいだ true。 */
 export const adminBusy = atom((get) => get(adminRequest).status === "sending");
-/** 司会者の操作をいま送れるか。前の操作の返事を待っているあいだと、つながっていないあいだは送れない。 */
-const canAdmin = atom((get) => get(connection) === "live" && !get(adminBusy));
 
 /** 開示の演出（コインと音）を出すか。デモ中と、結果の画面を離れたあとは出さない。 */
 export const fanfare = atom((get) => {
@@ -351,7 +351,7 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
       // つないだ直後の局面が正。同じ曲の賭けの途中なら、入っていない返事待ちは届いていないので、手元へ戻す
       // （曲が進んでいたら、届いて精算まで済んだかもしれないので戻さない）。
       // 司会者の操作の返事も、切れたあいだに失われたので待たない
-      if (get(connection) !== "live") {
+      if (!get(live)) {
         if (before && sameTable(before, view)) {
           const kept = new Set([...view.bets, ...(view.demo?.bets ?? [])].map((bet) => bet.opId));
           const lost = get(pendingOps).flatMap((op) => (op.kind === "place" && !kept.has(op.opId) ? [op] : []));
@@ -388,14 +388,17 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
         set(returned, (chips) => [...chips, op]);
       }
       settle(message.opId);
-      set(notify, BET_REJECTED[message.reason]);
+      // 本人あての返事は同じ参加証のすべての接続に届く。ほかのタブで送った操作の却下は、ここでは知らせない
+      if (op) set(notify, BET_REJECTED[message.reason]);
       break;
     }
     case "admin.accepted":
       if (get(adminBusy)) set(adminRequest, { status: "idle" });
       break;
     case "admin.rejected":
-      if (get(adminBusy)) set(adminRequest, { status: "idle" });
+      // 賭けと同じく、この端末で返事を待っていなければ、ほかのタブで押した分なので知らせない
+      if (!get(adminBusy)) break;
+      set(adminRequest, { status: "idle" });
       set(notify, message.reason === "stale" ? "ほかの人が先に進めました" : "いまはその操作ができません");
       break;
   }
@@ -403,7 +406,7 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
 
 /** 選んでいるチップを、そのワードに1枚置く。返事を待たずに積んで見せる。置いたチップを返す（置けなければ null）。 */
 export const placeBet = atom(null, (get, set, wordId: string) => {
-  if (!get(me)?.teamId || !get(canBet) || pastDeadline(get)) return null;
+  if (!get(canBet) || pastDeadline(get)) return null;
   const amount = get(selectedChip);
   if (amount > get(spendable)) {
     set(rejection, { id: ++serial, wordId });
@@ -431,10 +434,13 @@ export const updateMember = atom(null, (get, _set, change: { nickname?: string; 
   get(outbox).post({ type: "member.update", ...change }),
 );
 
-/** 司会者の操作を送る。版番号を付けるので、2人が同時に押しても片方だけが通る。 */
+/**
+ * 司会者の操作を送る。版番号を付けるので、2人が同時に押しても片方だけが通る。
+ * 前の操作の返事を待っているあいだと、つながっていないあいだは送らない。
+ */
 export const admin = atom(null, (get, set, action: AdminAction) => {
   const expectedVersion = get(version);
-  if (expectedVersion === undefined || !get(canAdmin)) return;
+  if (expectedVersion === undefined || !get(live) || get(adminBusy)) return;
   set(adminRequest, { status: "sending", action });
   get(outbox).post({ type: "admin", expectedVersion, action });
 });

@@ -102,6 +102,8 @@ export class RoomCore {
   private demo: DemoSnapshot | null = null;
   private tokens: Record<string, string> = {};
   private version = 0;
+  /** 保存していない変化（遷移、版番号、参加証）があるか。`save` で下ろす。 */
+  private changed = false;
   private readonly machine: RoomMachine;
   private room: RoomSnapshot;
 
@@ -117,13 +119,20 @@ export class RoomCore {
     return this.room.value;
   }
 
+  /** 前の `save` から変わったか。変わっていなければ書かなくてよい（書き込みは無料枠で数える）。 */
+  get dirty(): boolean {
+    return this.changed;
+  }
+
   /** ルームを作ったときのデータセット。 */
   get datasets(): readonly Dataset[] {
     return this.deps.datasets;
   }
 
   static create(deps: RoomCoreDeps, init: { code: string; settings: Settings }): RoomCore {
-    return new RoomCore(deps, (machine) => initialTransition(machine, init)[0]);
+    const core = new RoomCore(deps, (machine) => initialTransition(machine, init)[0]);
+    core.changed = true;
+    return core;
   }
 
   /**
@@ -146,6 +155,7 @@ export class RoomCore {
 
   save(): SavedRoom {
     const { machine, room, demo } = this;
+    this.changed = false;
     return {
       version: this.version,
       room: machine.getPersistedSnapshot(room),
@@ -230,10 +240,16 @@ export class RoomCore {
       case "bet.place":
       case "bet.undo":
         return [...out, ...this.bet(memberId, message)];
-      case "member.update":
+      case "member.update": {
+        const next = this.next({ ...message, memberId });
         // 受け付けなかったら、送った端末に今の状態を返して表示を戻させる
-        if (!this.step({ ...message, memberId })) return [...out, { to: { memberId }, message: this.snapshot() }];
+        if (!next) return [...out, { to: { memberId }, message: this.snapshot() }];
+        // 同じ名前とチームを選び直しただけなら、保存も配信もしない
+        if (JSON.stringify(next.context.members) === JSON.stringify(this.room.context.members)) return out;
+        this.room = next;
+        this.changed = true;
         return this.broadcast();
+      }
       case "admin": {
         const result = this.admin(memberId, message.expectedVersion, message.action);
         return result[0]?.to === "all" ? result : [...out, ...result];
@@ -253,6 +269,23 @@ export class RoomCore {
     const now = this.deps.now();
     if (at === null || now < at) return pending;
     return this.step({ type: "deadline", now }) ? this.broadcast() : pending;
+  }
+
+  /**
+   * 保存できなかった操作を、送った人にだけ断る。ほかの人にはまだ何も配っていない。
+   * 却下の知らせは今あるものを使う（賭けは `invalid`、司会者の操作は `invalid`、名前とチームは今の状態で戻させる）。
+   */
+  refuse(memberId: string, message: ClientMessage): Outgoing[] {
+    const to = { memberId };
+    switch (message.type) {
+      case "bet.place":
+      case "bet.undo":
+        return [{ to, message: rejected(message.opId, "invalid") }];
+      case "member.update":
+        return [{ to, message: this.snapshot() }];
+      case "admin":
+        return [{ to, message: { type: "admin.rejected", version: this.version, reason: "invalid" } }];
+    }
   }
 
   private bet(memberId: string, message: Extract<ClientMessage, { type: "bet.place" | "bet.undo" }>): Outgoing[] {
@@ -296,6 +329,7 @@ export class RoomCore {
       case "demoStart":
         if (this.demo || !this.room.hasTag("demoAllowed")) return reject("invalid");
         [this.demo] = initialTransition(demoMachine, { teamIds: this.room.context.teams.map((t) => t.id) });
+        this.changed = true;
         break;
       case "demoReveal":
       case "demoRetry":
@@ -304,6 +338,7 @@ export class RoomCore {
       case "demoEnd":
         if (!this.demo) return reject("invalid");
         this.demo = null;
+        this.changed = true;
         break;
       default: {
         // デモ中は本番を進めない。ただしロビーで開いたデモからの開始（デモを閉じて進める）、
@@ -322,11 +357,18 @@ export class RoomCore {
     return [...this.broadcast(), { to: { memberId }, message: { type: "admin.accepted" } }];
   }
 
+  /** 本番の機械にイベントを通したときの次の状態。どの遷移も受け付けなければ null（何も変えない）。 */
+  private next(event: EventFromLogic<RoomMachine>): RoomSnapshot | null {
+    const result = transition(this.machine, this.room, event);
+    return isUnhandled(this.room, result) ? null : result[0];
+  }
+
   /** 本番の機械にイベントを通す。どの遷移も受け付けなければ何も変えずに false。 */
   private step(event: EventFromLogic<RoomMachine>): boolean {
-    const result = transition(this.machine, this.room, event);
-    if (isUnhandled(this.room, result)) return false;
-    [this.room] = result;
+    const next = this.next(event);
+    if (!next) return false;
+    this.room = next;
+    this.changed = true;
     return true;
   }
 
@@ -336,6 +378,7 @@ export class RoomCore {
     const result = transition(demoMachine, this.demo, event);
     if (isUnhandled(this.demo, result)) return false;
     [this.demo] = result;
+    this.changed = true;
     return true;
   }
 

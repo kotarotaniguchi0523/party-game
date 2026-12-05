@@ -1332,7 +1332,10 @@ button {
 .winner-name,
 .award strong,
 .award span,
-.menu-me {
+.menu-me,
+.card-word,
+.answer-word,
+.lobby-team li {
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -1501,7 +1504,6 @@ button {
   font-weight: 900;
   line-height: 1.15;
   text-align: center;
-  overflow-wrap: anywhere;
 }
 
 /* オッズは金の縁の小札に、月桂樹の小枝を両脇に添える。札の地の色がカードの熱さ */
@@ -2262,7 +2264,6 @@ button {
   font-weight: 900;
   line-height: 1.15;
   text-align: center;
-  overflow-wrap: anywhere;
 }
 
 .answer-odds {
@@ -2452,6 +2453,13 @@ button {
   font-weight: 900;
   line-height: 1.1;
   letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+/* 同点の添え書きは小さくして、360px の幅でも「優勝」と1行に収める */
+.winner-label small {
+  font-size: 0.4em;
+  letter-spacing: 0;
 }
 
 /*
@@ -2736,7 +2744,6 @@ button {
   color: var(--ink);
   font-size: 14px;
   font-weight: 700;
-  overflow-wrap: anywhere;
 }
 
 .you {

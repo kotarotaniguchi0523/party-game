@@ -13,7 +13,7 @@ import {
 } from "react-aria-components";
 import * as atoms from "../client/atoms";
 import type { Dataset } from "../shared/dataset";
-import type { AdminAction, DemoView, Phase } from "../shared/protocol";
+import type { AdminAction, Stage } from "../shared/protocol";
 import { MAX_TEAMS, songsLeft } from "../shared/rules";
 import { SettingsFields } from "./SettingsFields";
 
@@ -52,7 +52,7 @@ export function HostSheet() {
   );
 }
 
-const WATCH: ReadonlySet<Phase | DemoView["phase"]> = new Set([
+const WATCH: ReadonlySet<Stage> = new Set([
   "betting",
   "revealed",
   "finished",
@@ -73,7 +73,7 @@ type ActProps = {
  * 無効にするのはつながっていないときだけにする。返事待ちは isPending、押せないときは aria-disabled で知らせ、押しても何もしない。
  */
 function Act({ action, tone, isDisabled, children }: ActProps) {
-  const live = useAtomValue(atoms.connection) === "live";
+  const live = useAtomValue(atoms.live);
   const busy = useAtomValue(atoms.adminBusy);
   const request = useSetAtom(atoms.requestAdmin);
   return (
@@ -97,7 +97,7 @@ function HostActions() {
   const teamCount = useAtomValue(atoms.teamIds).length;
   const played = useAtomValue(atoms.played)!;
   const request = useSetAtom(atoms.requestAdmin);
-  const live = useAtomValue(atoms.connection) === "live";
+  const live = useAtomValue(atoms.live);
 
   const more = songsLeft(played, settings);
   // デモ中にも出すもの（ロビーのチーム追加、開示の取り消し）
@@ -237,7 +237,7 @@ function HostActions() {
 function ArtistPicker() {
   const artistId = useAtomValue(atoms.artistId) ?? null;
   const datasets = useAtomValue(atoms.data);
-  const live = useAtomValue(atoms.connection) === "live";
+  const live = useAtomValue(atoms.live);
   const request = useSetAtom(atoms.requestAdmin);
   // 設定と同じく、返事待ちのあいだも無効にしない（選んだ歌手からフォーカスが外れる）
   return (

@@ -1,7 +1,7 @@
 import { useAtomValue } from "jotai/react";
 import { ViewTransition, type ReactNode } from "react";
 import * as atoms from "../client/atoms";
-import type { DemoView, Phase } from "../shared/protocol";
+import type { Stage } from "../shared/protocol";
 import { ChipTray } from "./ChipTray";
 import { MemberButtons } from "./Lobby";
 import { useTimeUp } from "./clock";
@@ -11,7 +11,7 @@ import { RankingTable } from "./RankingTable";
 import { WordCard } from "./WordCard";
 
 /** 見出しの下に添える一言。 */
-const NOTE: Partial<Record<Phase | DemoView["phase"], string>> = {
+const NOTE: Partial<Record<Stage, string>> = {
   titleShown: "BETスタートまでチップは置けません",
   practicing: "時間制限なし。チップを置いてみましょう",
   practiceRevealed: "練習の答えです。点数には数えません",

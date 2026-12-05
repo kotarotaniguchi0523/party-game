@@ -34,7 +34,7 @@ export function FinalResult() {
       <CoinHoard seed="final" level={level} team={mine?.color}>
         <section className="winner" data-celebrate={celebrate || undefined}>
           <Sparkles />
-          <p className="winner-label gold-text">{winners.length > 1 ? "優勝（同点）" : "優勝"}</p>
+          <p className="winner-label gold-text">優勝{winners.length > 1 && <small>（同点）</small>}</p>
           {/* チームの色の楕円の札を月桂冠で囲み、後ろに赤いリボンを渡す */}
           <div className="winner-plaque" style={teamStyle(winners[0]?.color ?? 0)}>
             {winners.map(({ team }) => (

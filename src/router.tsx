@@ -1,6 +1,6 @@
-import { createRouter, Link, useRouter } from "@tanstack/react-router";
+import { createRouter, useRouter } from "@tanstack/react-router";
 import { prefersReducedMotion } from "./client/dom";
-import { Retry, Stop } from "./components/JoinForm";
+import { HomeLink, Retry, Stop } from "./components/JoinForm";
 import { routeTree } from "./routeTree.gen";
 
 export function getRouter() {
@@ -15,9 +15,7 @@ export function getRouter() {
     defaultNotFoundComponent: () => (
       <main className="page">
         <h1>ページが見つかりません</h1>
-        <Link to="/" className="button plain">
-          トップへ戻る
-        </Link>
+        <HomeLink />
       </main>
     ),
   });
@@ -41,9 +39,7 @@ function ErrorPage() {
     <main className="page">
       <Stop text="うまく表示できませんでした">
         <Retry onRetry={() => router.invalidate()}>もう一度試す</Retry>
-        <Link to="/" className="button plain">
-          トップへ戻る
-        </Link>
+        <HomeLink />
       </Stop>
     </main>
   );

@@ -79,7 +79,7 @@ function ChangeTeam() {
   const view = useAtomValue(atoms.snapshot)!;
   const me = useAtomValue(atoms.me);
   const update = useSetAtom(atoms.updateMember);
-  const live = useAtomValue(atoms.connection) === "live";
+  const live = useAtomValue(atoms.live);
   return (
     <DialogTrigger>
       <Button className="button plain" isDisabled={!live}>
@@ -114,7 +114,7 @@ function ChangeTeam() {
 }
 
 function ChangeNickname() {
-  const live = useAtomValue(atoms.connection) === "live";
+  const live = useAtomValue(atoms.live);
   return (
     <DialogTrigger>
       <Button className="button plain" isDisabled={!live}>
@@ -129,7 +129,7 @@ function NicknameForm({ close }: { close: () => void }) {
   const me = useAtomValue(atoms.me);
   const update = useSetAtom(atoms.updateMember);
   const [nickname, setNickname] = useState(me?.nickname ?? "");
-  const live = useAtomValue(atoms.connection) === "live";
+  const live = useAtomValue(atoms.live);
   const ready = v.is(NicknameSchema, nickname) && live;
   return (
     <Form

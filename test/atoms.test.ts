@@ -117,6 +117,20 @@ describe("atoms", () => {
     expect(store.get(atoms.notice)?.text).toBe("受付は終わりました");
   });
 
+  it("同じ参加証のほかのタブで送った操作の却下は、この端末では知らせない", () => {
+    const { store, receive } = setup({ ...base, phase: "locked", deadline: null });
+    // 本人あての返事は、同じメンバーのすべての接続に届く
+    receive({ type: "bet.rejected", opId: "other-tab", reason: "closed" });
+    receive({ type: "admin.rejected", version: 4, reason: "stale" });
+    expect(store.get(atoms.notice)).toBeNull();
+    expect(store.get(atoms.rejection)).toBeNull();
+    expect(store.get(atoms.returned)).toEqual([]);
+    // この端末で待っている操作の却下は知らせる
+    store.set(atoms.admin, { kind: "reveal" });
+    receive({ type: "admin.rejected", version: 4, reason: "invalid" });
+    expect(store.get(atoms.notice)?.text).toBe("いまはその操作ができません");
+  });
+
   it("残高を超えるチップは送らない", () => {
     const { store, sent } = setup({ ...base, teams: [{ id: "t1", name: "チーム1", coins: 40 }] });
     store.set(atoms.selectedChip, 50);

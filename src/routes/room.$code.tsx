@@ -1,8 +1,8 @@
-import { createFileRoute, Link, notFound, useRouter } from "@tanstack/react-router";
+import { createFileRoute, notFound, useRouter } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import * as v from "valibot";
 import { clearPass, loadPass, savePass } from "../client/pass";
-import { JoinForm, Retry, Stop } from "../components/JoinForm";
+import { HomeLink, JoinForm, Retry, Stop } from "../components/JoinForm";
 import { Room } from "../components/Room";
 import { peekRoom } from "../server/rooms.functions";
 import type { Pass } from "../shared/protocol";
@@ -34,9 +34,7 @@ export const Route = createFileRoute("/room/$code")({
   notFoundComponent: () => (
     <Entrance>
       <Stop text="ルームが見つかりません">
-        <Link to="/" className="button plain">
-          トップへ戻る
-        </Link>
+        <HomeLink />
       </Stop>
     </Entrance>
   ),
@@ -83,9 +81,7 @@ function RoomError() {
     <Entrance>
       <Stop text="つながりませんでした">
         <Retry onRetry={() => router.invalidate()}>もう一度確かめる</Retry>
-        <Link to="/" className="button plain">
-          トップへ戻る
-        </Link>
+        <HomeLink />
       </Stop>
     </Entrance>
   );

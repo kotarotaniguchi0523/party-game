@@ -30,9 +30,7 @@ export function JoinForm({ code, room, onJoined, onRefresh }: Props) {
     return (
       <Stop text={JOIN_ERROR.started}>
         <Retry onRetry={onRefresh}>もう一度確かめる</Retry>
-        <Link to="/" className="button plain">
-          トップへ戻る
-        </Link>
+        <HomeLink />
       </Stop>
     );
   }
@@ -46,6 +44,15 @@ export function Stop({ text, children }: { text: string; children: ReactNode }) 
       <p role="alert">{text}</p>
       {children}
     </div>
+  );
+}
+
+/** トップへ戻るリンク。先に進めないときの知らせに添える。 */
+export function HomeLink() {
+  return (
+    <Link to="/" className="button plain">
+      トップへ戻る
+    </Link>
   );
 }
 

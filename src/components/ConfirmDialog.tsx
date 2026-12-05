@@ -25,7 +25,7 @@ export function ConfirmDialog() {
   const action = useAtomValue(atoms.confirm);
   const cancel = useSetAtom(atoms.cancelAdmin);
   const admin = useSetAtom(atoms.admin);
-  const live = useAtomValue(atoms.connection) === "live";
+  const live = useAtomValue(atoms.live);
   return (
     <CenteredDialog
       role="alertdialog"

@@ -18,6 +18,7 @@ async function connect({ code, memberId, token }: Pass, query = "") {
   const arrived: ServerMessage["type"][] = [];
   let wake = () => {};
   socket.addEventListener("message", (event) => {
+    if (event.data === "pong") return;
     const message = JSON.parse(String(event.data)) as ServerMessage;
     inbox.push(message);
     arrived.push(message.type);
@@ -26,6 +27,7 @@ async function connect({ code, memberId, token }: Pass, query = "") {
   const closed = new Promise<number>((resolve) => socket.addEventListener("close", (event) => resolve(event.code)));
   socket.accept();
   return {
+    socket,
     closed,
     arrived,
     send: (message: ClientMessage) => socket.send(JSON.stringify(message)),
@@ -37,6 +39,22 @@ async function connect({ code, memberId, token }: Pass, query = "") {
       }
     },
   };
+}
+
+/** ルームの保存（`kv.put`）を数える。`fail` にすると、書けなかったことにして投げる。 */
+async function watchPuts(code: string) {
+  const stub = env.ROOM.get(env.ROOM.idFromName(code));
+  const puts = { count: 0, fail: false };
+  await runInDurableObject(stub, (_, state) => {
+    const { kv } = state.storage;
+    const put = kv.put.bind(kv);
+    kv.put = (key, value) => {
+      if (puts.fail) throw new Error("rows written limit");
+      puts.count++;
+      return put(key, value);
+    };
+  });
+  return puts;
 }
 
 async function join(code: string, nickname: string, teamId: string) {
@@ -156,5 +174,85 @@ describe("ルーム", () => {
     // 締め切りはアラームに任せる
     const stub = env.ROOM.get(env.ROOM.idFromName(code));
     expect(await runInDurableObject(stub, (_, state) => state.storage.getAlarm())).toBe(last.deadline! + 3000);
+  });
+});
+
+describe("保存と無料枠", () => {
+  /** ルームを作り、2人で入って BETスタートまで進める。 */
+  async function bettingRoom(code: string) {
+    await (await roomOf(code)).create(DEFAULT_SETTINGS);
+    const taro = await connect(await join(code, "たろう", "t1"));
+    const hanako = await connect(await join(code, "はなこ", "t2"));
+    await taro.next("room.snapshot");
+    await hanako.next("room.snapshot");
+    // はなこが入ったことの知らせ
+    let version = (await taro.next("room.snapshot")).view.version;
+    for (const action of [
+      { kind: "startGame" },
+      { kind: "changeArtist", artistId: "sample-a" },
+      { kind: "showTitle", songId: "s001" },
+      { kind: "betStart" },
+    ] satisfies AdminAction[]) {
+      taro.send({ type: "admin", expectedVersion: version, action });
+      version = (await taro.next("room.snapshot")).view.version;
+      await taro.next("admin.accepted");
+      await hanako.next("room.snapshot");
+    }
+    return { taro, hanako };
+  }
+
+  it("却下した賭けと ping ではルームを書き直さず、受け付けた賭けだけを書く", async () => {
+    const code = "0020";
+    const { taro, hanako } = await bettingRoom(code);
+    const puts = await watchPuts(code);
+    taro.send({ type: "bet.place", opId: "bad", wordId: "nope", amount: 10 });
+    expect(await taro.next("bet.rejected")).toMatchObject({ opId: "bad", reason: "invalid" });
+    expect(puts.count).toBe(0);
+    taro.send({ type: "bet.place", opId: "op1", wordId: "w01", amount: 10 });
+    await hanako.next("bet.applied");
+    expect(puts.count).toBe(1);
+    // 同じ操作番号の送り直しも書かない
+    taro.send({ type: "bet.place", opId: "op1", wordId: "w01", amount: 10 });
+    await taro.next("bet.applied");
+    await taro.next("bet.applied");
+    expect(puts.count).toBe(1);
+  });
+
+  it("書けなかった操作は保存してある状態に戻し、送った人にだけ断って、ほかの人には配らない", async () => {
+    const code = "0021";
+    const { taro, hanako } = await bettingRoom(code);
+    const puts = await watchPuts(code);
+    puts.fail = true;
+    const seen = hanako.arrived.length;
+    taro.send({ type: "bet.place", opId: "lost", wordId: "w01", amount: 100 });
+    expect(await taro.next("bet.rejected")).toMatchObject({ opId: "lost", reason: "invalid" });
+    taro.send({ type: "admin", expectedVersion: 4, action: { kind: "abort" } });
+    expect(await taro.next("admin.rejected")).toMatchObject({ version: 4, reason: "invalid" });
+
+    // 書けるようになれば続けられ、書けなかった賭けは残高から引かれていない
+    puts.fail = false;
+    taro.send({ type: "bet.place", opId: "op1", wordId: "w01", amount: 100 });
+    expect(await hanako.next("bet.applied")).toMatchObject({ op: { kind: "place" }, coins: 900 });
+    expect(hanako.arrived.slice(seen)).toEqual(["bet.applied"]);
+  });
+
+  it("メッセージを送り続ける接続は 1008 で切り、ping は数えない", async () => {
+    const code = "0022";
+    await (await roomOf(code)).create(DEFAULT_SETTINGS);
+    const pass = await join(code, "たろう", "t1");
+    const calm = await connect(pass);
+    await calm.next("room.snapshot");
+    // ping はランタイムが答えてルームに届かないので、いくら送っても切られない
+    for (let i = 0; i < 200; i++) calm.socket.send("ping");
+    calm.send({ type: "bet.place", opId: "calm", wordId: "w01", amount: 10 });
+    expect(await calm.next("bet.rejected")).toMatchObject({ opId: "calm" });
+
+    const flood = await connect(pass);
+    await flood.next("room.snapshot");
+    for (let i = 0; i < 200; i++) flood.send({ type: "bet.place", opId: `f${i}`, wordId: "w01", amount: 10 });
+    expect(await flood.closed).toBe(1008);
+    // ほかの接続はそのまま使える
+    calm.send({ type: "member.update", nickname: "じろう" });
+    expect((await calm.next("room.snapshot")).view.members[0]!.nickname).toBe("じろう");
   });
 });

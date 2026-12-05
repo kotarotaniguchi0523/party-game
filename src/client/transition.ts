@@ -7,10 +7,9 @@
  * Transition にせず、そのまま入れる。Transition は急ぎの更新（タップ、残り時間）を待たせない。
  */
 import { addTransitionType, startTransition } from "react";
-import { isDemoStage, type DemoView, type Phase } from "../shared/protocol";
+import { isDemoStage, type Phase, type Stage } from "../shared/protocol";
 import { prefersReducedMotion } from "./dom";
 
-type Stage = Phase | DemoView["phase"];
 export type StageChange = "stage-forward" | "stage-back" | "reveal" | "final";
 
 const ORDER: Record<Phase, number> = {
