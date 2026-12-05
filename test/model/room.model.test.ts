@@ -1,0 +1,796 @@
+/**
+ * ルームの進行のモデルのテスト（参加者の目）。
+ * モデルは要件定義書の「ルーム（ゲーム全体）の状態」の表、例外の表、「コインの持ち方」から書いた。実装は見ていない。
+ * 要件にない決めごとをデザインドックや実装から取ったところには「（設計）」と書いた。
+ * 要件の数（チームの上限、猶予の3秒、救済の100枚、チップの額）は実装から読み込まず、ここに書く。
+ */
+import { assertTestCoverage, testPaths, type TestSut } from "@xstate/test";
+import { describe, expect, it } from "vite-plus/test";
+import { createMachine, types, type SnapshotFrom, type StateValue } from "xstate";
+import { RoomCore, type Outgoing } from "../../src/server/room-core";
+import { datasetOf, type Dataset } from "../../src/shared/dataset";
+import type { AdminAction, ClientMessage } from "../../src/shared/protocol";
+import type { Chip as ChipAmount, Settings } from "../../src/shared/rules";
+import { admin, createRoom, lock, place, undoChip } from "../fixtures";
+
+/** チップの額面（用語の「チップ」）。 */
+const CHIPS = [10, 50, 100, 500];
+/** 締切時刻のあとも受け付ける時間（未決事項6）。 */
+const GRACE_MS = 3000;
+/** 残高が尽きたチームに次の曲名表示で配る額（例外36）。 */
+const RESCUE_COINS = 100;
+/** チームの上限（設計。要件は数を決めていない）。 */
+const MAX_TEAMS = 8;
+/** 当たりのワードのオッズ。下の SUT のデータセットに合わせる。 */
+const HIT_ODDS = 2.5;
+
+/** SUT の設定。曲数はいちばん少ない5曲。初期コインは500にし、1枚目の500で残高が尽きるようにする。 */
+const settings: Settings = { initialCoins: 500, songCount: 5, betSeconds: 15 };
+const SONG_COUNT = settings.songCount;
+/** 設定の変更（F20）で選ぶ初期コイン。 */
+const NEW_INITIAL_COINS = 1500;
+
+/** 残高で置けるいちばん大きいチップ。SUT もこの額を置く。 */
+const fitting = (balance: number) => CHIPS.findLast((chip) => chip <= balance);
+/** 残高を超えるいちばん小さいチップ。 */
+const exceeding = (balance: number) => CHIPS.find((chip) => chip > balance);
+
+type Requirements = { requirements?: string | string[] };
+/** 賭けの操作に端末が受け取る返事。 */
+type Reply = "applied" | "insufficient" | "closed" | "notYours";
+/** いまの曲に置かれたチップ1枚。全員チーム1にいる。`mine` は1人目（司会者）が置いたもの。 */
+type Chip = { amount: number; mine: boolean; hit: boolean };
+type Context = {
+  /** 参加した人の名前（参加順）。全員チーム1を選ぶ。 */
+  members: string[];
+  /** 設定の初期コイン。 */
+  initialCoins: number;
+  /** チームごとの残高。チームの数もここから数える。 */
+  coins: number[];
+  /** 歌手を選んだか。曲名を出す前に要る。 */
+  artist: boolean;
+  /** 開示まで済んだ曲の数。 */
+  played: number;
+  chips: Chip[];
+  /** 曲名を出す前の残高。曲名表示の取り消しで、救済で配った分も戻す（設計）。 */
+  beforeTitle: number[];
+  /** 開示の前の残高。開示の取り消しで戻す。 */
+  beforeReveal: number[];
+  /** デモの盤面に置かれたチップの枚数。 */
+  demoBets: number;
+  /** 直前の賭けの操作への返事。 */
+  reply: Reply | null;
+};
+const none = types<{}>();
+
+const add = (coins: number[], amount: number) => coins.map((c, i) => (i === 0 ? c + amount : c));
+const staked = (chips: Chip[]) => chips.reduce((sum, chip) => sum + chip.amount, 0);
+/** 残高が最小のチップより少ないチームに救済を配る（例外36。要件は0枚のとき、1枚も置けないときに広げたのは設計）。 */
+const rescue = (coins: number[]) => coins.map((c) => (c < CHIPS[0]! ? RESCUE_COINS : c));
+/** 同じチームの同じ名前には、2から順に空いている番号を付ける（例外33）。 */
+function numbered(members: string[], name: string) {
+  let n = 2;
+  while (members.includes(`${name}${n}`)) n++;
+  return members.includes(name) ? `${name}${n}` : name;
+}
+
+/** デモは本番と別の層。入る前の局面の下に置き、終えたらその局面の main に戻る。 */
+const demo = {
+  meta: { requirements: ["F19", "例外43"] },
+  initial: "practicing",
+  on: {
+    DEMO_END: { target: "main", context: { demoBets: 0 }, meta: { requirements: ["F19", "例外43"] } },
+  },
+  states: {
+    practicing: {
+      on: {
+        DEMO_BET: {
+          to: ({ context }: { context: Context }) => {
+            // 参加証のない端末は送れない（設計）
+            if (context.members.length === 0) return undefined;
+            return { context: { demoBets: context.demoBets + 1, reply: "applied" as const } };
+          },
+          meta: { requirements: ["F19"] },
+        },
+        DEMO_REVEAL: { target: "practiceRevealed", meta: { requirements: ["F19"] } },
+      },
+    },
+    practiceRevealed: {
+      // 練習用のコインを配り直す
+      on: { DEMO_RETRY: { target: "practicing", context: { demoBets: 0 }, meta: { requirements: ["F19"] } } },
+    },
+  },
+};
+
+/** 開示を取り消して、開示の前の残高に戻す（例外22）。 */
+const unreveal = ({ context }: { context: Context }) => ({
+  played: context.played - 1,
+  coins: context.beforeReveal,
+  beforeReveal: [],
+});
+/**
+ * 開示から入ったデモ。デモを開いたまま開示を取り消せる（例外45）。デモの局面はそのままで、下の局面だけ受付終了に戻る。
+ */
+const revealedDemo = {
+  ...demo,
+  states: {
+    practicing: {
+      on: {
+        ...demo.states.practicing.on,
+        UNDO: { target: "#room.locked.demo.practicing", context: unreveal, meta: { requirements: ["例外45"] } },
+      },
+    },
+    practiceRevealed: {
+      on: {
+        ...demo.states.practiceRevealed.on,
+        UNDO: { target: "#room.locked.demo.practiceRevealed", context: unreveal, meta: { requirements: ["例外45"] } },
+      },
+    },
+  },
+};
+
+/** 曲名を出す（待機からと、開示のあとの次の曲）。救済はここで配る。 */
+const toTitle = (context: Context) => ({
+  chips: [],
+  beforeTitle: context.coins,
+  coins: rescue(context.coins),
+  beforeReveal: [],
+});
+/** 開示の画面を離れる。いまの曲のチップは消える。 */
+const leaveRevealed = { chips: [], beforeTitle: [], beforeReveal: [] };
+/** 中断で、置いたチップを全部それぞれのチームに戻す（例外14、21）。 */
+const refund = ({ context }: { context: Context }) => ({ chips: [], coins: add(context.coins, staked(context.chips)) });
+
+export const roomModel = createMachine({
+  id: "room",
+  schemas: {
+    context: types<Context>(),
+    meta: types<Requirements>(),
+    events: {
+      /** 1人目のニックネームと同じ名前（duplicate）か、別の名前（new）でチーム1に入る。 */
+      JOIN: types<{ name: "new" | "duplicate" }>(),
+      /** 1人目がニックネームを変える。 */
+      UPDATE_MEMBER: none,
+      UPDATE_SETTINGS: none,
+      ADD_TEAM: none,
+      START: none,
+      DEMO_START: none,
+      DEMO_BET: none,
+      DEMO_REVEAL: none,
+      DEMO_RETRY: none,
+      DEMO_END: none,
+      CHANGE_ARTIST: none,
+      SHOW_TITLE: none,
+      BET_START: none,
+      /** 残高で足りる（fits）か足りない（exceeds）チップを、当たりか外れのワードに置く。`who` は置く人（other は2人目）。 */
+      BET: types<{ amount: "fits" | "exceeds"; word: "hit" | "miss"; who: "mine" | "other" }>(),
+      /** 置いたチップと同じ操作番号でもう一度送る。 */
+      RESEND: none,
+      /** 締切時刻のあと、猶予の3秒のうちに届いたチップ。 */
+      GRACE_BET: none,
+      /** 締切時刻から3秒を過ぎて届いたチップ（アラームより先に届いた）。 */
+      LATE_BET: none,
+      /** 1人目が、自分（mine）か2人目（other）の最後のチップを外す。 */
+      UNDO_CHIP: types<{ whose: "mine" | "other" }>(),
+      /** 締切時刻 + 猶予にサーバーが締める（アラーム）。 */
+      DEADLINE: none,
+      ABORT: none,
+      REVEAL: none,
+      UNDO: none,
+      NEXT_SONG: none,
+      FINAL: none,
+      END: none,
+      PLAY_AGAIN: none,
+      CLOSE: none,
+      /** 古い版番号の司会者の操作。 */
+      STALE: none,
+      /** サーバーが休止から起きて、保存したルームを戻す。 */
+      RESTORE: none,
+    },
+  },
+  context: {
+    members: [],
+    initialCoins: settings.initialCoins,
+    // 既定は3チーム（未決事項24）。開始まで残高はない
+    coins: [0, 0, 0],
+    artist: false,
+    played: 0,
+    chips: [],
+    beforeTitle: [],
+    beforeReveal: [],
+    demoBets: 0,
+    reply: null,
+  },
+  on: {
+    // ほかの司会者が先に進めていたら何も変えない（例外18、19）
+    STALE: { context: {}, meta: { requirements: ["例外18", "例外19"] } },
+    // 休止から起きても局面、賭け、点数は消えない（例外7）
+    RESTORE: { context: {}, meta: { requirements: ["例外7", "F13"] } },
+    // 受付中でないチップは置けない（未決事項2、例外10）
+    BET: {
+      to: ({ context }) => {
+        if (context.members.length === 0) return undefined;
+        return { context: { reply: "closed" as const } };
+      },
+      meta: { requirements: ["未決事項2", "例外10"] },
+    },
+    // 締め切ったあとは外せない（未決事項25）
+    UNDO_CHIP: {
+      to: ({ context, event }) => {
+        if (!context.chips.some((chip) => chip.mine === (event.whose === "mine"))) return undefined;
+        return { context: { reply: "closed" as const } };
+      },
+      meta: { requirements: ["未決事項25"] },
+    },
+    // 処理済みの操作番号は二重に置かず、同じ返事を返す（例外17）
+    RESEND: {
+      to: ({ context }) => {
+        if (!context.chips.some((chip) => chip.mine)) return undefined;
+        return { context: { reply: "applied" as const } };
+      },
+      meta: { requirements: ["例外17"] },
+    },
+  },
+  initial: "lobby",
+  states: {
+    lobby: {
+      meta: { requirements: ["F4", "F20", "例外48"] },
+      initial: "main",
+      on: {
+        // ロビーとゲーム開始前のデモのあいだだけ入れる。同じ名前には番号を付ける（例外33）
+        JOIN: {
+          to: ({ context, event }) => {
+            if (event.name === "duplicate") {
+              return { context: { members: [...context.members, numbered(context.members, context.members[0]!)] } };
+            }
+            return { context: { members: [...context.members, `m${context.members.length + 1}`] } };
+          },
+          meta: { requirements: ["F4", "例外33"] },
+        },
+        UPDATE_MEMBER: {
+          to: ({ context }) => {
+            if (context.members.length === 0) return undefined;
+            return { context: { members: ["改名", ...context.members.slice(1)] } };
+          },
+          meta: { requirements: ["例外48"] },
+        },
+        // 全チームのコインを設定の初期コインにする。デモを開いていたら閉じる（例外42、43）
+        START: {
+          to: ({ context }) => {
+            if (context.members.length === 0) return undefined;
+            return {
+              target: "waiting",
+              context: { coins: context.coins.map(() => context.initialCoins), demoBets: 0 },
+            };
+          },
+          meta: { requirements: ["F4", "未決事項9", "例外42", "例外43"] },
+        },
+        // チームを作れるのはロビーのとき（デモ中を含む。未決事項18）
+        ADD_TEAM: {
+          to: ({ context }) => {
+            if (context.coins.length >= MAX_TEAMS) return undefined;
+            return { context: { coins: [...context.coins, 0] } };
+          },
+          meta: { requirements: ["未決事項18", "未決事項24"] },
+        },
+      },
+      states: {
+        main: {
+          on: {
+            UPDATE_SETTINGS: {
+              context: { initialCoins: NEW_INITIAL_COINS },
+              meta: { requirements: ["F20"] },
+            },
+            DEMO_START: { target: "demo", meta: { requirements: ["F19"] } },
+          },
+        },
+        demo,
+      },
+    },
+    waiting: {
+      meta: { requirements: ["F7", "F15", "F16", "例外23"] },
+      initial: "main",
+      states: {
+        main: {
+          on: {
+            CHANGE_ARTIST: { target: "main", context: { artist: true }, meta: { requirements: ["F15", "例外23"] } },
+            // 歌手を選ぶまで、また曲数に達したら曲名を出せない（未決事項15、例外32、49）
+            SHOW_TITLE: {
+              to: ({ context }) => {
+                if (!context.artist || context.played >= SONG_COUNT) return undefined;
+                return { target: "#room.titleShown", context: toTitle(context) };
+              },
+              meta: { requirements: ["F7", "例外32", "例外36"] },
+            },
+            END: { target: "#room.finished", meta: { requirements: ["未決事項12"] } },
+            DEMO_START: { target: "demo", meta: { requirements: ["F19", "例外44"] } },
+          },
+        },
+        demo,
+      },
+    },
+    titleShown: {
+      meta: { requirements: ["F7", "未決事項2", "例外36"] },
+      on: {
+        BET_START: { target: "betting", meta: { requirements: ["F10"] } },
+        // 救済で配った分も戻す（設計）
+        UNDO: {
+          target: "waiting",
+          context: ({ context }) => ({ coins: context.beforeTitle, beforeTitle: [] }),
+          meta: { requirements: ["例外20"] },
+        },
+      },
+    },
+    betting: {
+      meta: { requirements: ["F6", "F9", "F10", "F21", "F22"] },
+      on: {
+        // 残高を超えるチップは置かない（例外16）
+        BET: {
+          to: ({ context, event }) => {
+            if (event.amount === "exceeds") return { context: { reply: "insufficient" as const } };
+            const amount = fitting(context.coins[0]!);
+            if (amount === undefined) return undefined;
+            const chip = { amount, mine: event.who === "mine", hit: event.word === "hit" };
+            return {
+              context: {
+                chips: [...context.chips, chip],
+                coins: add(context.coins, -amount),
+                reply: "applied" as const,
+              },
+            };
+          },
+          meta: { requirements: ["F6", "F9", "例外15", "例外16"] },
+        },
+        // 締切時刻のあとでも猶予のうちに届いた操作は受け付ける（未決事項6、例外12）
+        GRACE_BET: {
+          to: ({ context }) => {
+            const amount = fitting(context.coins[0]!);
+            if (amount === undefined) return undefined;
+            const chip = { amount, mine: true, hit: true };
+            return {
+              context: {
+                chips: [...context.chips, chip],
+                coins: add(context.coins, -amount),
+                reply: "applied" as const,
+              },
+            };
+          },
+          meta: { requirements: ["未決事項6", "例外12"] },
+        },
+        // 自分の最後のチップから外す。ほかの人のチップは外せない（例外38）
+        UNDO_CHIP: {
+          to: ({ context, event }) => {
+            if (!context.chips.some((chip) => chip.mine === (event.whose === "mine"))) return undefined;
+            if (event.whose === "other") return { context: { reply: "notYours" as const } };
+            const index = context.chips.findLastIndex((chip) => chip.mine);
+            const chips = context.chips.filter((_, i) => i !== index);
+            return {
+              context: { chips, coins: add(context.coins, context.chips[index]!.amount), reply: "applied" as const },
+            };
+          },
+          meta: { requirements: ["F22", "未決事項25", "例外38"] },
+        },
+        DEADLINE: { target: "locked", meta: { requirements: ["F10", "例外6", "例外50"] } },
+        LATE_BET: { target: "locked", context: { reply: "closed" }, meta: { requirements: ["例外10"] } },
+        ABORT: { target: "titleShown", context: refund, meta: { requirements: ["例外14", "例外21"] } },
+      },
+    },
+    locked: {
+      meta: { requirements: ["F10", "例外5"] },
+      initial: "main",
+      states: {
+        main: {
+          on: {
+            // 当たりのワードのチップに額 × オッズを払い戻す。外れは戻らない（F8、F11）
+            REVEAL: {
+              target: "#room.revealed",
+              context: ({ context }) => ({
+                played: context.played + 1,
+                beforeReveal: context.coins,
+                coins: add(context.coins, staked(context.chips.filter((chip) => chip.hit)) * HIT_ODDS),
+              }),
+              meta: { requirements: ["F8", "F11", "F18"] },
+            },
+            ABORT: { target: "#room.titleShown", context: refund, meta: { requirements: ["例外21"] } },
+          },
+        },
+        // 開示から入ったデモの中で開示を取り消したときだけ来る。デモを終えるまで本番は進めない（設計）
+        demo,
+      },
+    },
+    revealed: {
+      meta: { requirements: ["F11", "F14", "F18", "例外49"] },
+      initial: "main",
+      states: {
+        main: {
+          on: {
+            UNDO: { target: "#room.locked", context: unreveal, meta: { requirements: ["例外22", "未決事項19"] } },
+            NEXT_SONG: {
+              to: ({ context }) => {
+                if (context.played >= SONG_COUNT) return undefined;
+                return { target: "#room.titleShown", context: toTitle(context) };
+              },
+              meta: { requirements: ["F14", "例外36", "例外49"] },
+            },
+            CHANGE_ARTIST: {
+              target: "#room.waiting",
+              context: { artist: true, ...leaveRevealed },
+              meta: { requirements: ["F15", "F16"] },
+            },
+            FINAL: {
+              to: ({ context }) => {
+                if (context.played < SONG_COUNT) return undefined;
+                return { target: "#room.finished", context: leaveRevealed };
+              },
+              meta: { requirements: ["F12", "例外49"] },
+            },
+            END: { target: "#room.finished", context: leaveRevealed, meta: { requirements: ["未決事項12"] } },
+            DEMO_START: { target: "demo", meta: { requirements: ["F19", "例外44"] } },
+          },
+        },
+        demo: revealedDemo,
+      },
+    },
+    finished: {
+      meta: { requirements: ["F12"] },
+      on: {
+        UNDO: { target: "waiting", meta: { requirements: ["例外24"] } },
+        // 同じメンバー、チーム、設定で新しいゲーム（案）
+        // 残高は開始のときに配り直すので、ロビーではまだない。選んだ歌手はそのまま（設計）
+        PLAY_AGAIN: {
+          target: "lobby",
+          context: ({ context }) => ({ played: 0, coins: context.coins.map(() => 0) }),
+          meta: { requirements: ["F12"] },
+        },
+        CLOSE: { target: "closed", meta: { requirements: ["例外24"] } },
+      },
+    },
+    closed: { meta: { requirements: ["例外24"] } },
+  },
+});
+
+type ModelSnapshot = SnapshotFrom<typeof roomModel>;
+type ModelEvent = Parameters<typeof roomModel.transition>[1];
+
+/** 中身のいらない司会者の操作のイベントと、送る操作。 */
+const ADMIN_KIND = {
+  ADD_TEAM: "addTeam",
+  START: "startGame",
+  DEMO_START: "demoStart",
+  DEMO_REVEAL: "demoReveal",
+  DEMO_RETRY: "demoRetry",
+  DEMO_END: "demoEnd",
+  BET_START: "betStart",
+  ABORT: "abort",
+  REVEAL: "reveal",
+  UNDO: "undo",
+  FINAL: "final",
+  END: "end",
+  PLAY_AGAIN: "playAgain",
+  CLOSE: "close",
+} as const;
+
+function phaseOf(value: StateValue) {
+  if (typeof value === "string") return { phase: value, demo: null };
+  const [phase, inner] = Object.entries(value)[0]!;
+  return { phase, demo: typeof inner === "object" ? (Object.values(inner)[0] as string) : null };
+}
+
+/**
+ * 画面に見えるものだけ。ラウンドの番号は端末が開示した曲の数から出すので、その数を比べる。
+ * 残高はロビーの画面（S3）に出ないので、ロビーでは比べない。
+ */
+function project(snapshot: ModelSnapshot) {
+  const { phase, demo } = phaseOf(snapshot.value);
+  const c = snapshot.context;
+  return {
+    phase,
+    demo: demo && { phase: demo, bets: c.demoBets },
+    played: c.played,
+    members: c.members,
+    teams: c.coins.length,
+    initialCoins: c.initialCoins,
+    coins: phase === "lobby" ? null : c.coins,
+    bets: c.chips.map((chip) => chip.amount),
+    reply: c.reply,
+  };
+}
+
+/** 曲数ぶん流せるよう、どちらの歌手にも5曲ずつ持たせる。w1 はどの曲でも当たり、w2 は外れ。 */
+const modelDatasets: Dataset[] = ["x", "y"].map((id) => ({
+  schemaVersion: 1,
+  artist: { id, name: id },
+  words: [
+    { id: `${id}-w1`, text: "夏", odds: HIT_ODDS },
+    { id: `${id}-w2`, text: "涙", odds: 5 },
+  ],
+  songs: Array.from({ length: SONG_COUNT }, (_, i) => ({
+    id: `${id}${i + 1}`,
+    title: `${id}${i + 1}`,
+    answers: [`${id}-w1`],
+  })),
+}));
+
+/** 賭けの操作の返事。 */
+function replyOf(out: Outgoing[]): Reply | null {
+  for (const { message } of out) {
+    if (message.type === "bet.applied") return "applied";
+    if (message.type === "bet.rejected") return message.reason as Reply;
+  }
+  return null;
+}
+
+const sut: TestSut<ModelSnapshot, ModelEvent> = {
+  create: () => {
+    const room = createRoom(settings, modelDatasets);
+    const members: string[] = [];
+    let opCount = 0;
+    let reply: Reply | null = null;
+    /** 置いたチップのメッセージ（送り直しに使う）。 */
+    const sent = new Map<string, ClientMessage>();
+    const host = () => members[0] ?? "nobody";
+    const go = (action: AdminAction) => room.core.handle(host(), admin(room.core, action));
+    const betOp = (by: string, message: ClientMessage) => {
+      reply = replyOf(room.core.handle(by, message));
+    };
+    const balance = () => room.core.view().teams[0]!.coins;
+    const word = (hit: boolean) => `${room.core.view().artistId ?? "x"}-${hit ? "w1" : "w2"}`;
+    const bet = (by: string, wordId: string, amount: number) => {
+      const opId = `${by}:${++opCount}`;
+      sent.set(opId, place(opId, wordId, amount as ChipAmount));
+      betOp(by, sent.get(opId)!);
+    };
+    const song = () => {
+      const { artistId, playedSongIds } = room.core.view();
+      const dataset = datasetOf(modelDatasets, artistId) ?? modelDatasets[0]!;
+      return (dataset.songs.find((s) => !playedSongIds.includes(s.id)) ?? dataset.songs[0]!).id;
+    };
+    const at = (time: number) => (room.clock.now = Math.max(room.clock.now, time));
+    const lastChip = (memberId: string) => room.core.view().bets.findLast((b) => b.memberId === memberId)?.opId;
+
+    return {
+      send: (event) => {
+        if (event.type in ADMIN_KIND) return void go({ kind: ADMIN_KIND[event.type as keyof typeof ADMIN_KIND] });
+        switch (event.type) {
+          case "JOIN": {
+            const names = room.core.view().members.map((m) => m.nickname);
+            const nickname = event.name === "new" ? `m${names.length + 1}` : names[0]!;
+            const joined = room.core.join({ nickname, teamId: "t1" });
+            if ("pass" in joined) members.push(joined.pass.memberId);
+            return;
+          }
+          case "UPDATE_MEMBER":
+            return void room.core.handle(host(), { type: "member.update", nickname: "改名" });
+          case "UPDATE_SETTINGS":
+            return void go({ kind: "updateSettings", settings: { initialCoins: NEW_INITIAL_COINS } });
+          case "DEMO_BET":
+            return bet(host(), "d1", CHIPS[0]!);
+          case "CHANGE_ARTIST":
+            return void go({ kind: "changeArtist", artistId: room.core.view().artistId === "x" ? "y" : "x" });
+          case "SHOW_TITLE":
+            return void go({ kind: "showTitle", songId: song() });
+          case "NEXT_SONG":
+            return void go({ kind: "nextSong", songId: song() });
+          case "BET": {
+            const amount = event.amount === "fits" ? fitting(balance()) : exceeding(balance());
+            return bet(event.who === "mine" ? host() : members[1]!, word(event.word === "hit"), amount ?? CHIPS[0]!);
+          }
+          case "RESEND":
+            return betOp(host(), sent.get(lastChip(host())!)!);
+          case "GRACE_BET":
+            at(room.core.view().deadline! + GRACE_MS - 1);
+            return bet(host(), word(true), fitting(balance())!);
+          case "LATE_BET":
+            at(room.core.view().deadline! + GRACE_MS);
+            return bet(host(), word(true), fitting(balance()) ?? CHIPS[0]!);
+          case "UNDO_CHIP": {
+            const target = lastChip(event.whose === "mine" ? host() : members[1]!)!;
+            return betOp(host(), undoChip(`${host()}:${++opCount}`, target));
+          }
+          case "DEADLINE":
+            return void lock(room);
+          case "STALE": {
+            // ほかの司会者が先に進めたあとの、ひとつ前の版番号。まだ一度も進んでいなければ（版 0）、ない版番号で代える
+            const { version } = room.core.view();
+            return void room.core.handle(host(), {
+              ...admin(room.core, { kind: "end" }),
+              expectedVersion: version > 0 ? version - 1 : version + 1,
+            });
+          }
+          case "RESTORE":
+            room.core = RoomCore.restore(room.deps, JSON.parse(JSON.stringify(room.core.save())))!;
+            return;
+        }
+      },
+      read: () => {
+        const view = room.core.view();
+        return {
+          phase: view.phase,
+          demo: view.demo && { phase: view.demo.phase, bets: view.demo.bets.length },
+          played: view.played,
+          members: view.members.map((m) => m.nickname),
+          teams: view.teams.length,
+          initialCoins: view.settings.initialCoins,
+          coins: view.phase === "lobby" ? null : view.teams.map((t) => t.coins),
+          bets: view.bets.map((b) => b.amount),
+          reply,
+        };
+      },
+    };
+  },
+  projectModel: project,
+};
+
+const inDemo = (snapshot: ModelSnapshot) => phaseOf(snapshot.value).demo !== null;
+
+/**
+ * 入力の種類（スキルの cases）。具体的な額は SUT が残高から決める。
+ * 受付中でない局面の賭けは、種類を1つに絞る（どれも closed で同じ）。デモの盤面には本番のチップを置けない。
+ */
+const cases = {
+  // 同じ名前は、1人目がいるときだけ
+  JOIN: (snapshot: ModelSnapshot) => [
+    { name: "new" as const },
+    ...(snapshot.context.members.length > 0 ? [{ name: "duplicate" as const }] : []),
+  ],
+  BET: (snapshot: ModelSnapshot) => {
+    const { members, coins } = snapshot.context;
+    if (members.length === 0 || inDemo(snapshot)) return [];
+    const mine = { word: "hit" as const, who: "mine" as const };
+    if (!snapshot.matches("betting")) return [{ amount: "fits" as const, ...mine }];
+    return [
+      ...(fitting(coins[0]!) === undefined
+        ? []
+        : [
+            { amount: "fits" as const, ...mine },
+            { amount: "fits" as const, word: "miss" as const, who: "mine" as const },
+            ...(members.length > 1 ? [{ amount: "fits" as const, word: "hit" as const, who: "other" as const }] : []),
+          ]),
+      ...(exceeding(coins[0]!) === undefined ? [] : [{ amount: "exceeds" as const, ...mine }]),
+    ];
+  },
+  UNDO_CHIP: (snapshot: ModelSnapshot) =>
+    inDemo(snapshot) ? [] : [{ whose: "mine" as const }, { whose: "other" as const }],
+  RESEND: (snapshot: ModelSnapshot) => (inDemo(snapshot) ? [] : [{}]),
+};
+
+/**
+ * 増え続ける値を区切る。参加は2人まで、チップは2枚まで。
+ * ロビーでは、チームを足す、設定を変える、名前を変える・2人目が入る、デモを開く、前のゲームの歌手が残る、のどれか1つまでを広げる。
+ * 開始のあとは3チーム、初期コイン500、m1（と m2）だけを広げ、2人目は1曲目、チップは2曲目までにする。
+ */
+const stopWhen = (snapshot: ModelSnapshot) => {
+  const c = snapshot.context;
+  if (c.members.length > 2 || c.chips.length > 2 || c.demoBets > 1) return true;
+  const renamed = c.members.some((name, i) => name !== `m${i + 1}`);
+  if (snapshot.matches("lobby")) {
+    const changes = [c.coins.length > 3, c.initialCoins !== settings.initialCoins, renamed || c.members.length > 1];
+    return [...changes, inDemo(snapshot), c.artist].filter(Boolean).length > 1;
+  }
+  if (c.coins.length > 3 || c.initialCoins !== settings.initialCoins || renamed) return true;
+  return (c.members.length > 1 && c.played > 0) || (c.chips.length > 0 && c.played > 1);
+};
+
+/** 返事は次に通る遷移を変えないので、道を数えるときは同じ状態とみなす。 */
+const serializeState = (snapshot: ModelSnapshot) =>
+  JSON.stringify([snapshot.value, { ...snapshot.context, reply: null }]);
+
+/** 受け付けない操作を送っても何も変わらないことを、局面ごとに確かめる（曲は1曲目までに絞る）。 */
+const early = ({ snapshot }: { snapshot: ModelSnapshot }) => snapshot.context.played <= 1;
+
+/** 受け付けなかった操作（モデルの状態が変わらない）。 */
+const refused =
+  (type: ModelEvent["type"], where: (snapshot: ModelSnapshot) => boolean) =>
+  (step: { event?: { type: string }; snapshot: ModelSnapshot; previousSnapshot?: ModelSnapshot }) =>
+    step.event?.type === type && step.snapshot === step.previousSnapshot && where(step.snapshot);
+const sometimes = (id: string, predicate: (step: any) => boolean) => ({ type: "sometimes" as const, id, predicate });
+const eventIs =
+  <T extends ModelEvent["type"]>(type: T, payload: Partial<Extract<ModelEvent, { type: T }>> = {}) =>
+  (step: { event?: ModelEvent }) =>
+    step.event?.type === type && Object.entries(payload).every(([k, v]) => (step.event as any)[k] === v);
+
+/** 局面の分かれ道と、モデルに遷移のない（受け付けない）操作を、要件の番号で数える。 */
+const temporal = [
+  sometimes("例外33: 同じ名前に番号を付けた", eventIs("JOIN", { name: "duplicate" })),
+  sometimes("例外16: 残高を超えるチップを断った", eventIs("BET", { amount: "exceeds" })),
+  sometimes(
+    "例外38: ほかの人のチップは外せない",
+    (s) => eventIs("UNDO_CHIP", { whose: "other" })(s) && s.snapshot.matches("betting"),
+  ),
+  sometimes(
+    "F8: 外れのワードは払い戻さない",
+    (s) => eventIs("REVEAL")(s) && s.previousSnapshot.context.chips.some((c: Chip) => !c.hit),
+  ),
+  sometimes(
+    "例外36: 残高が尽きたチームに救済を配った",
+    (s) =>
+      s.event &&
+      s.snapshot.context.coins.includes(RESCUE_COINS) &&
+      !s.previousSnapshot.context.coins.includes(RESCUE_COINS),
+  ),
+  sometimes(
+    "例外34、40、46: 開始後の参加を断った",
+    refused("JOIN", (s) => !s.matches("lobby")),
+  ),
+  sometimes(
+    "例外48: 開始後の名前の変更を断った",
+    refused("UPDATE_MEMBER", (s) => !s.matches("lobby")),
+  ),
+  sometimes(
+    "未決事項18、24: 8チームより多くは作れない",
+    refused("ADD_TEAM", (s) => s.context.coins.length === MAX_TEAMS),
+  ),
+  sometimes(
+    "未決事項18: 開始後はチームを作れない",
+    refused("ADD_TEAM", (s) => !s.matches("lobby")),
+  ),
+  sometimes(
+    "F4: メンバーがいなければ始められない",
+    refused("START", (s) => s.context.members.length === 0),
+  ),
+  sometimes("例外42: デモ中の設定の変更を断った", refused("UPDATE_SETTINGS", inDemo)),
+  sometimes(
+    "例外25: 取り消しは直前の1段階だけ",
+    refused("UNDO", (s) => s.matches("locked") || s.matches("waiting")),
+  ),
+  sometimes("例外41、47: デモ中は本番を進めない", refused("SHOW_TITLE", inDemo)),
+  sometimes(
+    "例外44: 曲名表示から締切まではデモを開けない",
+    refused("DEMO_START", (s) => s.matches("betting")),
+  ),
+  sometimes(
+    "例外49: 曲数に達したら次の曲は出せない",
+    refused("NEXT_SONG", (s) => s.context.played === SONG_COUNT),
+  ),
+  sometimes(
+    "例外49: 曲数に達するまで最終結果に進めない",
+    refused("FINAL", (s) => s.context.played < SONG_COUNT),
+  ),
+  sometimes(
+    "未決事項15、例外32: 歌手を選ぶまで曲名を出せない",
+    refused("SHOW_TITLE", (s) => !s.context.artist),
+  ),
+];
+
+describe("ルームの進行（モデル）", () => {
+  it("全部の遷移と状態を、画面に見えるものと突き合わせて通る", async () => {
+    const { coverage, results } = await testPaths(roomModel, {
+      pathGenerator: "edges",
+      cases,
+      sut,
+      stopWhen,
+      serializeState,
+      failures: true,
+      temporal,
+      checkUnhandled: {
+        // 開始後の参加と名前の変更（例外34、40、46、48）
+        JOIN: early,
+        UPDATE_MEMBER: early,
+        // チームは8まで、ロビーのときだけ（未決事項18）。メンバーがいなければ始められない
+        ADD_TEAM: early,
+        START: early,
+        UPDATE_SETTINGS: early,
+        // 取り消しは直前の1段階だけ（例外25）
+        UNDO: early,
+        // デモ中は本番を進めない（例外41、47）、曲名表示から締切まではデモを開けない（例外44）
+        SHOW_TITLE: early,
+        END: early,
+        REVEAL: early,
+        DEMO_START: early,
+        // 曲数に達したら次の曲は出せず、達するまでは最終結果に進めない（例外49）
+        NEXT_SONG: true,
+        FINAL: true,
+      },
+    });
+    assertTestCoverage(coverage, {
+      transitions: 1,
+      transitionTargets: 1,
+      stateNodes: 1,
+      requirements: 1,
+      unknown: "fail",
+      sutComparisons: 1,
+    });
+    expect(coverage.temporal.satisfied).toHaveLength(temporal.length);
+    expect(results.every((r) => r.passed)).toBe(true);
+  }, 120_000);
+});

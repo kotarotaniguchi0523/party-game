@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 136.36" width="200" height="136.36">
+  <!-- 1000: 斜め上から見た形（縁の厚み 0.2 / 直径 1.1、src/client/chip-layout.ts の CHIP_SHAPE と合わせる）。金の地に、チームの色の帯（class="team"）。内側の輪は額面の色 -->
+  <defs>
+    <linearGradient id="rim" x1="0" x2="1">
+      <stop offset="0" stop-color="#6b4204"/>
+      <stop offset="0.3" stop-color="#e9bd4c"/>
+      <stop offset="0.45" stop-color="#fff4c1"/>
+      <stop offset="0.75" stop-color="#b9861e"/>
+      <stop offset="1" stop-color="#5c3b04"/>
+    </linearGradient>
+    <radialGradient id="top" cx="40%" cy="35%" r="75%">
+      <stop offset="0" stop-color="#fff6cc"/>
+      <stop offset="0.55" stop-color="#e9bd4c"/>
+      <stop offset="1" stop-color="#9c6b12"/>
+    </radialGradient>
+    <linearGradient id="white" x1="0" x2="1">
+      <stop offset="0" stop-color="#8d8d94"/>
+      <stop offset="0.35" stop-color="#ffffff"/>
+      <stop offset="0.75" stop-color="#e2e2e6"/>
+      <stop offset="1" stop-color="#7d7d84"/>
+    </linearGradient>
+    <linearGradient id="band" x1="0" x2="1">
+      <stop offset="0" stop-color="#8a8a8a"/>
+      <stop offset="0.4" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#8a8a8a"/>
+    </linearGradient>
+    <radialGradient id="gloss" cx="30%" cy="18%" r="60%">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="edge"><path d="M0 50 V86.36 A100 50 0 0 0 200 86.36 V50 A100 50 0 0 1 0 50 Z"/></clipPath>
+  </defs>
+  <path d="M0 50 V86.36 A100 50 0 0 0 200 86.36 V50 A100 50 0 0 1 0 50 Z" fill="url(#rim)"/>
+  <g clip-path="url(#edge)"><path class="team" d="M0 60.91 V76.18 A100 50 0 0 0 200 76.18 V60.91 A100 50 0 0 1 0 60.91 Z" fill="url(#band)"/></g>
+  <g clip-path="url(#edge)" fill="#fff4c1"><rect x="7.23" y="40" width="23.29" height="96.36"/><rect x="60.81" y="40" width="40.92" height="96.36"/><rect x="137.34" y="40" width="34.58" height="96.36"/><rect x="192" y="40" width="8" height="96.36"/></g>
+  <path d="M0 50 A100 50 0 0 0 200 50" fill="none" stroke="#000" stroke-opacity="0.25" stroke-width="1.5"/>
+  <path d="M0 86.36 A100 50 0 0 0 200 86.36" fill="none" stroke="#000" stroke-opacity="0.55" stroke-width="3"/>
+  <g transform="scale(1 0.5)">
+    <circle cx="100" cy="100" r="99" fill="url(#top)"/>
+    <circle class="team" cx="100" cy="100" r="86" fill="none" stroke="url(#band)" stroke-width="22"/>
+    <rect x="89" y="1" width="22" height="27" rx="2" transform="rotate(22.5 100 100)" fill="#ffffff" /><rect x="89" y="1" width="22" height="27" rx="2" transform="rotate(67.5 100 100)" fill="#ffffff" /><rect x="89" y="1" width="22" height="27" rx="2" transform="rotate(112.5 100 100)" fill="#ffffff" /><rect x="89" y="1" width="22" height="27" rx="2" transform="rotate(157.5 100 100)" fill="#ffffff" /><rect x="89" y="1" width="22" height="27" rx="2" transform="rotate(202.5 100 100)" fill="#ffffff" /><rect x="89" y="1" width="22" height="27" rx="2" transform="rotate(247.5 100 100)" fill="#ffffff" /><rect x="89" y="1" width="22" height="27" rx="2" transform="rotate(292.5 100 100)" fill="#ffffff" /><rect x="89" y="1" width="22" height="27" rx="2" transform="rotate(337.5 100 100)" fill="#ffffff" />
+    <circle cx="100" cy="100" r="98" fill="none" stroke="#000" stroke-opacity="0.35" stroke-width="2.5"/>
+    <circle cx="100" cy="100" r="60" fill="none" stroke="#1d140c" stroke-width="12"/>
+    <circle cx="100" cy="100" r="67" fill="none" stroke="#fff" stroke-width="2.5"/>
+    <circle cx="100" cy="100" r="53" fill="none" stroke="#fff" stroke-width="2.5"/>
+    <path d="M50 4 C62 24 95 38 95 61 C95 78 80 87 66 82 C60 80 56 76 54 71 C56 82 60 90 69 96 L31 96 C40 90 44 82 46 71 C44 76 40 80 34 82 C20 87 5 78 5 61 C5 38 38 24 50 4 Z" transform="translate(69 70) scale(0.62)" fill="#fff" stroke="#000" stroke-opacity="0.3" stroke-width="2"/>
+  </g>
+  <ellipse cx="100" cy="50" rx="99" ry="49.5" fill="url(#gloss)"/>
+  <ellipse cx="100" cy="50" rx="99" ry="49.5" fill="none" stroke="#fff" stroke-opacity="0.35" stroke-width="1.5"/>
+</svg>

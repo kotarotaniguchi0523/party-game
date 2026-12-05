@@ -1,0 +1,93 @@
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useState, useTransition } from "react";
+import { Button, Disclosure, DisclosurePanel, Form, Heading, Input, Label, TextField } from "react-aria-components";
+import * as v from "valibot";
+import { EDGE_HOARD, Hoard, Sparkles, StageDressing, TOP_HOARD } from "../components/Dressing";
+import { CHIPS, RoomCodeSchema } from "../shared/rules";
+
+// ビルド時に事前生成する（tanstackStart の prerender）
+export const Route = createFileRoute("/")({
+  component: Home,
+});
+
+/** S1 トップ。ルームを作る、部屋番号で入る、遊び方。 */
+function Home() {
+  const navigate = useNavigate();
+  const [code, setCode] = useState("");
+  // 部屋番号のルームをのぞいて（/room/$code の loader）画面が出るまで、参加するボタンを待たせる
+  const [entering, startEntering] = useTransition();
+  const valid = v.is(RoomCodeSchema, code);
+  return (
+    <main className="page">
+      <header className="hero">
+        <StageDressing chandelier />
+        <Sparkles />
+        {/* 題字の札。王冠、月桂冠、マイクは styles の絵で、文字は HTML */}
+        <div className="logo">
+          <h1 className="hero-title gold-text">
+            歌詞ワード
+            <br />
+            ベッティング
+          </h1>
+          <i className="logo-mic" aria-hidden />
+        </div>
+        <p className="hero-kicker">チームで当てる、サビの歌詞</p>
+        <Hoard sides={[TOP_HOARD, TOP_HOARD]} height={2.2} className="hero-hoard">
+          <div className="hero-chips" aria-hidden>
+            {CHIPS.map((amount) => (
+              <i key={amount} className={`chip-face chip-${amount}`} />
+            ))}
+          </div>
+        </Hoard>
+      </header>
+      {/* 作る（赤）と入る（青）の札。両脇から金貨の山がのぞく */}
+      <Hoard sides={[EDGE_HOARD, EDGE_HOARD]} height={1} className="home-actions">
+        <Link to="/new" className="button big glossy red">
+          ルームを作成
+        </Link>
+        <Form
+          className="join-code"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (valid) startEntering(() => navigate({ to: "/room/$code", params: { code } }));
+          }}
+        >
+          <TextField
+            className="field"
+            value={code}
+            onChange={(value) => setCode(value.normalize("NFKC").replace(/\D/g, "").slice(0, 4))}
+          >
+            <Label>部屋番号で参加</Label>
+            <Input inputMode="numeric" autoComplete="off" placeholder="4桁の番号" />
+          </TextField>
+          <Button type="submit" className="button glossy blue" isDisabled={!valid} isPending={entering}>
+            {entering ? "確かめています…" : "参加する"}
+          </Button>
+        </Form>
+      </Hoard>
+      <Disclosure className="rules">
+        <Heading>
+          <Button slot="trigger" className="rules-toggle">
+            遊び方
+          </Button>
+        </Heading>
+        <DisclosurePanel className="rules-panel">
+          <ol>
+            <li>カラオケで曲を流して、みんなで聞きます（歌いません）。</li>
+            <li>司会者が曲名を出すと、ワードのカードとオッズ（×3.5 など）が出ます。</li>
+            <li>
+              「BETスタート」から制限時間のあいだに、チップを選んでカードをタップして賭けます。ほかのチームの賭けも見えます。
+            </li>
+            <li>
+              答えの開示で、サビに出てきたワードに賭けたコインがオッズの倍率で戻ります。外れたコインはなくなります。
+            </li>
+            <li>決めた曲数を終えて、コインがいちばん多いチームの優勝です。</li>
+          </ol>
+          <p>
+            司会者は誰でもなれます。ゲーム画面右上のメニューで「司会者モード」をオンにしてください。コインはゲームの点数で、お金は扱いません。
+          </p>
+        </DisclosurePanel>
+      </Disclosure>
+    </main>
+  );
+}

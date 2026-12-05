@@ -1,0 +1,60 @@
+import { useLayoutEffect, useRef } from "react";
+import type { WinTier } from "../client/atoms";
+import { centerOf, prefersReducedMotion } from "../client/dom";
+import { bindEffect, runEffect } from "../client/effects/runner";
+import { playClink, playCoin, playJingle } from "../client/effects/sound";
+import { formatCoins } from "./team";
+
+/** 段階ごとのジャラジャラの長さ（秒）と、1秒あたりのコインの音の数。噴き出して積もるあいだ鳴らす。 */
+const JINGLE: Record<Exclude<WinTier, "none">, [number, number]> = {
+  small: [1.2, 14],
+  medium: [1.8, 24],
+  large: [2.4, 40],
+  jackpot: [2.8, 44],
+};
+
+/**
+ * 結果発表のコインの演出。当たったカードから噴き出し、画面の下に積もってから、上の帯の自チームの残高へ流れ込む。
+ * 残高は開示の前の額から、コインが着くたびに数え上げる（数字は DOM に直接書き、描き直しを起こさない）。
+ * PixiJS は初めて要るときに読み込む。canvas はタップを通すので、下の文字やボタンを押せる。どこかをタップしたら早送りする。
+ * 読み込めない、描けない、画面を離れた、のどれでも、残高は増えたあとの額で終わる。
+ */
+export function CoinRain({ tier, paid }: { tier: WinTier; paid: number }) {
+  const host = useRef<HTMLDivElement>(null);
+  // 開示の前の額を見せてから数え上げるので、描いた直後（画面に出る前）に始める
+  useLayoutEffect(() => {
+    if (tier === "none") {
+      playCoin();
+      return;
+    }
+    const stopSound = playJingle(...JINGLE[tier]);
+    const badge = document.querySelector<HTMLElement>(".standing[data-mine] .standing-coins");
+    if (prefersReducedMotion() || !badge) return stopSound;
+    // 終わりの形はいつも、いま描かれている残高（data-coins）
+    const credit = (fraction: number) => {
+      const now = Number(badge.dataset.coins);
+      badge.textContent = formatCoins(fraction >= 1 ? now : Math.round(now - paid * (1 - fraction)));
+    };
+    credit(0);
+    // 読み込みが済む前に画面を離れても、用意した canvas を片付けられるよう、置き場所は先に取っておく
+    const layer = host.current!;
+    const target = {
+      origins: [...document.querySelectorAll('[data-hit="true"]')].map(centerOf),
+      ceiling: document.querySelector(".result-head, .song")?.getBoundingClientRect().bottom ?? 0,
+      hand: centerOf(badge),
+      credit,
+      clink: playClink,
+    };
+    const effect = runEffect(
+      `hit-${tier}`,
+      () => import("../client/effects/hit").then(({ hitScene }) => hitScene(layer, tier, target)),
+      () => credit(1),
+    );
+    const unbind = bindEffect(effect, stopSound);
+    return () => {
+      unbind();
+      stopSound();
+    };
+  }, [tier, paid]);
+  return <div className="coin-layer" ref={host} aria-hidden data-tier={tier} />;
+}

@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 123.26" width="200" height="123.26">
+  <!-- 10: 斜め上から見た形（縁の厚み 0.1 / 直径 0.86、src/client/chip-layout.ts の CHIP_SHAPE と合わせる）。地はチームの色（class="team" に乗せる。ここでは灰色の陰だけ）。内側の輪は額面の色 -->
+  <defs>
+    <linearGradient id="rim" x1="0" x2="1">
+      <stop offset="0" stop-color="#5a5a5a"/>
+      <stop offset="0.3" stop-color="#e6e6e6"/>
+      <stop offset="0.45" stop-color="#ffffff"/>
+      <stop offset="0.75" stop-color="#a8a8a8"/>
+      <stop offset="1" stop-color="#4a4a4a"/>
+    </linearGradient>
+    <radialGradient id="top" cx="40%" cy="35%" r="75%">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.6" stop-color="#e4e4e4"/>
+      <stop offset="1" stop-color="#a9a9a9"/>
+    </radialGradient>
+    <linearGradient id="white" x1="0" x2="1">
+      <stop offset="0" stop-color="#8d8d94"/>
+      <stop offset="0.35" stop-color="#ffffff"/>
+      <stop offset="0.75" stop-color="#e2e2e6"/>
+      <stop offset="1" stop-color="#7d7d84"/>
+    </linearGradient>
+    <linearGradient id="band" x1="0" x2="1">
+      <stop offset="0" stop-color="#8a8a8a"/>
+      <stop offset="0.4" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#8a8a8a"/>
+    </linearGradient>
+    <radialGradient id="gloss" cx="30%" cy="18%" r="60%">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="edge"><path d="M0 50 V73.26 A100 50 0 0 0 200 73.26 V50 A100 50 0 0 1 0 50 Z"/></clipPath>
+  </defs>
+  <path class="team" d="M0 50 V73.26 A100 50 0 0 0 200 73.26 V50 A100 50 0 0 1 0 50 Z" fill="url(#rim)"/>
+  <g clip-path="url(#edge)" fill="url(#white)"><rect x="7.23" y="40" width="23.29" height="83.26"/><rect x="60.81" y="40" width="40.92" height="83.26"/><rect x="137.34" y="40" width="34.58" height="83.26"/><rect x="192" y="40" width="8" height="83.26"/></g>
+  <path d="M0 50 A100 50 0 0 0 200 50" fill="none" stroke="#000" stroke-opacity="0.25" stroke-width="1.5"/>
+  <path d="M0 73.26 A100 50 0 0 0 200 73.26" fill="none" stroke="#000" stroke-opacity="0.55" stroke-width="3"/>
+  <g transform="scale(1 0.5)">
+    <circle class="team" cx="100" cy="100" r="99" fill="url(#top)"/>
+    <rect x="89" y="1" width="22" height="27" rx="2" transform="rotate(22.5 100 100)" fill="#ffffff" /><rect x="89" y="1" width="22" height="27" rx="2" transform="rotate(67.5 100 100)" fill="#ffffff" /><rect x="89" y="1" width="22" height="27" rx="2" transform="rotate(112.5 100 100)" fill="#ffffff" /><rect x="89" y="1" width="22" height="27" rx="2" transform="rotate(157.5 100 100)" fill="#ffffff" /><rect x="89" y="1" width="22" height="27" rx="2" transform="rotate(202.5 100 100)" fill="#ffffff" /><rect x="89" y="1" width="22" height="27" rx="2" transform="rotate(247.5 100 100)" fill="#ffffff" /><rect x="89" y="1" width="22" height="27" rx="2" transform="rotate(292.5 100 100)" fill="#ffffff" /><rect x="89" y="1" width="22" height="27" rx="2" transform="rotate(337.5 100 100)" fill="#ffffff" />
+    <circle cx="100" cy="100" r="98" fill="none" stroke="#000" stroke-opacity="0.35" stroke-width="2.5"/>
+    <circle cx="100" cy="100" r="60" fill="none" stroke="#202027" stroke-width="12"/>
+    <circle cx="100" cy="100" r="67" fill="none" stroke="#fff" stroke-width="2.5"/>
+    <circle cx="100" cy="100" r="53" fill="none" stroke="#fff" stroke-width="2.5"/>
+    <path d="M50 4 C62 24 95 38 95 61 C95 78 80 87 66 82 C60 80 56 76 54 71 C56 82 60 90 69 96 L31 96 C40 90 44 82 46 71 C44 76 40 80 34 82 C20 87 5 78 5 61 C5 38 38 24 50 4 Z" transform="translate(69 70) scale(0.62)" fill="#fff" stroke="#000" stroke-opacity="0.3" stroke-width="2"/>
+  </g>
+  <ellipse cx="100" cy="50" rx="99" ry="49.5" fill="url(#gloss)"/>
+  <ellipse cx="100" cy="50" rx="99" ry="49.5" fill="none" stroke="#fff" stroke-opacity="0.35" stroke-width="1.5"/>
+</svg>

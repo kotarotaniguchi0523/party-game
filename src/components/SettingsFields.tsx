@@ -1,0 +1,70 @@
+import { Label, Radio, RadioGroup } from "react-aria-components";
+import { BET_SECONDS, INITIAL_COINS, SONG_COUNTS, type Settings } from "../shared/rules";
+
+type Props = { value: Settings; onChange: (change: Partial<Settings>) => void; isDisabled?: boolean };
+
+/** ゲーム設定の3つ（初期コイン、曲数、制限時間）。変えた項目だけを知らせる。S2 と、ロビーの司会者モードで使う。 */
+export function SettingsFields({ value, onChange, isDisabled }: Props) {
+  return (
+    <div className="settings">
+      <Choice
+        label="初期コイン"
+        unit="枚"
+        options={INITIAL_COINS}
+        value={value.initialCoins}
+        isDisabled={isDisabled}
+        onChange={(initialCoins) => onChange({ initialCoins })}
+      />
+      <Choice
+        label="曲数"
+        unit="曲"
+        options={SONG_COUNTS}
+        value={value.songCount}
+        isDisabled={isDisabled}
+        onChange={(songCount) => onChange({ songCount })}
+      />
+      <Choice
+        label="制限時間"
+        unit="秒"
+        options={BET_SECONDS}
+        value={value.betSeconds}
+        isDisabled={isDisabled}
+        onChange={(betSeconds) => onChange({ betSeconds })}
+      />
+    </div>
+  );
+}
+
+type ChoiceProps<T extends number> = {
+  label: string;
+  unit: string;
+  options: readonly T[];
+  value: T;
+  isDisabled?: boolean;
+  onChange: (value: T) => void;
+};
+
+function Choice<T extends number>({ label, unit, options, value, isDisabled, onChange }: ChoiceProps<T>) {
+  return (
+    <RadioGroup
+      className="choice"
+      orientation="horizontal"
+      value={String(value)}
+      isDisabled={isDisabled}
+      onChange={(picked) => {
+        const option = options.find((each) => String(each) === picked);
+        if (option !== undefined) onChange(option);
+      }}
+    >
+      <Label className="choice-label">{label}</Label>
+      <div className="segments">
+        {options.map((option) => (
+          <Radio key={option} value={String(option)} className="segment">
+            {option.toLocaleString()}
+            {unit}
+          </Radio>
+        ))}
+      </div>
+    </RadioGroup>
+  );
+}

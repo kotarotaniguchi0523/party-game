@@ -1,0 +1,11 @@
+# 静的ファイルの見出し。Worker を通らない応答には src/server/common.server.ts の SECURITY_HEADERS が付かないので、ここで同じものを付ける。
+
+/*
+  Strict-Transport-Security: max-age=15552000; includeSubDomains
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: SAMEORIGIN
+  Referrer-Policy: strict-origin-when-cross-origin
+
+# ビルドが名前にハッシュを付けるファイルは中身が変われば名前も変わるので、1 年キャッシュさせる。HTML は既定のまま
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
