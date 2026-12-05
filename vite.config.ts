@@ -31,7 +31,7 @@ export default defineConfig({
     ],
   },
   lint: {
-    ignorePatterns: ["src/routeTree.gen.ts"],
+    ignorePatterns: ["src/routeTree.gen.ts", ".agents/**", ".claude/**"],
     options: { typeAware: true, typeCheck: true },
   },
 });
