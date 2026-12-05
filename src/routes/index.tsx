@@ -17,6 +17,7 @@ function Home() {
   return (
     <main className="page">
       <header className="hero">
+        <i className="hero-emblem" aria-hidden />
         <p className="hero-kicker">チームで当てる、サビの歌詞</p>
         <h1 className="hero-title">
           歌詞ワード

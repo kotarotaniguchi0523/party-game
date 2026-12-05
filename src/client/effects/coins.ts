@@ -2,37 +2,18 @@
  * 結果発表のコインの雨（PixiJS）。このファイルは演出を出すときに `import()` で遅れて読み込み、最初の JS に入れない。
  * 当たったカードの位置から噴き出す分と、画面の上から降る分を1枚の canvas に描き、下で跳ねてから消える。
  */
-import { Application, Particle, ParticleContainer, Texture } from "pixi.js";
+import { Application, Assets, Particle, ParticleContainer, type Texture } from "pixi.js";
+import { ASSETS } from "../assets";
 import type { WinTier } from "../atoms";
 
 const JACKPOT_TINTS = [0xffffff, 0xff8ad8, 0x8ae8ff, 0xfff27a];
 const GRAVITY = 0.45;
 /** 1コマがこれより遅ければ、残りの枚数を半分にする。 */
 const SLOW_FRAME_MS = 24;
+/** コインの直径（px、拡大する前）。絵の大きさにかかわらず、この大きさから縮めて降らせる。 */
+const COIN_PX = 48;
 
 type Coin = { p: Particle; vx: number; vy: number; spin: number; turn: number; delay: number; bounced: boolean };
-
-function coinTexture() {
-  const size = 48;
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = size;
-  const g = canvas.getContext("2d")!;
-  const r = size / 2;
-  const face = g.createRadialGradient(r * 0.7, r * 0.6, 2, r, r, r);
-  face.addColorStop(0, "#fff6c2");
-  face.addColorStop(0.45, "#f7c948");
-  face.addColorStop(1, "#b8860b");
-  g.fillStyle = face;
-  g.beginPath();
-  g.arc(r, r, r - 1, 0, Math.PI * 2);
-  g.fill();
-  g.strokeStyle = "#8a6206";
-  g.lineWidth = 2;
-  g.beginPath();
-  g.arc(r, r, r * 0.68, 0, Math.PI * 2);
-  g.stroke();
-  return Texture.from(canvas, true);
-}
 
 export type CoinRain = { skip: () => void; destroy: () => void };
 
@@ -43,6 +24,9 @@ export async function rainCoins(
   { count, seconds }: { count: number; seconds: number },
   origins: { x: number; y: number }[],
 ): Promise<CoinRain> {
+  // コインの絵は Assets が持ち続け、次の演出でも使い回す
+  const texture = await Assets.load<Texture>(ASSETS.coin.url);
+  const scale = COIN_PX / texture.width;
   const app = new Application();
   await app.init({
     resizeTo: window,
@@ -53,7 +37,6 @@ export async function rainCoins(
   });
   host.appendChild(app.canvas);
 
-  const texture = coinTexture();
   const layer = new ParticleContainer<Particle>({
     texture,
     dynamicProperties: { position: true, rotation: true, vertex: true, color: true },
@@ -70,8 +53,8 @@ export async function rainCoins(
       anchorY: 0.5,
       x: origin ? origin.x : Math.random() * width,
       y: origin ? origin.y : -30 - Math.random() * 60,
-      scaleX: 0.4 + Math.random() * 0.25,
-      scaleY: 0.4 + Math.random() * 0.25,
+      scaleX: (0.4 + Math.random() * 0.25) * scale,
+      scaleY: (0.4 + Math.random() * 0.25) * scale,
       alpha: 0,
       tint: tier === "jackpot" ? JACKPOT_TINTS[i % JACKPOT_TINTS.length] : 0xffffff,
     });
@@ -136,8 +119,6 @@ export async function rainCoins(
     destroyed = true;
     app.ticker.remove(tick);
     app.destroy({ removeView: true }, { children: true });
-    // シェーダーが外れてから、自分で作ったテクスチャを捨てる
-    texture.destroy(true);
   }
   return {
     // 早送り: 残り0.5秒にして消していく

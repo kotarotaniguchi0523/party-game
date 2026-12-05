@@ -2,6 +2,7 @@ import { useAtomValue } from "jotai/react";
 import { useEffect, useRef } from "react";
 import * as atoms from "../client/atoms";
 import { prefersReducedMotion } from "../client/effects/flight";
+import { duration } from "../client/tokens";
 import { formatDelta, teamStyle } from "./team";
 
 /** 全チームの順位と残高。`deltas` があればこの曲の増減を添え、残高を数え上げて見せる。 */
@@ -45,14 +46,15 @@ function CountUp({ from, to }: { from: number; to: number }) {
       return;
     }
     let frame = 0;
+    const length = duration("--dur-count");
     const delay = setTimeout(() => {
       const start = performance.now();
       frame = requestAnimationFrame(function step(now) {
-        const t = Math.min(1, Math.max(0, (now - start) / 1400));
+        const t = Math.min(1, Math.max(0, (now - start) / length));
         element.textContent = NUMBER.format(Math.round(from + (to - from) * (1 - (1 - t) ** 3)));
         if (t < 1) frame = requestAnimationFrame(step);
       });
-    }, 800);
+    }, duration("--dur-count-delay"));
     return () => {
       clearTimeout(delay);
       cancelAnimationFrame(frame);
