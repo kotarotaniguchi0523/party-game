@@ -589,11 +589,14 @@ const sut: TestSut<ModelSnapshot, ModelEvent> = {
           }
           case "DEADLINE":
             return void lock(room);
-          case "STALE":
+          case "STALE": {
+            // ほかの司会者が先に進めたあとの、ひとつ前の版番号。まだ一度も進んでいなければ（版 0）、ない版番号で代える
+            const { version } = room.core.view();
             return void room.core.handle(host(), {
               ...admin(room.core, { kind: "end" }),
-              expectedVersion: room.core.view().version + 1,
+              expectedVersion: version > 0 ? version - 1 : version + 1,
             });
+          }
           case "RESTORE":
             room.core = RoomCore.restore(room.deps, JSON.parse(JSON.stringify(room.core.save())))!;
             return;

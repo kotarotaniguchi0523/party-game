@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 200" width="120" height="200">
+  <!-- 左上の角の幕（深紅のビロード、金の房で留めて引いた形）。右上は CSS で左右を反転する -->
+  <defs>
+    <linearGradient id="fold" x1="0" y1="0" x2="22" y2="0" spreadMethod="repeat" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4a0310"/>
+      <stop offset="0.35" stop-color="#b3122f"/>
+      <stop offset="0.55" stop-color="#e2344f"/>
+      <stop offset="0.75" stop-color="#8e0b24"/>
+      <stop offset="1" stop-color="#4a0310"/>
+    </linearGradient>
+    <linearGradient id="shade" x1="0" y1="0" x2="1" y2="0.3">
+      <stop offset="0" stop-color="#000" stop-opacity="0"/>
+      <stop offset="0.7" stop-color="#000" stop-opacity="0.15"/>
+      <stop offset="1" stop-color="#000" stop-opacity="0.55"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff4c1"/>
+      <stop offset="0.45" stop-color="#e2b13f"/>
+      <stop offset="1" stop-color="#7a4f05"/>
+    </linearGradient>
+  </defs>
+  <!-- 幕 -->
+  <path d="M0 0 H116 C104 40 74 86 42 124 C34 134 30 146 32 200 H0 Z" fill="url(#fold)"/>
+  <path d="M0 0 H116 C104 40 74 86 42 124 C34 134 30 146 32 200 H0 Z" fill="url(#shade)"/>
+  <path d="M116 0 C104 40 74 86 42 124 C34 134 30 146 32 200" fill="none" stroke="#f2c94c" stroke-width="3"/>
+  <path d="M116 0 C104 40 74 86 42 124 C34 134 30 146 32 200" fill="none" stroke="#7a4f05" stroke-width="1" transform="translate(2 1)"/>
+  <!-- 上の飾り幕（スワッグ）と金の縁 -->
+  <path d="M0 0 H120 V14 C100 30 70 30 52 18 C38 30 14 32 0 24 Z" fill="#8e0b24"/>
+  <path d="M0 24 C14 32 38 30 52 18 C70 30 100 30 120 14" fill="none" stroke="url(#gold)" stroke-width="4"/>
+  <path d="M0 6 H120" stroke="url(#gold)" stroke-width="5"/>
+  <!-- 留め紐と房 -->
+  <path d="M0 118 C14 122 30 124 44 120" fill="none" stroke="url(#gold)" stroke-width="5" stroke-linecap="round"/>
+  <circle cx="44" cy="121" r="6" fill="url(#gold)" stroke="#5c3b04" stroke-width="1"/>
+  <path d="M40 126 L36 156 H52 L48 126 Z" fill="url(#gold)" stroke="#5c3b04" stroke-width="1"/>
+  <path d="M38 140 H50 M37 148 H51" stroke="#7a4f05" stroke-width="1"/>
+</svg>

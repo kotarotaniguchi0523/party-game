@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { useState, type ReactNode } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { Button, Form, Label, RadioGroup } from "react-aria-components";
 import * as v from "valibot";
 import { unlockAudio } from "../client/effects/sound";
@@ -17,8 +17,11 @@ const JOIN_ERROR: Record<Extract<JoinRoomResult, { error: string }>["error"], st
   invalid: "参加できませんでした。ニックネームとチームを確かめてください",
 };
 
-/** `onRefresh` はルームをのぞき直す。チームが増えた、前のゲームが終わってロビーに戻った、を拾う */
-type Props = { code: string; room: RoomPeek; onJoined: (pass: Pass) => void; onRefresh: () => void };
+/**
+ * `onJoined` は参加証を置いてルームの画面に切り替え、`onRefresh` はルームをのぞき直す（チームが増えた、
+ * 前のゲームが終わってロビーに戻った、を拾う）。どちらも画面が切り替わるまで待てるよう Promise を返す。
+ */
+type Props = { code: string; room: RoomPeek; onJoined: (pass: Pass) => Promise<void>; onRefresh: () => Promise<void> };
 
 /** 参加証がない端末の入口。のぞいたルームのチームから、ニックネームとチームを選んで入る。 */
 export function JoinForm({ code, room, onJoined, onRefresh }: Props) {
@@ -26,12 +29,8 @@ export function JoinForm({ code, room, onJoined, onRefresh }: Props) {
   if (room.phase !== "lobby") {
     return (
       <Stop text={JOIN_ERROR.started}>
-        <Button className="button plain" onPress={onRefresh}>
-          もう一度確かめる
-        </Button>
-        <Link to="/" className="button plain">
-          トップへ戻る
-        </Link>
+        <Retry onRetry={onRefresh}>もう一度確かめる</Retry>
+        <HomeLink />
       </Stop>
     );
   }
@@ -48,37 +47,53 @@ export function Stop({ text, children }: { text: string; children: ReactNode }) 
   );
 }
 
+/** トップへ戻るリンク。先に進めないときの知らせに添える。 */
+export function HomeLink() {
+  return (
+    <Link to="/" className="button plain">
+      トップへ戻る
+    </Link>
+  );
+}
+
+/** 読み込み直しのボタン。読み込み直しが済むまで、押したことを見せて待たせる。 */
+export function Retry({ onRetry, children }: { onRetry: () => Promise<void>; children: ReactNode }) {
+  const [retrying, startRetrying] = useTransition();
+  return (
+    <Button className="button plain" isPending={retrying} onPress={() => startRetrying(onRetry)}>
+      {retrying ? "確かめています…" : children}
+    </Button>
+  );
+}
+
 function Fields({ code, room, onJoined, onRefresh }: Props) {
   const join = useServerFn(joinRoom);
   const [nickname, setNickname] = useState("");
   const [teamId, setTeamId] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [joining, startJoining] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const ready = v.is(NicknameSchema, nickname) && teamId !== null && !busy;
+  const ready = v.is(NicknameSchema, nickname) && teamId !== null;
   return (
     <Form
       className="join-form"
-      onSubmit={async (event) => {
+      onSubmit={(event) => {
         event.preventDefault();
-        if (!ready) return;
+        if (!ready || joining) return;
         // iPhone は最初のタップまで音が出ないので、参加のタップで音を有効にする
         unlockAudio();
-        setBusy(true);
-        setError(null);
-        try {
-          const result = await join({ data: { code, nickname, teamId } });
-          if ("error" in result) {
+        // ルームの画面に切り替わるまで（断られたら、のぞき直すまで）ボタンを待たせる
+        startJoining(async () => {
+          setError(null);
+          try {
+            const result = await join({ data: { code, nickname, teamId } });
+            if (!("error" in result)) return await onJoined(result.pass);
             setError(JOIN_ERROR[result.error]);
-            setBusy(false);
             // 断られたのは、のぞいたときから様子が変わったため。チームと局面を取り直す
-            onRefresh();
-            return;
+            await onRefresh();
+          } catch {
+            setError("つながりませんでした。もう一度押してください");
           }
-          onJoined(result.pass);
-        } catch {
-          setError("つながりませんでした。もう一度押してください");
-          setBusy(false);
-        }
+        });
       }}
     >
       <NicknameField value={nickname} onChange={setNickname} placeholder="例: たろう" />
@@ -95,8 +110,8 @@ function Fields({ code, room, onJoined, onRefresh }: Props) {
           {error}
         </p>
       )}
-      <Button type="submit" className="button primary big" isDisabled={!ready}>
-        {busy ? "参加しています…" : "参加する"}
+      <Button type="submit" className="button primary big" isDisabled={!ready} isPending={joining}>
+        {joining ? "参加しています…" : "参加する"}
       </Button>
     </Form>
   );

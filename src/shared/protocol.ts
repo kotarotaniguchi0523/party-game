@@ -24,6 +24,11 @@ export type DemoView = {
   coins: Record<string, number>;
   bets: Bet[];
 };
+/** 画面に出す局面。デモを開いているあいだは、本番の局面の代わりにデモの局面を出す。 */
+export type Stage = Phase | DemoView["phase"];
+/** デモの局面か。 */
+export const isDemoStage = (stage: Stage): stage is DemoView["phase"] =>
+  stage === "practicing" || stage === "practiceRevealed";
 
 export type RoomView = {
   code: string;

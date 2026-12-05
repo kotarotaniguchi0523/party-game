@@ -85,9 +85,11 @@ describe("atoms", () => {
   it("タップしたチップは返事を待たずに積まれ、残高から引かれる", () => {
     const { store, sent, receive } = room;
     store.set(atoms.selectedChip, 100);
-    store.set(atoms.placeBet, "w1");
+    const placed = store.set(atoms.placeBet, "w1");
     const [message] = sent;
     expect(message).toMatchObject({ type: "bet.place", wordId: "w1", amount: 100 });
+    // 置いたチップ（飛ばす演出に渡す）を返す
+    expect(placed).toEqual({ opId: opIdOf(message), amount: 100 });
     expect(store.get(atoms.cardStack("w1"))).toMatchObject([{ teamId: "t1", amount: 100, pending: true }]);
     expect(store.get(atoms.spendable)).toBe(900);
 
@@ -109,9 +111,24 @@ describe("atoms", () => {
     store.set(atoms.placeBet, "w2");
     const opId = opIdOf(sent[0]);
     receive({ type: "bet.rejected", opId, reason: "closed" });
+    expect(store.get(atoms.returned)).toEqual([{ kind: "place", opId, wordId: "w2", amount: 10 }]);
     expect(store.get(atoms.cardStack("w2"))).toEqual([]);
     expect(store.get(atoms.spendable)).toBe(1000);
     expect(store.get(atoms.notice)?.text).toBe("受付は終わりました");
+  });
+
+  it("同じ参加証のほかのタブで送った操作の却下は、この端末では知らせない", () => {
+    const { store, receive } = setup({ ...base, phase: "locked", deadline: null });
+    // 本人あての返事は、同じメンバーのすべての接続に届く
+    receive({ type: "bet.rejected", opId: "other-tab", reason: "closed" });
+    receive({ type: "admin.rejected", version: 4, reason: "stale" });
+    expect(store.get(atoms.notice)).toBeNull();
+    expect(store.get(atoms.rejection)).toBeNull();
+    expect(store.get(atoms.returned)).toEqual([]);
+    // この端末で待っている操作の却下は知らせる
+    store.set(atoms.admin, { kind: "reveal" });
+    receive({ type: "admin.rejected", version: 4, reason: "invalid" });
+    expect(store.get(atoms.notice)?.text).toBe("いまはその操作ができません");
   });
 
   it("残高を超えるチップは送らない", () => {
@@ -167,7 +184,8 @@ describe("atoms", () => {
       bets: [bet("a", "m1", "w1", 10), bet("b", "m2", "w1", 10), bet("c", "m1", "w2", 50)],
     });
     expect(store.get(atoms.lastChip)?.opId).toBe("c");
-    store.set(atoms.undoLast);
+    // 外したチップ（手元へ飛ばす演出に渡す）を返す
+    expect(store.set(atoms.undoLast)).toMatchObject({ opId: "c", wordId: "w2", teamId: "t1", amount: 50 });
     expect(sent[0]).toMatchObject({ type: "bet.undo", target: "c" });
     expect(store.get(atoms.cardStack("w2"))).toMatchObject([{ opId: "c", pending: true }]);
     expect(store.get(atoms.lastChip)?.opId).toBe("a");
@@ -201,6 +219,8 @@ describe("atoms", () => {
     expect(store.get(atoms.pendingOps)).toEqual([]);
     expect(store.get(atoms.cardStack("w1"))).toMatchObject([{ opId: kept, pending: false }]);
     expect(store.get(atoms.cardStack("w2"))).toEqual([]);
+    // 届いていなかった1枚だけを、手元へ飛ばして戻す
+    expect(store.get(atoms.returned)).toEqual([{ kind: "place", opId: opIdOf(sent[1]), wordId: "w2", amount: 10 }]);
     expect(store.get(atoms.spendable)).toBe(990);
   });
 
@@ -209,6 +229,48 @@ describe("atoms", () => {
     store.set(atoms.placeBet, "w1");
     snapshot({ ...base, members: [...base.members, { id: "m3", nickname: "じろう", teamId: "t2" }] });
     expect(store.get(atoms.pendingOps)).toHaveLength(1);
+    expect(store.get(atoms.returned)).toEqual([]);
+  });
+
+  it("手元へ戻すチップは1回だけの知らせで、空にしたら出し直さず、局面が変わったら捨てる", () => {
+    const { store, sent, receive, snapshot } = room;
+    store.set(atoms.placeBet, "w1");
+    store.set(atoms.placeBet, "w2");
+    // 続けて却下されたら、どちらも戻す（前の知らせを上書きしない）
+    receive({ type: "bet.rejected", opId: opIdOf(sent[0]), reason: "closed" });
+    receive({ type: "bet.rejected", opId: opIdOf(sent[1]), reason: "closed" });
+    expect(store.get(atoms.returned).map((chip) => chip.wordId)).toEqual(["w1", "w2"]);
+    // トレイが飛ばして空にしたら、同じ局面がまた届いても出し直さない
+    store.set(atoms.returned, []);
+    snapshot({ ...base, version: 4 });
+    expect(store.get(atoms.returned)).toEqual([]);
+    // 飛ばす前に局面が変わったら、もうカードの上にないので捨てる
+    store.set(atoms.placeBet, "w1");
+    receive({ type: "bet.rejected", opId: opIdOf(sent[2]), reason: "closed" });
+    snapshot({ ...base, phase: "locked", deadline: null });
+    expect(store.get(atoms.returned)).toEqual([]);
+  });
+
+  it("つなぎ直したときに曲が進んでいたら、返事待ちのチップは戻さない（届いて精算まで済んだかもしれない）", () => {
+    const { store, snapshot } = room;
+    store.set(atoms.placeBet, "w1");
+    store.set(atoms.connection, "reconnecting");
+    snapshot({ ...base, phase: "revealed", played: 1, deadline: null, answers: ["w1"] });
+    expect(store.get(atoms.pendingOps)).toEqual([]);
+    expect(store.get(atoms.returned)).toEqual([]);
+
+    // 同じ曲で締め切ったあとなら、届いていないチップを戻す
+    const other = setup();
+    other.store.set(atoms.placeBet, "w2");
+    other.store.set(atoms.connection, "reconnecting");
+    other.snapshot({ ...base, phase: "locked", deadline: null });
+    expect(other.store.get(atoms.returned)).toMatchObject([{ wordId: "w2" }]);
+    // 次の曲に進んでいたら戻さない
+    const next = setup();
+    next.store.set(atoms.placeBet, "w2");
+    next.store.set(atoms.connection, "reconnecting");
+    next.snapshot({ ...base, songId: "s2", played: 1 });
+    expect(next.store.get(atoms.returned)).toEqual([]);
   });
 
   it("デモ中は練習用の台帳と残高を使い、本番の残高は変わらない", () => {
@@ -221,6 +283,7 @@ describe("atoms", () => {
     });
     expect(store.get(atoms.screen)).toBe("board");
     expect(store.get(atoms.stage)).toBe("practicing");
+    expect(store.get(atoms.table)).toMatchObject({ demo: true, open: true });
     expect(store.get(atoms.board).map((word) => word.id)).toContain("d1");
     store.set(atoms.selectedChip, 500);
     store.set(atoms.placeBet, "d1");
@@ -245,6 +308,7 @@ describe("atoms", () => {
     };
     snapshot({ ...base, phase: "waiting", songId: null, deadline: null, demo });
     expect(store.get(atoms.result)).toEqual({ answers: ["d1", "d3", "d6"], payouts: { t1: 750 }, deltas: { t1: 250 } });
+    expect(store.get(atoms.table)).toMatchObject({ demo: true, open: false });
     expect(store.get(atoms.screen)).toBe("board");
   });
 
@@ -266,17 +330,20 @@ describe("atoms", () => {
     expect(sent).toHaveLength(2);
     // ほかの人の参加などで局面が届いても、それは返事ではない
     snapshot({ ...base, phase: "titleShown", version: 4, deadline: null });
-    expect(store.get(atoms.canAdmin)).toBe(false);
+    expect(store.get(atoms.adminBusy)).toBe(true);
     receive({ type: "admin.accepted" });
-    expect(store.get(atoms.canAdmin)).toBe(true);
+    expect(store.get(atoms.adminBusy)).toBe(false);
 
     // つなぎ直したら返事は届かないので、つないだ直後の局面で待つのをやめる
     store.set(atoms.admin, { kind: "undo" });
     expect(sent).toHaveLength(3);
     store.set(atoms.connection, "reconnecting");
-    expect(store.get(atoms.canAdmin)).toBe(false);
     snapshot({ ...base, phase: "titleShown", version: 4, deadline: null });
-    expect(store.get(atoms.canAdmin)).toBe(true);
+    expect(store.get(atoms.adminBusy)).toBe(false);
+    // つながっていないあいだは送らない
+    store.set(atoms.connection, "reconnecting");
+    store.set(atoms.admin, { kind: "betStart" });
+    expect(sent).toHaveLength(3);
   });
 
   it("局面が進んだら、開いていた確認ダイアログを閉じる", () => {
@@ -293,15 +360,17 @@ describe("atoms", () => {
 
   it("締切時刻を過ぎたら、サーバーの締め切りが届く前でも置けない", () => {
     const { store, sent } = setup({ ...base, deadline: Date.now() - 1, bets: [bet("a", "m1", "w1", 10)] });
-    expect(store.set(atoms.placeBet, "w1")).toBe(false);
-    store.set(atoms.undoLast);
+    expect(store.set(atoms.placeBet, "w1")).toBeNull();
+    // 外せなかったことを返す（トレイはチップを飛ばさない）
+    expect(store.get(atoms.lastChip)?.opId).toBe("a");
+    expect(store.set(atoms.undoLast)).toBeNull();
     expect(sent).toEqual([]);
   });
 
   it("却下されたカードを知らせ、このラウンドで自チームが賭けた額を数える", () => {
     const { store, sent, receive } = setup({ ...base, bets: [bet("a", "m1", "w1", 10), bet("b", "m2", "w1", 50)] });
     store.set(atoms.selectedChip, 100);
-    expect(store.set(atoms.placeBet, "w2")).toBe(true);
+    expect(store.set(atoms.placeBet, "w2")).not.toBeNull();
     expect(store.get(atoms.myStake)).toBe(110);
     const opId = opIdOf(sent[0]);
     receive({ type: "bet.rejected", opId, reason: "insufficient" });
@@ -313,12 +382,22 @@ describe("atoms", () => {
     // 結果は端末が賭けと、開示の局面に載った正解ワードから出す
     const revealed = (bets: Bet[], answers: string[]) =>
       setup({ ...base, phase: "revealed", played: 1, songId: "s2", deadline: null, bets, answers });
-    expect(revealed([bet("a", "m1", "w1", 100)], ["w3"]).store.get(atoms.myWin)).toEqual({ coins: 0, tier: "none" });
-    expect(revealed([bet("a", "m1", "w1", 100)], ["w1"]).store.get(atoms.myWin)).toEqual({ coins: 100, tier: "small" });
+    expect(revealed([bet("a", "m1", "w1", 100)], ["w3"]).store.get(atoms.myWin)).toEqual({
+      coins: 0,
+      paid: 0,
+      tier: "none",
+    });
+    // 残高に足されるのは、賭けた分を含めた額
+    expect(revealed([bet("a", "m1", "w1", 100)], ["w1"]).store.get(atoms.myWin)).toEqual({
+      coins: 100,
+      paid: 200,
+      tier: "small",
+    });
     expect(revealed([bet("a", "m1", "w2", 200)], ["w2"]).store.get(atoms.myWin)?.tier).toBe("medium");
     expect(revealed([bet("a", "m1", "w2", 500)], ["w2"]).store.get(atoms.myWin)?.tier).toBe("large");
     expect(revealed([bet("a", "m1", "w3", 10)], ["w3"]).store.get(atoms.myWin)).toEqual({
       coins: 130,
+      paid: 140,
       tier: "jackpot",
     });
     expect(revealed([bet("a", "m2", "w3", 10)], ["w3"]).store.get(atoms.myWin)?.tier).toBe("none");
@@ -391,5 +470,26 @@ describe("atoms", () => {
     expect(store.get(atoms.fanfare)).toBe(false);
     snap({ phase: "titleShown", played: 1 });
     expect(store.get(atoms.fanfare)).toBe(false);
+  });
+
+  it("最終結果の演出は、最終結果に進んだのを受けたときだけ出し、閉じても出し直さない", () => {
+    const snap = (store: ReturnType<typeof setup>["store"], phase: RoomView["phase"]) =>
+      store.set(atoms.receive, {
+        type: "room.snapshot",
+        serverNow: Date.now(),
+        view: { ...base, deadline: null, phase },
+      });
+    // 読み込み直しで最終結果から入ったときは出さない
+    expect(setup({ ...base, phase: "finished", deadline: null }).store.get(atoms.finale)).toBe(false);
+    const { store } = setup({ ...base, phase: "revealed", deadline: null });
+    snap(store, "finished");
+    expect(store.get(atoms.finale)).toBe(true);
+    snap(store, "closed");
+    expect(store.get(atoms.finale)).toBe(true);
+    // 取り消しで結果に戻ったら下ろす
+    const again = setup({ ...base, phase: "revealed", deadline: null }).store;
+    snap(again, "finished");
+    snap(again, "revealed");
+    expect(again.get(atoms.finale)).toBe(false);
   });
 });

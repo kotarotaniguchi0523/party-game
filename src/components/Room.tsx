@@ -1,5 +1,5 @@
 import { Provider, useAtomValue } from "jotai/react";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useState, ViewTransition } from "react";
 import { Button } from "react-aria-components";
 import * as atoms from "../client/atoms";
 import { unlockAudio } from "../client/effects/sound";
@@ -37,6 +37,19 @@ export function Room({ pass, onRefused }: { pass: Pass; onRefused: () => void })
       removeEventListener("click", unlockAudio);
     };
   }, [pass]);
+  // ?perf=1 のときだけ、計測の表示を読み込む（docs/performance.md）
+  useEffect(() => {
+    if (!new URLSearchParams(location.search).has("perf")) return;
+    let stop: (() => void) | undefined;
+    let gone = false;
+    void import("../client/perf").then(({ startPerf }) => {
+      if (!gone) stop = startPerf();
+    });
+    return () => {
+      gone = true;
+      stop?.();
+    };
+  }, []);
   if (!store) return <Connecting />;
   return (
     <Provider store={store}>
@@ -65,26 +78,31 @@ function Game() {
   const connection = useAtomValue(atoms.connection);
   if (connection === "unreachable") return <Unreachable />;
   if (!screen) return <Connecting />;
+  // 局面が変わったときの切り替え（client/transition.ts）。上の帯は名前を付けて動かさず、画面は種類に応じて入れ替える
   return (
     <div className="app">
-      <div className="top">
-        <TopBar />
-        {connection === "reconnecting" && (
-          <p className="banner warn" role="status">
-            つなぎ直しています
-          </p>
-        )}
-      </div>
+      <ViewTransition name="topbar">
+        <div className="top">
+          <TopBar />
+          {connection === "reconnecting" && (
+            <p className="banner warn" role="status">
+              つなぎ直しています
+            </p>
+          )}
+        </div>
+      </ViewTransition>
       <Notice />
-      {screen === "lobby" ? (
-        <Lobby />
-      ) : screen === "board" ? (
-        <Board />
-      ) : screen === "roundResult" ? (
-        <RoundResult />
-      ) : (
-        <FinalResult />
-      )}
+      <ViewTransition key={screen} default="stage">
+        {screen === "lobby" ? (
+          <Lobby />
+        ) : screen === "board" ? (
+          <Board />
+        ) : screen === "roundResult" ? (
+          <RoundResult />
+        ) : (
+          <FinalResult />
+        )}
+      </ViewTransition>
       <ConfirmDialog />
     </div>
   );

@@ -49,8 +49,12 @@ export type SavedRoom = {
 type RoomSnapshot = SnapshotFrom<RoomMachine>;
 type DemoSnapshot = SnapshotFrom<typeof demoMachine>;
 type AppliedBet = Extract<ServerMessage, { type: "bet.applied" }>;
+/** 書き込むもの。どれも変えるときは新しい値に置き換える（中身を書き換えない）ので、同じ値かで変わったかが分かる。 */
+type Durable = { room: RoomSnapshot; demo: DemoSnapshot | null; tokens: Record<string, string>; version: number };
 
 const rejected = (opId: string, reason: BetRejectReason) => ({ type: "bet.rejected", opId, reason }) as const;
+const adminRejected = (version: number, reason: AdminRejectReason) =>
+  ({ type: "admin.rejected", version, reason }) as const;
 /** 賭けを受け付けた知らせ。`coins` は受け付けたあとの残高で、そのチームの分を載せる。 */
 const applied = (op: AppliedBet["op"], teamId: string, coins: Record<string, number>, demo: boolean): AppliedBet => ({
   type: "bet.applied",
@@ -102,6 +106,8 @@ export class RoomCore {
   private demo: DemoSnapshot | null = null;
   private tokens: Record<string, string> = {};
   private version = 0;
+  /** 最後に `save` で渡したもの（戻したルームは戻したもの）。作ったばかりなら null。 */
+  private saved: Durable | null = null;
   private readonly machine: RoomMachine;
   private room: RoomSnapshot;
 
@@ -115,6 +121,18 @@ export class RoomCore {
 
   get phase(): Phase {
     return this.room.value;
+  }
+
+  /** 前の `save` から変わったか。変わっていなければ書かなくてよい（書き込みは無料枠で数える）。 */
+  get dirty(): boolean {
+    const { saved } = this;
+    return (
+      saved === null ||
+      this.room !== saved.room ||
+      this.demo !== saved.demo ||
+      this.tokens !== saved.tokens ||
+      this.version !== saved.version
+    );
   }
 
   /** ルームを作ったときのデータセット。 */
@@ -140,17 +158,25 @@ export class RoomCore {
     core.demo = demo;
     core.tokens = saved.tokens;
     core.version = saved.version;
+    // 締め切るより前に覚える。戻すときに締めた分は書く
+    core.saved = core.durable();
     core.pending = core.deadline();
     return core;
   }
 
+  /** 保存に入るもの。どれも書き換えずに作り直すので、同じものかどうかで変わったかが分かる。 */
+  private durable(): Durable {
+    const { room, demo, tokens, version } = this;
+    return { room, demo, tokens, version };
+  }
+
   save(): SavedRoom {
-    const { machine, room, demo } = this;
+    const { room, demo, tokens, version } = (this.saved = this.durable());
     return {
-      version: this.version,
-      room: machine.getPersistedSnapshot(room),
+      version,
+      room: this.machine.getPersistedSnapshot(room),
       demo: demo && demoMachine.getPersistedSnapshot(demo),
-      tokens: this.tokens,
+      tokens,
     };
   }
 
@@ -170,7 +196,7 @@ export class RoomCore {
       deadline: c.deadline,
       bets: c.bets,
       answers: this.room.matches("revealed")
-        ? songOf(datasetOf(this.deps.datasets, c.artistId), this.room.context.songId)!.answers
+        ? songOf(datasetOf(this.deps.datasets, c.artistId), c.songId)!.answers
         : null,
       final: this.phase === "finished" || this.phase === "closed" ? finalStats(c.rounds) : null,
       demo: this.demo && { phase: this.demo.value, coins: this.demo.context.coins, bets: this.demo.context.bets },
@@ -230,10 +256,15 @@ export class RoomCore {
       case "bet.place":
       case "bet.undo":
         return [...out, ...this.bet(memberId, message)];
-      case "member.update":
+      case "member.update": {
+        const next = this.next({ ...message, memberId });
         // 受け付けなかったら、送った端末に今の状態を返して表示を戻させる
-        if (!this.step({ ...message, memberId })) return [...out, { to: { memberId }, message: this.snapshot() }];
+        if (!next) return [...out, { to: { memberId }, message: this.snapshot() }];
+        // 同じ名前とチームを選び直しただけなら、保存も配信もしない
+        if (JSON.stringify(next.context.members) === JSON.stringify(this.room.context.members)) return out;
+        this.room = next;
         return this.broadcast();
+      }
       case "admin": {
         const result = this.admin(memberId, message.expectedVersion, message.action);
         return result[0]?.to === "all" ? result : [...out, ...result];
@@ -255,24 +286,38 @@ export class RoomCore {
     return this.step({ type: "deadline", now }) ? this.broadcast() : pending;
   }
 
+  /**
+   * 保存できなかった操作を、送った人にだけ断る。ほかの人にはまだ何も配っていない。
+   * 却下の知らせは今あるものを使う（賭けは `invalid`、司会者の操作は `invalid`、名前とチームは今の状態で戻させる）。
+   */
+  refuse(memberId: string, message: ClientMessage): Outgoing[] {
+    const to = { memberId };
+    switch (message.type) {
+      case "bet.place":
+      case "bet.undo":
+        return [{ to, message: rejected(message.opId, "invalid") }];
+      case "member.update":
+        return [{ to, message: this.snapshot() }];
+      case "admin":
+        return [{ to, message: adminRejected(this.version, "invalid") }];
+    }
+  }
+
   private bet(memberId: string, message: Extract<ClientMessage, { type: "bet.place" | "bet.undo" }>): Outgoing[] {
+    const reply = (out: ServerMessage): Outgoing[] => [{ to: { memberId }, message: out }];
     const demo = this.demo !== null;
     const before = (this.demo ?? this.room).context;
     const { teamId } = this.room.context.members.find((m) => m.id === memberId)!;
     // 同じ操作番号のチップがもう置かれていたら、置き直さずに同じ結果を返す。ほかの端末のチップと同じ番号は断る
     const bet = message.type === "bet.place" && before.bets.find((b) => b.opId === message.opId);
-    if (bet && bet.memberId !== memberId) return [{ to: { memberId }, message: rejected(message.opId, "invalid") }];
-    if (bet) return [{ to: { memberId }, message: applied({ kind: "place", bet }, bet.teamId, before.coins, demo) }];
+    if (bet && bet.memberId !== memberId) return reply(rejected(message.opId, "invalid"));
+    if (bet) return reply(applied({ kind: "place", bet }, bet.teamId, before.coins, demo));
     const event = { ...message, memberId, teamId };
     // 機械が理由を付けて断ったら、その理由を返す
     const checked = this.demo ? this.demo.check(event) : this.room.check(event);
-    if (checked.status === "rejected") {
-      return [{ to: { memberId }, message: rejected(message.opId, checked.rejections[0]!.reasons[0]!.type) }];
-    }
+    if (checked.status === "rejected") return reply(rejected(message.opId, checked.rejections[0]!.reasons[0]!.type));
     // 受付中でない局面は機械が受け付けない。記録せずに断る
-    if (!(this.demo ? this.stepDemo(event) : this.step(event))) {
-      return [{ to: { memberId }, message: rejected(message.opId, "closed") }];
-    }
+    if (!(this.demo ? this.stepDemo(event) : this.step(event))) return reply(rejected(message.opId, "closed"));
     const after = (this.demo ?? this.room).context;
     if (message.type === "bet.place") {
       const placed = after.bets.find((b) => b.opId === message.opId)!;
@@ -289,7 +334,7 @@ export class RoomCore {
 
   private admin(memberId: string, expectedVersion: number, action: AdminAction): Outgoing[] {
     const reject = (reason: AdminRejectReason): Outgoing[] => [
-      { to: { memberId }, message: { type: "admin.rejected", version: this.version, reason } },
+      { to: { memberId }, message: adminRejected(this.version, reason) },
     ];
     if (expectedVersion !== this.version) return reject("stale");
     switch (action.kind) {
@@ -322,11 +367,17 @@ export class RoomCore {
     return [...this.broadcast(), { to: { memberId }, message: { type: "admin.accepted" } }];
   }
 
+  /** 本番の機械にイベントを通したときの次の状態。どの遷移も受け付けなければ null（何も変えない）。 */
+  private next(event: EventFromLogic<RoomMachine>): RoomSnapshot | null {
+    const result = transition(this.machine, this.room, event);
+    return isUnhandled(this.room, result) ? null : result[0];
+  }
+
   /** 本番の機械にイベントを通す。どの遷移も受け付けなければ何も変えずに false。 */
   private step(event: EventFromLogic<RoomMachine>): boolean {
-    const result = transition(this.machine, this.room, event);
-    if (isUnhandled(this.room, result)) return false;
-    [this.room] = result;
+    const next = this.next(event);
+    if (!next) return false;
+    this.room = next;
     return true;
   }
 

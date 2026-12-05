@@ -1,10 +1,11 @@
 import { useAtom, useAtomValue } from "jotai/react";
+import { ViewTransition, type CSSProperties } from "react";
 import { Button, Dialog, DialogTrigger, Popover, Switch } from "react-aria-components";
 import * as atoms from "../client/atoms";
-import type { Phase } from "../shared/protocol";
+import { isDemoStage, type Phase } from "../shared/protocol";
 import { useRemaining } from "./clock";
 import { HostSheet } from "./HostSheet";
-import { teamStyle } from "./team";
+import { formatCoins, teamStyle } from "./team";
 
 const PHASE_LABEL: Record<Phase, string> = {
   lobby: "ロビー",
@@ -29,7 +30,7 @@ export function TopBar() {
   const { songCount } = useAtomValue(atoms.settings)!;
   const deadline = useAtomValue(atoms.deadline);
   const hostMode = useAtomValue(atoms.hostMode);
-  const demo = stage === "practicing" || stage === "practiceRevealed";
+  const demo = isDemoStage(stage);
   return (
     <header className="topbar">
       <div className="topbar-row">
@@ -69,13 +70,30 @@ function Standings({ demo }: { demo: boolean }) {
   const ranking = useAtomValue(atoms.ranking);
   const myTeam = useAtomValue(atoms.myTeam);
   return (
-    <ol className="standings" aria-label={demo ? "練習のコイン" : "順位"}>
+    // 4チームまでは大きな札（3チームまでは月桂樹を添える）、もっと多ければ小さな札を並べる
+    <ol
+      className="standings"
+      aria-label={demo ? "練習のコイン" : "順位"}
+      data-plates={ranking.length <= 4 ? ranking.length : undefined}
+    >
+      {/* 順位が入れ替わったら、局面の切り替えにあわせて札が動く。自チームの札は名前を付け、どの画面でも同じものとして動かす */}
       {ranking.map(({ team, rank, color }) => (
-        <li key={team.id} className="standing" style={teamStyle(color)} data-mine={team.id === myTeam?.id || undefined}>
-          <span className="standing-rank">{rank}</span>
-          <span className="standing-name">{team.name}</span>
-          <span className="standing-coins">{team.coins.toLocaleString()}</span>
-        </li>
+        <ViewTransition key={team.id} name={team.id === myTeam?.id ? "my-badge" : undefined}>
+          <li className="standing" style={teamStyle(color)} data-mine={team.id === myTeam?.id || undefined}>
+            <span className="standing-rank">{rank}</span>
+            <span className="standing-name">{team.name}</span>
+            {/* data-coins は結果発表の演出が数え上げる先の額。演出は数字を直接書き換え、終わりにこの額に戻す。
+                --len（文字数）で、大きな札の幅に収まるよう文字を縮める */}
+            <span
+              className="standing-coins"
+              data-coins={team.coins}
+              style={{ "--len": formatCoins(team.coins).length } as CSSProperties}
+            >
+              {formatCoins(team.coins)}
+            </span>
+            <small className="standing-unit">枚</small>
+          </li>
+        </ViewTransition>
       ))}
     </ol>
   );

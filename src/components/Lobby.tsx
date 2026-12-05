@@ -5,8 +5,9 @@ import * as v from "valibot";
 import * as atoms from "../client/atoms";
 import { NicknameSchema } from "../shared/rules";
 import { CenteredDialog } from "./ConfirmDialog";
+import { Hoard, LOBBY_HOARD } from "./Dressing";
 import { NicknameField, TeamRadio } from "./MemberFields";
-import { teamStyle } from "./team";
+import { formatCoins } from "./team";
 
 /** S3 ロビー。部屋番号、チームとメンバー、いまの設定。チームとニックネームはここでだけ変えられる。 */
 export function Lobby() {
@@ -19,7 +20,7 @@ export function Lobby() {
       <main className="screen">
         <section className="room-code">
           <p>部屋番号</p>
-          <strong>{view.code}</strong>
+          <strong className="gold-text">{view.code}</strong>
           <p>この番号で、各自のスマホから入ってもらいます</p>
         </section>
         {!hostMode && <p className="hint">司会者モードをオンにすると進行できます（右上のメニュー）</p>}
@@ -27,7 +28,8 @@ export function Lobby() {
           {view.teams.map((team, index) => {
             const members = view.members.filter((member) => member.teamId === team.id);
             return (
-              <div key={team.id} className="lobby-team" style={teamStyle(index)}>
+              // 右下の角に、チームの色のチップと金貨の小さな山を敷く
+              <Hoard key={team.id} sides={[[], LOBBY_HOARD]} height={0} team={index} className="lobby-team">
                 <h2>
                   {team.name}
                   <small>{members.length}人</small>
@@ -40,15 +42,15 @@ export function Lobby() {
                     </li>
                   ))}
                 </ul>
-              </div>
+              </Hoard>
             );
           })}
         </section>
         <section className="lobby-settings">
-          <h2>いまの設定</h2>
+          <h2 className="ribbon">いまの設定</h2>
           <dl>
             <dt>初期コイン</dt>
-            <dd>{initialCoins.toLocaleString()}枚</dd>
+            <dd>{formatCoins(initialCoins)}枚</dd>
             <dt>曲数</dt>
             <dd>{songCount}曲</dd>
             <dt>制限時間</dt>
@@ -74,10 +76,10 @@ export function MemberButtons() {
 }
 
 function ChangeTeam() {
-  const view = useAtomValue(atoms.snapshot)!;
+  const teams = useAtomValue(atoms.roomTeams)!;
   const me = useAtomValue(atoms.me);
   const update = useSetAtom(atoms.updateMember);
-  const live = useAtomValue(atoms.connection) === "live";
+  const live = useAtomValue(atoms.live);
   return (
     <DialogTrigger>
       <Button className="button plain" isDisabled={!live}>
@@ -97,7 +99,7 @@ function ChangeTeam() {
                 close();
               }}
             >
-              {view.teams.map((team, index) => (
+              {teams.map((team, index) => (
                 <TeamRadio key={team.id} team={team} color={index} />
               ))}
             </RadioGroup>
@@ -112,7 +114,7 @@ function ChangeTeam() {
 }
 
 function ChangeNickname() {
-  const live = useAtomValue(atoms.connection) === "live";
+  const live = useAtomValue(atoms.live);
   return (
     <DialogTrigger>
       <Button className="button plain" isDisabled={!live}>
@@ -127,7 +129,7 @@ function NicknameForm({ close }: { close: () => void }) {
   const me = useAtomValue(atoms.me);
   const update = useSetAtom(atoms.updateMember);
   const [nickname, setNickname] = useState(me?.nickname ?? "");
-  const live = useAtomValue(atoms.connection) === "live";
+  const live = useAtomValue(atoms.live);
   const ready = v.is(NicknameSchema, nickname) && live;
   return (
     <Form

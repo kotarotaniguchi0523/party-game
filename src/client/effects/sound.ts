@@ -41,11 +41,17 @@ function envelope(context: AudioContext, destination: AudioNode, at: number, pea
   return gain;
 }
 
-/** チップを置く「カチッ」。 */
+/** チップの音を続けて鳴らすときの、間の下限（秒）。大きな額で何枚も続けて着いても、音が団子にならない。 */
+const CHIP_GAP = 0.045;
+let lastChip = -Infinity;
+
+/** チップを置く「カチッ」。前の音から間がなければ鳴らさない。 */
 export function playChip(volume = 1) {
   const { context, master } = output();
   if (context.state !== "running") return;
   const at = context.currentTime;
+  if (at - lastChip < CHIP_GAP) return;
+  lastChip = at;
   const click = new AudioBufferSourceNode(context, { buffer: noiseBuffer(context) });
   const band = new BiquadFilterNode(context, { type: "bandpass", frequency: 2600, Q: 1.2 });
   click.connect(band).connect(envelope(context, master, at, 0.9 * volume, 0.05));
@@ -76,6 +82,32 @@ export function playCoin() {
   if (context.state !== "running") return;
   coin(context, master, context.currentTime, 1, 1);
   coin(context, master, context.currentTime + 0.07, 1.19, 0.7);
+}
+
+/** コインが1枚、残高に着いた「チン」。高さを少しずつずらす。 */
+export function playClink() {
+  const { context, master } = output();
+  if (context.state !== "running") return;
+  coin(context, master, context.currentTime, 1.25 + Math.random() * 0.2, 0.3);
+}
+
+/** 最終結果のファンファーレ。優勝チームには高く上がって和音で終わる4音、ほかには静かな3音。 */
+export function playFanfare(won: boolean) {
+  const { context, master } = output();
+  if (context.state !== "running") return;
+  const notes = won ? [523.25, 659.25, 783.99, 1046.5] : [392, 493.88, 587.33];
+  const start = context.currentTime + 0.05;
+  notes.forEach((frequency, i) => {
+    const last = i === notes.length - 1;
+    const at = start + i * 0.14;
+    const decay = last ? 1.4 : 0.3;
+    for (const ratio of last && won ? [1, 1.25, 1.5] : [1]) {
+      const tone = new OscillatorNode(context, { type: "triangle", frequency: frequency * ratio });
+      tone.connect(envelope(context, master, at, (won ? 0.35 : 0.2) / (last && won ? 2 : 1), decay));
+      tone.start(at);
+      tone.stop(at + decay + 0.02);
+    }
+  });
 }
 
 /** ジャラジャラを先に組んでおく長さ（秒）と、組み足す間隔（ミリ秒）。 */

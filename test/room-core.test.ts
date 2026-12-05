@@ -732,3 +732,79 @@ describe("保存と復元", () => {
     expect(RoomCore.restore(room.deps, old)).toBeNull();
   });
 });
+
+describe("保存するか（dirty）", () => {
+  /** 保存してから操作し、返したメッセージと、書く必要があるかを返す。 */
+  function afterSave(core: RoomCore, act: () => unknown) {
+    core.save();
+    const out = act();
+    return { out, dirty: core.dirty };
+  }
+
+  it("作ったばかりのルームと、受け付けた操作は保存がいり、保存すると下りる", () => {
+    const { core } = createRoom();
+    expect(core.dirty).toBe(true);
+    core.save();
+    expect(core.dirty).toBe(false);
+    const host = joinAs(core, "アリス", "t1");
+    expect(core.dirty).toBe(true);
+    const go = hostGo(core, host);
+    expect(afterSave(core, () => go({ kind: "demoStart" })).dirty).toBe(true);
+    expect(afterSave(core, () => core.handle(host, place("d:1", "d1", 100))).dirty).toBe(true);
+    expect(afterSave(core, () => go({ kind: "demoEnd" })).dirty).toBe(true);
+    expect(afterSave(core, () => core.handle(host, { type: "member.update", nickname: "司会" })).dirty).toBe(true);
+  });
+
+  it("却下した賭け、同じ操作番号の送り直し、古い版や今はできない司会者の操作は書かない", () => {
+    const room = bettingRoom();
+    const { core, alice, bob } = room;
+    core.handle(alice, place("a:1", "a-summer", 100));
+    expect(afterSave(core, () => core.handle(alice, place("a:1", "a-summer", 100))).dirty).toBe(false);
+    expect(afterSave(core, () => core.handle(bob, place("a:1", "a-summer", 100))).dirty).toBe(false);
+    expect(afterSave(core, () => core.handle(bob, place("b:1", "nope", 10))).dirty).toBe(false);
+    expect(afterSave(core, () => core.handle(bob, undoChip("b:2", "a:1"))).dirty).toBe(false);
+    const stale = { type: "admin", expectedVersion: core.view().version - 1, action: { kind: "abort" } } as const;
+    expect(afterSave(core, () => core.handle(alice, stale)).dirty).toBe(false);
+    expect(afterSave(core, () => room.go({ kind: "reveal" })).dirty).toBe(false);
+    // 締め切ったあとの賭けは断るが、締めたこと自体は書く
+    room.clock.now = core.alarmAt()!;
+    expect(afterSave(core, () => core.handle(bob, place("b:3", "a-bike", 10))).dirty).toBe(true);
+    expect(afterSave(core, () => core.handle(bob, place("b:4", "a-bike", 10))).dirty).toBe(false);
+  });
+
+  it("名前もチームも変わらない変更は、書かず、誰にも配らない", () => {
+    const { core, alice, bob } = lobbyRoom();
+    core.handle(bob, { type: "member.update", nickname: "アリス", teamId: "t1" });
+    expect(nicknameOf(core, bob)).toBe("アリス2");
+    const unchanged = { out: [], dirty: false };
+    expect(afterSave(core, () => core.handle(alice, { type: "member.update", teamId: "t1" }))).toEqual(unchanged);
+    // 番号付きの名前の人が元の名前を選び直しても、同じ番号になるだけ
+    expect(afterSave(core, () => core.handle(bob, { type: "member.update", nickname: "アリス" }))).toEqual(unchanged);
+    // 受け付けない変更（ないチーム）も書かず、送った人に今の状態を返して表示を戻させる
+    const refused = afterSave(core, () => core.handle(bob, { type: "member.update", teamId: "t9" }));
+    expect(refused).toEqual({ out: [{ to: { memberId: bob }, message: expect.anything() }], dirty: false });
+  });
+
+  it("保存してから締切を過ぎて戻したルームは、締めた分を書く", () => {
+    const room = bettingRoom();
+    const saved = JSON.parse(JSON.stringify(room.core.save()));
+    expect(RoomCore.restore(room.deps, saved)!.dirty).toBe(false);
+    room.clock.now = room.core.alarmAt()!;
+    expect(RoomCore.restore(room.deps, saved)!.dirty).toBe(true);
+  });
+
+  it("保存できなかった操作は、送った人にだけ今ある却下の知らせで断る", () => {
+    const { core, alice } = lobbyRoom();
+    const to = { memberId: alice };
+    expect(core.refuse(alice, place("a:1", "d1", 10))).toEqual([
+      { to, message: { type: "bet.rejected", opId: "a:1", reason: "invalid" } },
+    ]);
+    expect(core.refuse(alice, undoChip("a:2", "a:1"))).toEqual([
+      { to, message: { type: "bet.rejected", opId: "a:2", reason: "invalid" } },
+    ]);
+    expect(core.refuse(alice, admin(core, { kind: "startGame" }))).toEqual([
+      { to, message: { type: "admin.rejected", version: 0, reason: "invalid" } },
+    ]);
+    expect(types(core.refuse(alice, { type: "member.update", teamId: "t2" }))).toEqual(["room.snapshot"]);
+  });
+});

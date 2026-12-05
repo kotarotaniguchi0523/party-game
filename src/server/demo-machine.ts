@@ -7,6 +7,7 @@ import {
   addPayouts,
   betRejections,
   coinsFor,
+  ledgerOr,
   placeBet,
   undoBet,
   type Ledger,
@@ -45,16 +46,8 @@ export const demoMachine = createMachine({
   states: {
     practicing: {
       on: {
-        "bet.place": ({ context, event, reject }) => {
-          const ledger = placeBet(context, event, DEMO_BOARD);
-          if (typeof ledger === "string") return reject([{ type: ledger }]);
-          return { context: ledger };
-        },
-        "bet.undo": ({ context, event, reject }) => {
-          const ledger = undoBet(context, event);
-          if (typeof ledger === "string") return reject([{ type: ledger }]);
-          return { context: ledger };
-        },
+        "bet.place": ({ context, event, reject }) => ledgerOr(placeBet(context, event, DEMO_BOARD), reject),
+        "bet.undo": ({ context, event, reject }) => ledgerOr(undoBet(context, event), reject),
         demoReveal: {
           target: "practiceRevealed",
           context: ({ context }) => ({

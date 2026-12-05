@@ -13,7 +13,7 @@ import {
 } from "react-aria-components";
 import * as atoms from "../client/atoms";
 import type { Dataset } from "../shared/dataset";
-import type { AdminAction, DemoView, Phase } from "../shared/protocol";
+import type { AdminAction, Stage } from "../shared/protocol";
 import { MAX_TEAMS, songsLeft } from "../shared/rules";
 import { SettingsFields } from "./SettingsFields";
 
@@ -52,7 +52,7 @@ export function HostSheet() {
   );
 }
 
-const WATCH: ReadonlySet<Phase | DemoView["phase"]> = new Set([
+const WATCH: ReadonlySet<Stage> = new Set([
   "betting",
   "revealed",
   "finished",
@@ -68,14 +68,21 @@ type ActProps = {
   children: ReactNode;
 };
 
+/**
+ * 司会者の操作のボタン。押したボタンが、押した結果（返事待ち、チームの上限）で無効になるとフォーカスが外れるので、
+ * 無効にするのはつながっていないときだけにする。返事待ちは isPending、押せないときは aria-disabled で知らせ、押しても何もしない。
+ */
 function Act({ action, tone, isDisabled, children }: ActProps) {
-  const canAdmin = useAtomValue(atoms.canAdmin);
+  const live = useAtomValue(atoms.live);
+  const busy = useAtomValue(atoms.adminBusy);
   const request = useSetAtom(atoms.requestAdmin);
   return (
     <Button
       className={`button ${tone ?? "plain"}`}
-      isDisabled={!canAdmin || isDisabled}
-      onPress={() => request(action)}
+      isDisabled={!live}
+      isPending={busy}
+      aria-disabled={isDisabled || undefined}
+      onPress={() => isDisabled || request(action)}
     >
       {children}
     </Button>
@@ -90,7 +97,7 @@ function HostActions() {
   const teamCount = useAtomValue(atoms.teamIds).length;
   const played = useAtomValue(atoms.played)!;
   const request = useSetAtom(atoms.requestAdmin);
-  const canAdmin = useAtomValue(atoms.canAdmin);
+  const live = useAtomValue(atoms.live);
 
   const more = songsLeft(played, settings);
   // デモ中にも出すもの（ロビーのチーム追加、開示の取り消し）
@@ -130,9 +137,10 @@ function HostActions() {
     case "lobby":
       return (
         <div className="actions">
+          {/* 返事待ちのあいだに選んでも requestAdmin が捨てる。無効にすると、選んだ項目からフォーカスが外れる */}
           <SettingsFields
             value={settings}
-            isDisabled={!canAdmin}
+            isDisabled={!live}
             onChange={(settings) => request({ kind: "updateSettings", settings })}
           />
           {addTeam}
@@ -229,13 +237,14 @@ function HostActions() {
 function ArtistPicker() {
   const artistId = useAtomValue(atoms.artistId) ?? null;
   const datasets = useAtomValue(atoms.data);
-  const canAdmin = useAtomValue(atoms.canAdmin);
+  const live = useAtomValue(atoms.live);
   const request = useSetAtom(atoms.requestAdmin);
+  // 設定と同じく、返事待ちのあいだも無効にしない（選んだ歌手からフォーカスが外れる）
   return (
     <RadioGroup
       className="picker"
       value={artistId}
-      isDisabled={!canAdmin}
+      isDisabled={!live}
       onChange={(artistId) => request({ kind: "changeArtist", artistId })}
     >
       <Label>{artistId ? "歌手を変える" : "歌手を選ぶ"}</Label>

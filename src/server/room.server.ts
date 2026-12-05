@@ -11,8 +11,16 @@ import { type Outgoing, RoomCore, type RoomCoreDeps, type SavedRoom } from "./ro
 type Stored = { saved: SavedRoom; touchedAt: number };
 /** ルームを作ったときのデータセットとその版。作るときに1回だけ置き、新しい版を上げてもこのルームはこれを使い続ける。 */
 type StoredData = { version: string; datasets: readonly Dataset[] };
-/** 接続に持たせる参加証。メッセージのたびに確かめる。 */
-type Who = { memberId: string; token: string };
+/** 接続に持たせる参加証（メッセージのたびに確かめる）と、メッセージの残りの枠（`at` に数え直した時刻）。 */
+type Who = { memberId: string; token: string; allowance: number; at: number };
+
+/**
+ * 1つの接続から受けるメッセージの枠。1秒に RATE 通ずつ戻り、BURST 通までためられる（トークンバケツ）。
+ * いちばん速い連打（10 のチップを続けて置く）でも人の指では届かない多さにする。ping はルームに届かないので数えない。
+ * 枠は接続に持たせるので、休止から起きても続く。
+ */
+const BURST = 40;
+const RATE = 20;
 
 /** 届いたメッセージ。JSON の文字列でなければ捨てる。 */
 const IncomingSchema = v.pipe(v.string(), v.parseJson(), ClientMessageSchema);
@@ -31,7 +39,7 @@ function dataTextOf(core: RoomCore): string {
 
 /**
  * ルームの Durable Object（部屋番号ごとに1つ）。ルールは RoomCore が持ち、ここは橋渡しだけをする:
- * メッセージを渡し、返ってきたものを配り、操作のたびに保存し、締め切りのアラームを合わせる。
+ * メッセージを渡し、返ってきたものを配り、変わったときだけ保存し、締め切りのアラームを合わせる。
  */
 export class Room extends Server<Env> {
   // 待っている間は稼働時間として数えない（Hibernation API）
@@ -39,23 +47,14 @@ export class Room extends Server<Env> {
 
   #core: RoomCore | null = null;
   #touchedAt = 0;
-  /** いま入れてあるアラームの時刻。起きた直後は分からないので undefined にし、最初の保存で1回入れ直す。 */
+  /** いま入れてあるアラームの時刻（null はなし）。起きた直後は分からないので undefined にし、最初の保存で1回入れ直す。 */
   #alarmAt: number | null | undefined;
 
   // 休止から起きるたびに呼ばれる。締切時刻を過ぎていれば RoomCore が締め切り、次の配信に載せる
   onStart(): void {
     // 端末の生存確認（ping）には、休止から起こさずに pong を返す
     this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
-    const stored = this.ctx.storage.kv.get<Stored>("room");
-    const data = this.ctx.storage.kv.get<StoredData>("data");
-    // データを一緒に置いていないルーム（置くようにする前に作ったもの）は続けない
-    if (!stored || !data) return;
-    // いまの版で作ったルームは、読み込み済みのデータ（とそこから作った機械）を使い回す
-    const own = data.version === dataVersion ? datasets : data.datasets;
-    this.#core = RoomCore.restore(depsFor(own), stored.saved);
-    this.#touchedAt = stored.touchedAt;
-    // 機械の版が違う保存は戻さない。ルームはなかったことになり、同じ番号で作り直せる
-    if (!this.#core) makeLog(this.env, crypto.randomUUID()).info("room discarded", { room: this.name });
+    this.#load();
   }
 
   onConnect(connection: Connection<Who>, ctx: ConnectionContext): void {
@@ -69,7 +68,7 @@ export class Room extends Server<Env> {
       });
       return connection.close(CLOSE_REFUSED, "refused");
     }
-    connection.setState(who);
+    connection.setState({ ...who, allowance: BURST, at: Date.now() });
     // 盤面を描くデータを局面より先に送る
     connection.send(dataTextOf(this.#core));
     connection.send(JSON.stringify(this.#core.snapshot()));
@@ -79,14 +78,29 @@ export class Room extends Server<Env> {
     const who = connection.state;
     // 同じ部屋番号で作り直す前のルームにいた端末から、遅れて届いたメッセージは捨てる
     if (!who || !this.#core?.authenticate(who.memberId, who.token)) return;
+    // 枠を使い切った接続は、壊れた端末か悪意とみて切る（保存と配信で無料枠を食わせない）
+    const now = Date.now();
+    const allowance = Math.min(BURST, who.allowance + ((now - who.at) * RATE) / 1000) - 1;
+    if (allowance < 0) {
+      // 切ったあとに届いていた分では、記録も切り直しもしない
+      if (connection.readyState !== WebSocket.OPEN) return;
+      this.#log().warn("room flood", { room: this.name });
+      return connection.close(1008, "too many messages");
+    }
+    connection.setState({ ...who, allowance, at: now });
     const message = v.safeParse(IncomingSchema, raw);
-    if (message.success) this.#commit(this.#core.handle(who.memberId, message.output));
+    if (!message.success) return;
+    // 保存できなかった操作は、保存してある状態に戻してから、送った人にだけ断る
+    if (!this.#commit(this.#core.handle(who.memberId, message.output))) {
+      this.#send(this.#core?.refuse(who.memberId, message.output) ?? []);
+    }
   }
 
   onAlarm(): void {
-    // 鳴ったアラームは消えている。まだ締められなければ入れ直せるよう、分からないことにする
-    this.#alarmAt = undefined;
-    if (this.#core) this.#commit(this.#core.deadline());
+    // 鳴ったアラームは消えている。締めたら消さずに済み、まだ締められなければ入れ直す
+    this.#alarmAt = null;
+    // 保存できなければ投げて、ランタイムにアラームをやり直させる（2秒から間をあけて6回まで）
+    if (this.#core && !this.#commit(this.#core.deadline())) throw new Error("room save failed");
   }
 
   // ---- サーバー関数から呼ぶ（Durable Object の RPC） ----
@@ -94,14 +108,18 @@ export class Room extends Server<Env> {
   /** この部屋番号でルームを作る。使われている番号なら false。 */
   create(settings: Settings): boolean {
     if (this.#core?.inUse(Date.now() - this.#touchedAt)) return false;
+    const core = RoomCore.create(depsFor(datasets), { code: this.name, settings });
+    // いま入っているデータセットをこのルームのものとして、局面と一緒に置く（データは作るときだけ）。
+    // 書けなければ投げ、前のルームはそのまま残る
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.kv.put<StoredData>("data", { version: dataVersion, datasets });
+      this.#write(core);
+    });
     if (this.#core) {
-      // RPC にはリクエストがないので、requestId はその場で作る。サーバー関数のログとは room で突き合わせる
-      makeLog(this.env, crypto.randomUUID()).info("room replaced", { room: this.name, phase: this.#core.phase });
+      this.#log().info("room replaced", { room: this.name, phase: this.#core.phase });
     }
     for (const connection of this.getConnections()) connection.close(CLOSE_REFUSED, "replaced");
-    // いま入っているデータセットをこのルームのものとして置く（保存は操作のたびだが、データは作るときだけ）
-    this.ctx.storage.kv.put<StoredData>("data", { version: dataVersion, datasets });
-    this.#core = RoomCore.create(depsFor(datasets), { code: this.name, settings });
+    this.#core = core;
     this.#commit([]);
     return true;
   }
@@ -114,15 +132,67 @@ export class Room extends Server<Env> {
     if (!this.#core) return { error: "notFound" };
     const result = this.#core.join(input);
     if ("error" in result) return result;
-    this.#commit(result.out);
+    // 保存できなければ投げる（サーバー関数は 500 を返す）
+    if (!this.#commit(result.out)) throw new Error("room save failed");
     return { pass: result.pass };
   }
 
-  /** 保存して、配って、アラームを締切時刻に合わせる。保存できなかった操作を端末に見せないよう、保存が先。 */
-  #commit(out: Outgoing[]): void {
+  /** RPC や WebSocket のメッセージにはリクエストがないので、requestId はその場で作る。サーバー関数のログとは room で突き合わせる。 */
+  #log() {
+    return makeLog(this.env, crypto.randomUUID());
+  }
+
+  /** 保存してある局面から戻す。起きたときと、保存できなかったときに呼ぶ。 */
+  #load(): void {
+    const stored = this.ctx.storage.kv.get<Stored>("room");
+    const data = this.ctx.storage.kv.get<StoredData>("data");
+    // データを一緒に置いていないルーム（置くようにする前に作ったもの）は続けない
+    if (!stored || !data) {
+      this.#core = null;
+      return;
+    }
+    // いまの版で作ったルームは、読み込み済みのデータ（とそこから作った機械）を使い回す
+    const own = data.version === dataVersion ? datasets : data.datasets;
+    this.#core = RoomCore.restore(depsFor(own), stored.saved);
+    this.#touchedAt = stored.touchedAt;
+    // 機械の版が違う保存は戻さない。ルームはなかったことになり、同じ番号で作り直せる
+    if (!this.#core) this.#log().info("room discarded", { room: this.name });
+  }
+
+  /** 局面を書く。部屋番号を空けるかの目安にする最後の操作の時刻も一緒に置く。 */
+  #write(core: RoomCore): void {
+    const touchedAt = Date.now();
+    this.ctx.storage.kv.put<Stored>("room", { saved: core.save(), touchedAt });
+    this.#touchedAt = touchedAt;
+  }
+
+  /**
+   * 変わったときだけ保存して、配って、アラームを締切時刻に合わせる。保存できなかった操作を端末に見せないよう、保存が先。
+   * 却下や重複のように何も変わらない操作は書かない（書き込みは無料枠で1日10万行まで）。そうした操作は最後の操作にも数えない。
+   * 書けなければ（無料枠を使い切ったときなど）、覚えている状態を保存してある状態に戻し、何も配らずに false。
+   */
+  #commit(out: Outgoing[]): boolean {
     const core = this.#core!;
-    this.#touchedAt = Date.now();
-    this.ctx.storage.kv.put<Stored>("room", { saved: core.save(), touchedAt: this.#touchedAt });
+    const dirty = core.dirty;
+    if (dirty) {
+      try {
+        this.#write(core);
+      } catch (error) {
+        this.#log().error("room save failed", error, { room: this.name });
+        this.#load();
+        return false;
+      }
+    }
+    this.#send(out);
+    const alarmAt = core.alarmAt();
+    // 変わっていなければ、入れてあるアラームは合っている（起きた直後で分からなくても触らない）
+    if (alarmAt === this.#alarmAt || (!dirty && this.#alarmAt === undefined)) return true;
+    this.#alarmAt = alarmAt;
+    void (alarmAt === null ? this.ctx.storage.deleteAlarm() : this.ctx.storage.setAlarm(alarmAt));
+    return true;
+  }
+
+  #send(out: Outgoing[]): void {
     for (const { to, message } of out) {
       const text = JSON.stringify(message);
       if (to === "all") this.broadcast(text);
@@ -133,10 +203,6 @@ export class Room extends Server<Env> {
         }
       }
     }
-    const alarmAt = core.alarmAt();
-    if (alarmAt === this.#alarmAt) return;
-    this.#alarmAt = alarmAt;
-    void (alarmAt === null ? this.ctx.storage.deleteAlarm() : this.ctx.storage.setAlarm(alarmAt));
   }
 }
 

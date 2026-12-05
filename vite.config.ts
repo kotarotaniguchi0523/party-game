@@ -17,6 +17,8 @@ export default defineConfig({
     }),
     viteReact(),
   ],
+  // 絵（src/assets）は小さくても data: URL にして CSS や JS に埋め込まない。CSS と PixiJS が同じファイルを指し、差し替えも絵だけで済むように
+  build: { assetsInlineLimit: (file) => (file.includes("/src/assets/") ? false : undefined) },
   // 演出で初めて import() したときに開発サーバーが依存を作り直してページを読み込み直さないよう、先に用意しておく
   optimizeDeps: { include: ["pixi.js"] },
   fmt: {
