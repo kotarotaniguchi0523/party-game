@@ -196,7 +196,7 @@ export class RoomCore {
       deadline: c.deadline,
       bets: c.bets,
       answers: this.room.matches("revealed")
-        ? songOf(datasetOf(this.deps.datasets, c.artistId), this.room.context.songId)!.answers
+        ? songOf(datasetOf(this.deps.datasets, c.artistId), c.songId)!.answers
         : null,
       final: this.phase === "finished" || this.phase === "closed" ? finalStats(c.rounds) : null,
       demo: this.demo && { phase: this.demo.value, coins: this.demo.context.coins, bets: this.demo.context.bets },
@@ -304,23 +304,20 @@ export class RoomCore {
   }
 
   private bet(memberId: string, message: Extract<ClientMessage, { type: "bet.place" | "bet.undo" }>): Outgoing[] {
+    const reply = (out: ServerMessage): Outgoing[] => [{ to: { memberId }, message: out }];
     const demo = this.demo !== null;
     const before = (this.demo ?? this.room).context;
     const { teamId } = this.room.context.members.find((m) => m.id === memberId)!;
     // 同じ操作番号のチップがもう置かれていたら、置き直さずに同じ結果を返す。ほかの端末のチップと同じ番号は断る
     const bet = message.type === "bet.place" && before.bets.find((b) => b.opId === message.opId);
-    if (bet && bet.memberId !== memberId) return [{ to: { memberId }, message: rejected(message.opId, "invalid") }];
-    if (bet) return [{ to: { memberId }, message: applied({ kind: "place", bet }, bet.teamId, before.coins, demo) }];
+    if (bet && bet.memberId !== memberId) return reply(rejected(message.opId, "invalid"));
+    if (bet) return reply(applied({ kind: "place", bet }, bet.teamId, before.coins, demo));
     const event = { ...message, memberId, teamId };
     // 機械が理由を付けて断ったら、その理由を返す
     const checked = this.demo ? this.demo.check(event) : this.room.check(event);
-    if (checked.status === "rejected") {
-      return [{ to: { memberId }, message: rejected(message.opId, checked.rejections[0]!.reasons[0]!.type) }];
-    }
+    if (checked.status === "rejected") return reply(rejected(message.opId, checked.rejections[0]!.reasons[0]!.type));
     // 受付中でない局面は機械が受け付けない。記録せずに断る
-    if (!(this.demo ? this.stepDemo(event) : this.step(event))) {
-      return [{ to: { memberId }, message: rejected(message.opId, "closed") }];
-    }
+    if (!(this.demo ? this.stepDemo(event) : this.step(event))) return reply(rejected(message.opId, "closed"));
     const after = (this.demo ?? this.room).context;
     if (message.type === "bet.place") {
       const placed = after.bets.find((b) => b.opId === message.opId)!;

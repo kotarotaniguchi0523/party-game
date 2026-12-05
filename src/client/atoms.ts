@@ -83,6 +83,8 @@ export const version = field("version");
 export const phase = field("phase");
 export const settings = field("settings");
 export const members = field("members");
+/** 部屋のチーム（並び順がチームの色）。デモ中も本番の残高のまま。 */
+export const roomTeams = field("teams");
 export const artistId = field("artistId");
 const songId = field("songId");
 /** 開示まで済んだ曲の数。 */

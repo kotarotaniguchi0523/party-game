@@ -76,7 +76,7 @@ export function MemberButtons() {
 }
 
 function ChangeTeam() {
-  const view = useAtomValue(atoms.snapshot)!;
+  const teams = useAtomValue(atoms.roomTeams)!;
   const me = useAtomValue(atoms.me);
   const update = useSetAtom(atoms.updateMember);
   const live = useAtomValue(atoms.live);
@@ -99,7 +99,7 @@ function ChangeTeam() {
                 close();
               }}
             >
-              {view.teams.map((team, index) => (
+              {teams.map((team, index) => (
                 <TeamRadio key={team.id} team={team} color={index} />
               ))}
             </RadioGroup>
