@@ -93,6 +93,13 @@ function HostActions() {
   const busy = useAtomValue(atoms.adminBusy);
 
   const more = songsLeft(played, settings);
+  // デモ中にも出すもの（ロビーのチーム追加、開示の取り消し）
+  const addTeam = (
+    <Act action={{ kind: "addTeam" }} isDisabled={teamCount >= MAX_TEAMS}>
+      チームを追加
+    </Act>
+  );
+  const undoReveal = <Act action={{ kind: "undo" }}>取り消し（開示の前に戻す）</Act>;
   switch (stage) {
     case "practicing":
     case "practiceRevealed":
@@ -113,6 +120,8 @@ function HostActions() {
               デモを終了して開始
             </Act>
           )}
+          {phase === "lobby" && teamCount < MAX_TEAMS && addTeam}
+          {phase === "revealed" && undoReveal}
           <Act action={{ kind: "demoEnd" }}>デモ終了</Act>
         </div>
       );
@@ -124,9 +133,7 @@ function HostActions() {
             isDisabled={busy}
             onChange={(settings) => request({ kind: "updateSettings", settings })}
           />
-          <Act action={{ kind: "addTeam" }} isDisabled={teamCount >= MAX_TEAMS}>
-            チームを追加
-          </Act>
+          {addTeam}
           <Act action={{ kind: "demoStart" }}>デモ（ルール説明）</Act>
           <Act action={{ kind: "startGame" }} tone="primary" isDisabled={noMembers}>
             ゲームを開始
@@ -191,7 +198,7 @@ function HostActions() {
               最終結果へ
             </Act>
           )}
-          <Act action={{ kind: "undo" }}>取り消し（開示の前に戻す）</Act>
+          {undoReveal}
           <Act action={{ kind: "demoStart" }}>デモ（ルール説明）</Act>
           {more && (
             <Act action={{ kind: "end" }} tone="danger">
@@ -219,7 +226,7 @@ function HostActions() {
 
 function ArtistPicker() {
   const artistId = useAtomValue(atoms.artistId) ?? null;
-  const { datasets } = useAtomValue(atoms.data);
+  const datasets = useAtomValue(atoms.data);
   const busy = useAtomValue(atoms.adminBusy);
   const request = useSetAtom(atoms.requestAdmin);
   return (

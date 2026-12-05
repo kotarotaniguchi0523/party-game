@@ -52,6 +52,22 @@ const demo = {
   },
 };
 
+/**
+ * 開示から入ったデモ。デモを開いたまま開示を取り消せる（例外45）。デモの局面はそのままで、下の局面だけ受付終了に戻る。
+ */
+const undoReveal = (inner: "practicing" | "practiceRevealed") => ({
+  target: `#room.locked.demo.${inner}`,
+  context: ({ context }: { context: Context }) => ({ played: context.played - 1 }),
+  meta: { requirements: ["例外45"] },
+});
+const revealedDemo = {
+  ...demo,
+  states: {
+    practicing: { on: { ...demo.states.practicing.on, UNDO: undoReveal("practicing") } },
+    practiceRevealed: { on: { ...demo.states.practiceRevealed.on, UNDO: undoReveal("practiceRevealed") } },
+  },
+};
+
 const endRound = { bets: 0 };
 
 export const roomModel = createMachine({
@@ -105,13 +121,13 @@ export const roomModel = createMachine({
         JOIN: { context: ({ context }) => ({ members: context.members + 1 }), meta: { requirements: ["F4"] } },
         START: ({ context }) =>
           context.members > 0 ? { target: "waiting", context: { artist: false, demoBets: 0 } } : undefined,
+        // チームを作れるのはロビーのとき（デモ中を含む。決定18）
+        ADD_TEAM: ({ context }) => (context.teams < MAX_TEAMS ? { context: { teams: context.teams + 1 } } : undefined),
       },
       states: {
         main: {
           on: {
             UPDATE_SETTINGS: { context: {}, meta: { requirements: ["F20"] } },
-            ADD_TEAM: ({ context }) =>
-              context.teams < MAX_TEAMS ? { context: { teams: context.teams + 1 } } : undefined,
             DEMO_START: { target: "demo", meta: { requirements: ["F19"] } },
           },
         },
@@ -154,13 +170,20 @@ export const roomModel = createMachine({
     },
     locked: {
       meta: { requirements: ["F10", "例外5"] },
-      on: {
-        REVEAL: {
-          target: "revealed",
-          context: ({ context }) => ({ played: context.played + 1 }),
-          meta: { requirements: ["F11", "F18"] },
+      initial: "main",
+      states: {
+        main: {
+          on: {
+            REVEAL: {
+              target: "#room.revealed",
+              context: ({ context }) => ({ played: context.played + 1 }),
+              meta: { requirements: ["F11", "F18"] },
+            },
+            ABORT: { target: "#room.titleShown", context: endRound, meta: { requirements: ["例外21", "例外22"] } },
+          },
         },
-        ABORT: { target: "titleShown", context: endRound, meta: { requirements: ["例外21", "例外22"] } },
+        // 開示から入ったデモの中で開示を取り消したときだけ来る。デモを終えるまで本番は進めない
+        demo,
       },
     },
     revealed: {
@@ -187,7 +210,7 @@ export const roomModel = createMachine({
             DEMO_START: { target: "demo", meta: { requirements: ["F19", "例外44"] } },
           },
         },
-        demo,
+        demo: revealedDemo,
       },
     },
     finished: {

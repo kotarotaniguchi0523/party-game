@@ -12,6 +12,11 @@ export const Route = createFileRoute("/room/$code")({
 
 function RoomPage() {
   const { code } = Route.useParams();
+  // 別の部屋番号へ移ったら作り直して、参加証とルームののぞき直しを部屋番号から出し直す
+  return <RoomScreen key={code} code={code} />;
+}
+
+function RoomScreen({ code }: { code: string }) {
   const [pass, setPass] = useState(() => loadPass(code));
   // 参加証が断られたら消して、参加の画面（ゲームが始まっていれば、参加できない知らせ）に戻す
   const refuse = useCallback(() => {

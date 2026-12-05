@@ -14,15 +14,20 @@ async function connect({ code, memberId, token }: Pass) {
   expect(response.status).toBe(101);
   const socket = response.webSocket!;
   const inbox: ServerMessage[] = [];
+  /** 届いた順のメッセージの種類。 */
+  const arrived: ServerMessage["type"][] = [];
   let wake = () => {};
   socket.addEventListener("message", (event) => {
-    inbox.push(JSON.parse(String(event.data)) as ServerMessage);
+    const message = JSON.parse(String(event.data)) as ServerMessage;
+    inbox.push(message);
+    arrived.push(message.type);
     wake();
   });
   const closed = new Promise<number>((resolve) => socket.addEventListener("close", (event) => resolve(event.code)));
   socket.accept();
   return {
     closed,
+    arrived,
     send: (message: ClientMessage) => socket.send(JSON.stringify(message)),
     async next<T extends ServerMessage["type"]>(type: T): Promise<Extract<ServerMessage, { type: T }>> {
       for (;;) {
@@ -80,6 +85,11 @@ describe("ルーム", () => {
     const taro = await connect(await join(code, "たろう", "t1"));
     const first = await taro.next("room.snapshot");
     expect(first.view.phase).toBe("lobby");
+    // 盤面を描くデータが局面より先に届き、答えは入っていない
+    expect(taro.arrived.slice(0, 2)).toEqual(["room.data", "room.snapshot"]);
+    const { datasets } = await taro.next("room.data");
+    expect(datasets.map((dataset) => dataset.artist.id)).toContain("sample-a");
+    expect(datasets.flatMap((dataset) => dataset.songs).every((song) => song.answers.length === 0)).toBe(true);
 
     const hanako = await connect(await join(code, "はなこ", "t2"));
     await hanako.next("room.snapshot");

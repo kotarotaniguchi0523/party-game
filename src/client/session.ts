@@ -1,8 +1,10 @@
 import { createStore } from "jotai/vanilla";
 import { PartySocket } from "partysocket";
-import { dataVersion, datasets } from "virtual:datasets";
 import { CLOSE_REFUSED, type ClientMessage, type Pass, type ServerMessage } from "../shared/protocol";
 import * as atoms from "./atoms";
+
+/** これより長く裏に回っていたら、戻ったときにつなぎ直す。 */
+const SLEEP_MS = 5000;
 
 /**
  * 参加証でルームにつなぎ、そのルーム用の store を作る。届いたメッセージを store に入れ、
@@ -10,7 +12,6 @@ import * as atoms from "./atoms";
  */
 export function openRoom(pass: Pass) {
   const store = createStore();
-  store.set(atoms.data, { version: dataVersion, datasets });
   store.set(atoms.myId, pass.memberId);
 
   const socket = new PartySocket({
@@ -37,5 +38,27 @@ export function openRoom(pass: Pass) {
     }
   });
 
-  return { store, close: () => socket.close() };
+  // スリープから戻った端末は、切れたことに気づかないまま「つながっている」と見せることがある。
+  // しばらく裏に回っていたか、ネットワークが戻ったら、つなぎ直して局面を取り直す
+  const wake = () => {
+    if (store.get(atoms.connection) === "refused") return;
+    store.set(atoms.connection, "reconnecting");
+    socket.reconnect();
+  };
+  let hiddenAt: number | null = null;
+  const onVisibility = () => {
+    if (document.visibilityState === "hidden") hiddenAt = Date.now();
+    else if (hiddenAt !== null && Date.now() - hiddenAt > SLEEP_MS) wake();
+  };
+  document.addEventListener("visibilitychange", onVisibility);
+  addEventListener("online", wake);
+
+  return {
+    store,
+    close: () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      removeEventListener("online", wake);
+      socket.close();
+    },
+  };
 }

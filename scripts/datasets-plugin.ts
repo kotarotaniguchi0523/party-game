@@ -6,8 +6,8 @@ const ID = "virtual:datasets";
 const RESOLVED = `\0${ID}`;
 
 /**
- * `virtual:datasets` として、検査を通ったデータセットとその版を画面と Worker の両方に埋め込む。
- * 検査に落ちたらビルドが止まる。
+ * `virtual:datasets` として、検査を通ったデータセットとその版を Worker に埋め込む。
+ * 画面からは import しない（答えを端末に配らないため。端末へはルームが答えを抜いて渡す）。検査に落ちたらビルドが止まる。
  */
 export function datasetsPlugin(): Plugin {
   return {

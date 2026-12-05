@@ -1,5 +1,5 @@
 import { initialTransition, isUnhandled, transition, type EventFromLogic, type SnapshotFrom } from "xstate";
-import type { Dataset } from "../shared/dataset";
+import { datasetOf, songOf, withoutAnswers, type Dataset } from "../shared/dataset";
 import type {
   AdminAction,
   AdminRejectReason,
@@ -22,9 +22,9 @@ const STALE_MS = 12 * 60 * 60 * 1000;
 const EMPTY_MS = 10 * 60 * 1000;
 
 export type Outgoing = { to: "all" | { memberId: string }; message: ServerMessage };
+/** `datasets` はルームを作ったときのもの。DO に一緒に置き、新しい版を上げても動いているルームは変えない。 */
 export type RoomCoreDeps = {
   datasets: readonly Dataset[];
-  dataVersion: string;
   now: () => number;
   newId: () => string;
 };
@@ -32,8 +32,6 @@ export type RoomCoreDeps = {
 export type SavedRoom = {
   /** 司会者の操作の版番号（RoomView.version）。 */
   version: number;
-  /** 作ったときのデータセットの版。戻すときに今の版と比べる。 */
-  dataVersion: string;
   room: { value: Phase; context: RoomContext };
   demo: { value: DemoView["phase"]; context: Ledger } | null;
   tokens: Record<string, string>;
@@ -49,6 +47,9 @@ function machineFor(datasets: readonly Dataset[]): RoomMachine {
   if (!machine) machines.set(datasets, (machine = createRoomMachine(datasets)));
   return machine;
 }
+
+/** デモを開いたままでも本番の機械に通す操作。受け付けるかは本番の機械が局面で決める。 */
+const DURING_DEMO: ReadonlySet<AdminAction["kind"]> = new Set(["startGame", "undo", "addTeam"]);
 
 /** 司会者の操作を機械のイベントにする。`kind` を `type` に読み替え、時計の値を添える（BETスタートが使う）。 */
 const adminEvent = ({ kind, ...rest }: AdminAction, now: number) =>
@@ -80,10 +81,8 @@ export class RoomCore {
     return new RoomCore(deps, (machine) => initialTransition(machine, init)[0]);
   }
 
-  /** 保存した形から戻す。データセットの版が今と違えば null。 */
-  static restore(deps: RoomCoreDeps, saved: SavedRoom): RoomCore | null {
-    // データセットを入れ替えて公開したあとは、前のデータで始めたルームを続けない（曲やオッズが食い違うため）
-    if (saved.dataVersion !== deps.dataVersion) return null;
+  /** 保存した形から戻す。`deps` にはルームを作ったときのデータセットを渡す。 */
+  static restore(deps: RoomCoreDeps, saved: SavedRoom): RoomCore {
     const core = new RoomCore(deps, (machine) => machine.resolveState(saved.room));
     core.demo = saved.demo && demoMachine.resolveState(saved.demo);
     core.tokens = saved.tokens;
@@ -96,7 +95,6 @@ export class RoomCore {
     const { room, demo } = this;
     return {
       version: this.version,
-      dataVersion: this.deps.dataVersion,
       room: { value: room.value, context: room.context },
       demo: demo && { value: demo.value, context: demo.context },
       tokens: this.tokens,
@@ -108,7 +106,6 @@ export class RoomCore {
     return {
       code: c.code,
       version: this.version,
-      dataVersion: this.deps.dataVersion,
       phase: this.phase,
       settings: c.settings,
       teams: c.teams.map((t) => ({ ...t, coins: c.coins[t.id] ?? 0 })),
@@ -119,6 +116,7 @@ export class RoomCore {
       playedSongIds: c.rounds.filter((r) => r.artistId === c.artistId).map((r) => r.songId),
       deadline: c.deadline,
       bets: c.bets,
+      answers: this.phase === "revealed" ? songOf(datasetOf(this.deps.datasets, c.artistId), c.songId)!.answers : null,
       final: this.phase === "finished" || this.phase === "closed" ? finalStats(c.rounds) : null,
       demo: this.demo && { phase: this.demo.value, coins: this.demo.context.coins, bets: this.demo.context.bets },
     };
@@ -159,6 +157,11 @@ export class RoomCore {
 
   authenticate(memberId: string, token: string): boolean {
     return Object.hasOwn(this.tokens, memberId) && this.tokens[memberId] === token;
+  }
+
+  /** 端末に渡すデータセット。答えは開示のときに局面（`answers`）で渡す。 */
+  data(): ServerMessage {
+    return { type: "room.data", datasets: this.deps.datasets.map(withoutAnswers) };
   }
 
   snapshot(): ServerMessage {
@@ -237,11 +240,14 @@ export class RoomCore {
         this.demo = null;
         break;
       default: {
-        // デモ中は本番を進めない。ロビーで開いたデモからの開始だけは、デモを閉じてから進める。
-        if (this.demo && action.kind !== "startGame") return reject("invalid");
+        // デモ中は本番を進めない。ただしロビーで開いたデモからの開始（デモを閉じて進める）、
+        // 開示から入ったデモ中の開示の取り消し（例外45）、ロビーのデモ中のチーム追加（決定18）は通す
+        if (this.demo && !DURING_DEMO.has(action.kind)) return reject("invalid");
         const before = this.room;
         if (!this.step(adminEvent(action, this.deps.now()))) return reject("invalid");
-        this.demo = null;
+        if (action.kind === "startGame") this.demo = null;
+        // デモ中に増えたチームにも練習用のコインを配る（デモを開いていなければ何もしない）
+        if (action.kind === "addTeam") this.stepDemo({ type: "addTeam", teamId: this.room.context.teams.at(-1)!.id });
         // 局面か歌手が変わったときだけ版番号を上げる。設定やチームの追加では、ほかの司会者の操作を古くしない
         if (this.room.value !== before.value || this.room.context.artistId !== before.context.artistId) this.version++;
       }

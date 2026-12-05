@@ -21,9 +21,14 @@ export const demoMachine = createMachine({
       "bet.undo": types<UndoEvent>(),
       demoReveal: types<{}>(),
       demoRetry: types<{}>(),
+      /** ロビーのデモ中に司会者がチームを足した。 */
+      addTeam: types<{ teamId: string }>(),
     },
   },
   context: ({ input }) => ({ last: null, ...fresh(input.teamIds) }),
+  on: {
+    addTeam: ({ context, event }) => ({ context: { coins: { ...context.coins, [event.teamId]: DEMO_COINS } } }),
+  },
   initial: "practicing",
   states: {
     practicing: {
@@ -37,7 +42,7 @@ export const demoMachine = createMachine({
       },
     },
     practiceRevealed: {
-      // デモの間はチームが増えないので、残高のキーがそのままチームの並び
+      // チームが増えたら残高にも足すので、残高のキーがそのままチームの並び
       on: { demoRetry: ({ context }) => ({ target: "practicing", context: fresh(Object.keys(context.coins)) }) },
     },
   },

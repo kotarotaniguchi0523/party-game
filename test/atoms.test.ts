@@ -1,7 +1,7 @@
 import { createStore } from "jotai/vanilla";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import * as atoms from "../src/client/atoms";
-import type { Dataset } from "../src/shared/dataset";
+import { withoutAnswers, type Dataset } from "../src/shared/dataset";
 import type { Bet, ClientMessage, DemoView, RoomView, ServerMessage } from "../src/shared/protocol";
 import { DEFAULT_SETTINGS } from "../src/shared/rules";
 
@@ -22,7 +22,6 @@ const dataset: Dataset = {
 const base: RoomView = {
   code: "1234",
   version: 3,
-  dataVersion: "v1",
   phase: "betting",
   settings: DEFAULT_SETTINGS,
   teams: [
@@ -39,6 +38,7 @@ const base: RoomView = {
   playedSongIds: [],
   deadline: Date.now() + 60_000,
   bets: [],
+  answers: null,
   final: null,
   demo: null,
 };
@@ -57,10 +57,11 @@ const opIdOf = (message?: ClientMessage) => (message as Extract<ClientMessage, {
 function setup(view: RoomView = base) {
   const store = createStore();
   const sent: ClientMessage[] = [];
-  store.set(atoms.data, { version: "v1", datasets: [dataset] });
   store.set(atoms.myId, "m1");
   store.set(atoms.outbox, { post: (message) => sent.push(message) });
   const receive = (message: ServerMessage) => store.set(atoms.receive, message);
+  // ルームからは答えを抜いたデータセットが局面より先に届く
+  receive({ type: "room.data", datasets: [withoutAnswers(dataset)] });
   const snapshot = (next: RoomView) => receive({ type: "room.snapshot", serverNow: Date.now(), view: next });
   snapshot(view);
   return { store, sent, receive, snapshot };
@@ -78,7 +79,7 @@ describe("atoms", () => {
     expect(store.get(atoms.board).map((word) => word.id)).toEqual(["w1", "w2"]);
     expect(store.get(atoms.screen)).toBe("board");
     expect(store.get(atoms.myTeam)?.id).toBe("t1");
-    expect(store.get(atoms.dataStale)).toBe(false);
+    expect(store.get(atoms.data)).toEqual([withoutAnswers(dataset)]);
   });
 
   it("タップしたチップは返事を待たずに積まれ、残高から引かれる", () => {
@@ -293,13 +294,9 @@ describe("atoms", () => {
   });
 
   it("開示した曲で増えたコインから演出の段階を決め、いちばん高いオッズの的中は大穴", () => {
-    // 結果は端末が賭けと曲から出すので、曲2 の答えを差し替えたデータセットを入れる
-    const revealed = (bets: Bet[], answers: string[]) => {
-      const room = setup({ ...base, phase: "revealed", played: 1, songId: "s2", deadline: null, bets });
-      const songs = [dataset.songs[0]!, { id: "s2", title: "曲2", answers }];
-      room.store.set(atoms.data, { version: "v1", datasets: [{ ...dataset, songs }] });
-      return room;
-    };
+    // 結果は端末が賭けと、開示の局面に載った正解ワードから出す
+    const revealed = (bets: Bet[], answers: string[]) =>
+      setup({ ...base, phase: "revealed", played: 1, songId: "s2", deadline: null, bets, answers });
     expect(revealed([bet("a", "m1", "w1", 100)], ["w3"]).store.get(atoms.myWin)).toEqual({ coins: 0, tier: "none" });
     expect(revealed([bet("a", "m1", "w1", 100)], ["w1"]).store.get(atoms.myWin)).toEqual({ coins: 100, tier: "small" });
     expect(revealed([bet("a", "m1", "w2", 200)], ["w2"]).store.get(atoms.myWin)?.tier).toBe("medium");
@@ -353,8 +350,11 @@ describe("atoms", () => {
     ]);
   });
 
-  it("データセットの版がサーバーと違えば知らせる", () => {
-    const { store } = setup({ ...base, dataVersion: "v2" });
-    expect(store.get(atoms.dataStale)).toBe(true);
+  it("開示の結果は局面に載った正解ワードから出し、開示の前は出さない", () => {
+    const { store, snapshot } = setup({ ...base, phase: "locked", deadline: null, bets: [bet("a", "m1", "w1", 100)] });
+    expect(store.get(atoms.result)).toBeNull();
+    snapshot({ ...base, phase: "revealed", deadline: null, bets: [bet("a", "m1", "w1", 100)], answers: ["w1"] });
+    expect(store.get(atoms.result)).toEqual({ answers: ["w1"], payouts: { t1: 200 }, deltas: { t1: 100 } });
+    expect(store.get(atoms.screen)).toBe("roundResult");
   });
 });

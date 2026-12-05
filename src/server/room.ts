@@ -2,17 +2,25 @@ import { env } from "cloudflare:workers";
 import { type Connection, type ConnectionContext, getServerByName, Server, type WSMessage } from "partyserver";
 import * as v from "valibot";
 import { dataVersion, datasets } from "virtual:datasets";
+import type { Dataset } from "../shared/dataset";
 import { ClientMessageSchema, CLOSE_REFUSED, PassSchema, type JoinRoomResult, type RoomPeek } from "../shared/protocol";
 import type { Settings } from "../shared/rules";
+import { makeLog, requestIdOf } from "./log";
 import { type Outgoing, RoomCore, type RoomCoreDeps, type SavedRoom } from "./room-core";
 
 type Stored = { saved: SavedRoom; touchedAt: number };
+/** ルームを作ったときのデータセットとその版。作るときに1回だけ置き、新しい版を上げてもこのルームはこれを使い続ける。 */
+type StoredData = { version: string; datasets: readonly Dataset[] };
 /** 接続に持たせる参加証。メッセージのたびに確かめる。 */
 type Who = { memberId: string; token: string };
 
 /** 届いたメッセージ。JSON の文字列でなければ捨てる。 */
 const IncomingSchema = v.pipe(v.string(), v.parseJson(), ClientMessageSchema);
-const deps: RoomCoreDeps = { datasets, dataVersion, now: Date.now, newId: () => crypto.randomUUID() };
+const depsFor = (datasets: readonly Dataset[]): RoomCoreDeps => ({
+  datasets,
+  now: Date.now,
+  newId: () => crypto.randomUUID(),
+});
 /** 接続に付ける札。参加証のメンバーの ID の形（64 文字まで）でなければ付けない（札は 256 文字まで）。 */
 const memberTag = (memberId: string) => `member:${memberId}`;
 
@@ -32,9 +40,10 @@ export class Room extends Server<Env> {
   // 休止から起きるたびに呼ばれる。締切時刻を過ぎていれば RoomCore が締め切り、次の配信に載せる
   onStart(): void {
     const stored = this.ctx.storage.kv.get<Stored>("room");
-    if (!stored) return;
-    // データセットの版が今と違えば null（前のデータで始めたルームは続けない）
-    this.#core = RoomCore.restore(deps, stored.saved);
+    const data = this.ctx.storage.kv.get<StoredData>("data");
+    // データを一緒に置いていないルーム（置くようにする前に作ったもの）は続けない
+    if (!stored || !data) return;
+    this.#core = RoomCore.restore(depsFor(data.datasets), stored.saved);
     this.#touchedAt = stored.touchedAt;
   }
 
@@ -47,8 +56,17 @@ export class Room extends Server<Env> {
   onConnect(connection: Connection<Who>, ctx: ConnectionContext): void {
     const params = new URL(ctx.request.url).searchParams;
     const who = { memberId: params.get("memberId") ?? "", token: params.get("token") ?? "" };
-    if (!this.#core?.authenticate(who.memberId, who.token)) return connection.close(CLOSE_REFUSED, "refused");
+    if (!this.#core?.authenticate(who.memberId, who.token)) {
+      // 参加証そのものはログに入れない
+      makeLog(this.env, requestIdOf(ctx.request)).warn("room connection refused", {
+        room: this.name,
+        reason: this.#core ? "pass" : "noRoom",
+      });
+      return connection.close(CLOSE_REFUSED, "refused");
+    }
     connection.setState(who);
+    // 盤面を描くデータを局面より先に送る
+    connection.send(JSON.stringify(this.#core.data()));
     connection.send(JSON.stringify(this.#core.snapshot()));
   }
 
@@ -71,8 +89,14 @@ export class Room extends Server<Env> {
   /** この部屋番号でルームを作る。使われている番号なら false。 */
   create(settings: Settings): boolean {
     if (this.#core?.inUse(Date.now() - this.#touchedAt)) return false;
+    if (this.#core) {
+      // RPC にはリクエストがないので、requestId はその場で作る。サーバー関数のログとは room で突き合わせる
+      makeLog(this.env, crypto.randomUUID()).info("room replaced", { room: this.name, phase: this.#core.phase });
+    }
     for (const connection of this.getConnections()) connection.close(CLOSE_REFUSED, "replaced");
-    this.#core = RoomCore.create(deps, { code: this.name, settings });
+    // いま入っているデータセットをこのルームのものとして置く（保存は操作のたびだが、データは作るときだけ）
+    this.ctx.storage.kv.put<StoredData>("data", { version: dataVersion, datasets });
+    this.#core = RoomCore.create(depsFor(datasets), { code: this.name, settings });
     this.#commit([]);
     return true;
   }

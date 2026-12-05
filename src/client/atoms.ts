@@ -28,8 +28,8 @@ export type WinTier = "none" | "small" | "medium" | "large" | "jackpot";
 
 // ---- 元の値 ----
 
-/** この端末に入っているデータセットとその版。 */
-export const data = atom<{ version: string; datasets: readonly Dataset[] }>({ version: "", datasets: [] });
+/** ルームが使うデータセット。つないだときにルームから届く（答えは抜いてある）。 */
+export const data = atom<readonly Dataset[]>([]);
 /** サーバーが送った局面。 */
 export const snapshot = atom<RoomView | null>(null);
 /** この端末のメンバー。参加証から、store を作るときに入れる。 */
@@ -72,6 +72,8 @@ const songId = field("songId");
 export const played = field("played");
 export const playedSongIds = field("playedSongIds");
 export const deadline = field("deadline");
+/** 開示した曲の正解ワード。revealed のときだけ。 */
+const answers = field("answers");
 /** いまの局面。デモを開いているあいだはデモの局面（practicing、practiceRevealed）。 */
 export const stage = selectAtom(snapshot, (view) => view?.demo?.phase ?? view?.phase);
 
@@ -89,7 +91,7 @@ export const table = atom((get) => {
   if (current === "practicing" || current === "practiceRevealed") {
     return { demo: true, open: current === "practicing", dataset: DEMO_DATASET, song: DEMO_SONG };
   }
-  const dataset = datasetOf(get(data).datasets, get(artistId) ?? null);
+  const dataset = datasetOf(get(data), get(artistId) ?? null);
   return { demo: false, open: current === "betting", dataset, song: songOf(dataset, get(songId) ?? null) };
 });
 /** いまの曲だけ。局面が変わっても曲（またはデモの盤面）が同じなら同じものを返す。 */
@@ -105,12 +107,17 @@ export const bets = atom((get) => {
   const view = get(snapshot);
   return (view?.demo ? view.demo.bets : view?.bets) ?? NO_BETS;
 });
-/** 開示の結果。賭けと曲から決まるので、開示のあと（デモの開示も）に端末で出す。開示の前は null。 */
+/**
+ * 開示の結果。賭けと曲から決まるので、開示のあと（デモの開示も）に端末で出す。開示の前は null。
+ * 本番の曲の答えは端末のデータセットにないので、開示の局面に載った正解ワードを使う。
+ */
 export const result = atom((get) => {
   const current = get(stage);
   const { dataset, song } = get(tune);
-  if ((current !== "revealed" && current !== "practiceRevealed") || !dataset || !song) return null;
-  return settleRound(get(bets), dataset, song);
+  if (!dataset || !song) return null;
+  if (current === "practiceRevealed") return settleRound(get(bets), dataset, song);
+  const revealed = get(answers);
+  return current === "revealed" && revealed ? settleRound(get(bets), dataset, { ...song, answers: revealed }) : null;
 });
 
 /** チームと、いま使える残高。デモ中は練習用の残高になる。 */
@@ -230,12 +237,6 @@ export const screen = atom((get): Screen | null => {
   }
 });
 
-/** サーバーと端末でデータセットの版が違う。読み込み直してもらう。 */
-export const dataStale = atom((get) => {
-  const view = get(snapshot);
-  return view !== null && view.dataVersion !== get(data).version;
-});
-
 // ---- 操作 ----
 
 // 同じ文や同じカードでも出し直せるよう、知らせと却下に番号を付ける
@@ -285,6 +286,9 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
   const settle = (opId: string) =>
     set(pendingOps, (ops) => (ops.some((op) => op.opId === opId) ? ops.filter((op) => op.opId !== opId) : ops));
   switch (message.type) {
+    case "room.data":
+      set(data, message.datasets);
+      break;
     case "room.snapshot": {
       // つないだ直後の局面が正。入っていない返事待ちは届いていないので、手元へ戻す。
       if (get(connection) !== "live") set(pendingOps, []);

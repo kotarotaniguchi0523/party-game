@@ -1,6 +1,5 @@
 import { Provider, useAtomValue } from "jotai/react";
 import { useEffect, useState } from "react";
-import { Button } from "react-aria-components";
 import * as atoms from "../client/atoms";
 import { unlockAudio } from "../client/effects/sound";
 import { openRoom } from "../client/session";
@@ -24,9 +23,10 @@ export function Room({ pass, onRefused }: { pass: Pass; onRefused: () => void })
       if (room.store.get(atoms.connection) === "refused") onRefused();
     });
     setStore(room.store);
-    // 再読み込みで参加ボタンを通らなかった端末も、最初のタップで音を出せるようにする。
+    // 再読み込みで参加ボタンを通らなかった端末も、タップで音を出せるようにする。
+    // 画面のロックやほかのアプリから戻ると音が止まる（iPhone は interrupted）ので、一度きりにせずタップのたびに確かめる。
     // タッチの pointerdown は「ユーザーの操作」に数えられないので、click で受ける
-    addEventListener("click", unlockAudio, { once: true });
+    addEventListener("click", unlockAudio);
     return () => {
       unsubscribe();
       room.close();
@@ -49,7 +49,6 @@ function Connecting() {
 function Game() {
   const screen = useAtomValue(atoms.screen);
   const connection = useAtomValue(atoms.connection);
-  const stale = useAtomValue(atoms.dataStale);
   if (!screen) return <Connecting />;
   return (
     <div className="app">
@@ -59,14 +58,6 @@ function Game() {
           <p className="banner warn" role="status">
             つなぎ直しています
           </p>
-        )}
-        {stale && (
-          <div className="banner info" role="status">
-            新しい版のデータがあります。読み込み直してください
-            <Button className="button small plain" onPress={() => location.reload()}>
-              読み込み直す
-            </Button>
-          </div>
         )}
       </div>
       <Notice />

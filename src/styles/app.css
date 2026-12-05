@@ -693,11 +693,6 @@ button {
   color: #2b1800;
 }
 
-.banner.info {
-  background: #dfeaff;
-  color: #10244a;
-}
-
 .notice-region {
   position: fixed;
   top: calc(env(safe-area-inset-top) + 60px);

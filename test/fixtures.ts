@@ -39,7 +39,7 @@ export const datasets = [artistA, artistB];
 export function testDeps(sets: readonly Dataset[] = datasets) {
   const clock = { now: 1_000_000 };
   let ids = 0;
-  const deps: RoomCoreDeps = { datasets: sets, dataVersion: "test-1", now: () => clock.now, newId: () => `id${++ids}` };
+  const deps: RoomCoreDeps = { datasets: sets, now: () => clock.now, newId: () => `id${++ids}` };
   return { deps, clock };
 }
 

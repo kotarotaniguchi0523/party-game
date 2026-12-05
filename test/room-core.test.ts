@@ -1,13 +1,22 @@
 import { describe, expect, it } from "vite-plus/test";
 import { RoomCore, type Outgoing } from "../src/server/room-core";
-import { songOf } from "../src/shared/dataset";
+import { songOf, withoutAnswers } from "../src/shared/dataset";
 import { settleRound } from "../src/shared/payout";
 import type { AdminAction, ClientMessage, RoomView } from "../src/shared/protocol";
-import { DEFAULT_SETTINGS, GRACE_MS, MAX_MEMBERS, RESCUE_COINS, type Chip } from "../src/shared/rules";
+import {
+  DEFAULT_SETTINGS,
+  DEMO_COINS,
+  GRACE_MS,
+  MAX_MEMBERS,
+  NICKNAME_MAX,
+  RESCUE_COINS,
+  type Chip,
+} from "../src/shared/rules";
 import {
   admin,
   artistA,
   bettingRoom,
+  datasets,
   createRoom,
   hostGo,
   joinAs,
@@ -101,6 +110,17 @@ describe("参加と開始", () => {
     const { core } = createRoom();
     joinAs(core, "あいうえおかきくけこさし", "t1");
     expect(nicknameOf(core, joinAs(core, "あいうえおかきくけこさし", "t1"))).toBe("あいうえおかきくけこさ2");
+  });
+
+  it("番号を付けるために削るとき、絵文字を途中で割らない", () => {
+    const { core } = createRoom();
+    const name = "😀😀😀😀😀😀";
+    const first = nicknameOf(core, joinAs(core, name, "t1"))!;
+    const second = nicknameOf(core, joinAs(core, name, "t1"))!;
+    expect(first).toBe(name);
+    expect(second).toBe("😀😀😀😀😀2");
+    expect(second.isWellFormed()).toBe(true);
+    expect(second.length).toBeLessThanOrEqual(NICKNAME_MAX);
   });
 
   it("設定は変えた項目だけを受け取り、ほかの項目は残す。満員のルームには入れない", () => {
@@ -204,6 +224,23 @@ describe("1曲の流れ", () => {
     });
     expect(coinsOf(view)).toEqual({ t1: 1000 - 150 + 920, t2: 500, t3: 1000 });
     expect(view.bets).toHaveLength(3);
+  });
+
+  it("正解ワードは開示の局面でだけ載せ、取り消しや次の曲では消す。端末に渡すデータセットに答えはない", () => {
+    const room = bettingRoom();
+    const { core, go } = room;
+    expect(core.data()).toEqual({ type: "room.data", datasets: datasets.map(withoutAnswers) });
+    expect(JSON.stringify(core.data())).not.toContain('a-summer","a-bike');
+    expect(core.view().answers).toBeNull();
+    lock(room);
+    expect(core.view().answers).toBeNull();
+    go({ kind: "reveal" });
+    expect(core.view().answers).toEqual(["a-summer", "a-bike"]);
+    go({ kind: "undo" });
+    expect(core.view().answers).toBeNull();
+    go({ kind: "reveal" });
+    go({ kind: "nextSong", songId: "a2" });
+    expect(core.view().answers).toBeNull();
   });
 
   it("締切時刻から3秒の猶予のうちは受け付け、過ぎて届いたものは締めてから却下する", () => {
@@ -488,7 +525,7 @@ describe("デモ", () => {
     expect(core.view().phase).toBe("locked");
   });
 
-  it("デモ中は本番を進める操作とチーム追加を却下し、デモの操作は局面が合うときだけ受け付ける", () => {
+  it("待機のデモ中は本番を進める操作も、チーム追加も取り消しも却下し、デモの操作は局面が合うときだけ受け付ける", () => {
     const { core, alice, go } = startedRoom();
     expect(types(go({ kind: "demoReveal" }))).toEqual(["admin.rejected"]);
     expect(types(go({ kind: "demoEnd" }))).toEqual(["admin.rejected"]);
@@ -499,6 +536,8 @@ describe("デモ", () => {
         { kind: "end" },
         { kind: "changeArtist", artistId: "artist-b" },
         { kind: "startGame" },
+        { kind: "addTeam" },
+        { kind: "undo" },
         { kind: "demoStart" },
         { kind: "demoRetry" },
       ] as const) {
@@ -511,6 +550,43 @@ describe("デモ", () => {
     expect(core.view().demo?.phase).toBe("practiceRevealed");
     core.handle(alice, { type: "member.update", nickname: "改名" });
     expect(core.view().members[0]!.nickname).toBe("アリス");
+  });
+
+  it("開示から入ったデモの中でも開示を取り消せる。デモは開いたまま、下の局面だけ受付終了に戻る（例外45）", () => {
+    const room = bettingRoom();
+    const { core, alice, go } = room;
+    core.handle(alice, place("a:1", "a-bike", 100));
+    lock(room);
+    const locked = core.view();
+    go({ kind: "reveal" });
+    go({ kind: "demoStart" });
+    go({ kind: "demoReveal" });
+    const demo = core.view().demo;
+
+    go({ kind: "undo" });
+    expect(core.view()).toMatchObject({ phase: "locked", version: locked.version + 2, demo, answers: null });
+    expect(coinsOf(core.view())).toEqual(coinsOf(locked));
+    // 受付終了に戻ったあとは、デモの中から本番を進めない
+    expect(types(go({ kind: "reveal" }))).toEqual(["admin.rejected"]);
+    expect(types(go({ kind: "undo" }))).toEqual(["admin.rejected"]);
+    go({ kind: "demoEnd" });
+    expect(withoutVersion(core.view())).toEqual(withoutVersion(locked));
+    go({ kind: "reveal" });
+    expect(core.view().phase).toBe("revealed");
+  });
+
+  it("ロビーのデモ中もチームを足せ、足したチームにも練習用のコインを配る（決定18）", () => {
+    const { core, alice, go } = lobbyRoom();
+    go({ kind: "demoStart" });
+    go({ kind: "addTeam" });
+    expect(core.view().teams.map((t) => t.id)).toEqual(["t1", "t2", "t3", "t4"]);
+    expect(core.view()).toMatchObject({ version: 0, demo: { phase: "practicing", coins: { t4: DEMO_COINS } } });
+    core.handle(alice, { type: "member.update", teamId: "t4" });
+    expect(types(core.handle(alice, place("d:1", "d1", 100)))).toEqual(["bet.applied"]);
+    expect(core.view().demo?.coins.t4).toBe(DEMO_COINS - 100);
+    go({ kind: "demoReveal" });
+    go({ kind: "demoRetry" });
+    expect(core.view().demo?.coins).toEqual({ t1: DEMO_COINS, t2: DEMO_COINS, t3: DEMO_COINS, t4: DEMO_COINS });
   });
 
   it("曲名表示から締切まではデモを開けない", () => {
@@ -540,7 +616,7 @@ describe("保存と復元", () => {
   /** JSON を通して復元し、表示と、続けて同じ操作をしたときの結果が元と同じかを確かめる。 */
   function expectSameAfterRestore(room: ReturnType<typeof startedRoom>, next: ClientMessage, by = room.host) {
     const saved = JSON.parse(JSON.stringify(room.core.save()));
-    const restored = RoomCore.restore(room.deps, saved)!;
+    const restored = RoomCore.restore(room.deps, saved);
     expect(restored.view()).toEqual(room.core.view());
     expect(restored.save()).toEqual(saved);
     expect(restored.alarmAt()).toBe(room.core.alarmAt());
@@ -590,30 +666,40 @@ describe("保存と復元", () => {
     const saved = JSON.parse(JSON.stringify(room.core.save()));
 
     room.clock.now = room.core.alarmAt()! - 1;
-    expect(RoomCore.restore(room.deps, saved)!.view().phase).toBe("betting");
+    expect(RoomCore.restore(room.deps, saved).view().phase).toBe("betting");
 
     room.clock.now = room.core.alarmAt()!;
-    const restored = RoomCore.restore(room.deps, saved)!;
+    const restored = RoomCore.restore(room.deps, saved);
     expect(restored.view()).toMatchObject({ phase: "locked", deadline: null, bets: [expect.anything()] });
     expect(restored.alarmAt()).toBeNull();
     expect(types(restored.deadline())).toEqual(["room.snapshot"]);
     expect(restored.deadline()).toEqual([]);
 
-    const other = RoomCore.restore(room.deps, saved)!;
+    const other = RoomCore.restore(room.deps, saved);
     expect(types(other.handle(room.bob, place("b:1", "a-bike", 10)))).toEqual(["room.snapshot", "bet.rejected"]);
 
     // 司会者の操作が通れば、その結果の全員へのスナップショット1つだけを返す。断られたら締めた分も添える
-    const host = RoomCore.restore(room.deps, saved)!;
+    const host = RoomCore.restore(room.deps, saved);
     const go = hostGo(host, room.alice);
     expect(types(go({ kind: "betStart" }))).toEqual(["room.snapshot", "admin.rejected"]);
     expect(types(go({ kind: "reveal" }))).toEqual(["room.snapshot"]);
     expect(host.phase).toBe("revealed");
   });
 
-  it("データセットの版が変わっていたら戻さない", () => {
-    const room = startedRoom();
-    const saved = room.core.save();
-    expect(RoomCore.restore(testDeps().deps, saved)).not.toBeNull();
-    expect(RoomCore.restore({ ...room.deps, dataVersion: "test-2" }, saved)).toBeNull();
+  it("ルームは作ったときのデータセットで戻すので、新しい版のデータが入っても続けられる（例外30）", () => {
+    const room = bettingRoom();
+    room.core.handle(room.alice, place("a:1", "a-bike", 100));
+    // DO にはルームと一緒に、作ったときのデータセットを置いている
+    const stored = JSON.parse(JSON.stringify({ saved: room.core.save(), datasets }));
+    // 新しい版では曲A1 がなくなり、新しいルームはそちらを使う
+    const next = [{ ...artistA, songs: [{ id: "a9", title: "新曲", answers: ["a-sky"] }] }];
+    expect(createRoom(DEFAULT_SETTINGS, next).core.data()).toMatchObject({ datasets: [{ songs: [{ id: "a9" }] }] });
+
+    const { deps, clock } = testDeps(stored.datasets);
+    const restored = RoomCore.restore(deps, stored.saved);
+    lock({ core: restored, clock });
+    hostGo(restored, room.alice)({ kind: "reveal" });
+    expect(restored.view()).toMatchObject({ phase: "revealed", songId: "a1", answers: ["a-summer", "a-bike"] });
+    expect(restored.view().teams[0]!.coins).toBe(1000 - 100 + 1400);
   });
 });

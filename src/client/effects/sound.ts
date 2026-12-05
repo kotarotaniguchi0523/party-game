@@ -17,10 +17,10 @@ function output() {
   return { context, master };
 }
 
-/** タップの中で呼ぶ。 */
+/** タップの中で呼ぶ。止まっていれば（suspended、iPhone の interrupted）鳴らせるように戻す。 */
 export function unlockAudio() {
   const { context } = output();
-  if (context.state === "suspended") void context.resume();
+  if (context.state !== "running") void context.resume();
 }
 
 function noiseBuffer(context: AudioContext) {

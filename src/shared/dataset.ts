@@ -80,3 +80,9 @@ export const datasetOf = (datasets: readonly Dataset[], artistId: string | null)
 
 export const songOf = (dataset: Dataset | undefined, songId: string | null): Song | undefined =>
   dataset?.songs.find((song) => song.id === songId);
+
+/** 端末に渡す形。答えは開示のときに局面で送るので、曲の答えを空にする。 */
+export const withoutAnswers = (dataset: Dataset): Dataset => ({
+  ...dataset,
+  songs: dataset.songs.map((song) => ({ ...song, answers: [] })),
+});

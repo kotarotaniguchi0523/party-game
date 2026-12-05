@@ -55,8 +55,13 @@ const team = (index: number) => ({ id: `t${index + 1}`, name: `チーム${index 
 function uniqueName(members: readonly Member[], teamId: string, nickname: string): string {
   const taken = new Set(members.filter((m) => m.teamId === teamId).map((m) => m.nickname));
   let name = nickname;
-  // 番号を付けても文字数の上限に収まるよう、元の名前の後ろを削る
-  for (let n = 2; taken.has(name); n++) name = `${nickname.slice(0, NICKNAME_MAX - String(n).length)}${n}`;
+  for (let n = 2; taken.has(name); n++) {
+    // 番号を付けても文字数の上限（UTF-16 の単位で数える）に収まるよう、元の名前の後ろを削る。
+    // 絵文字を途中で割らないよう、1文字（コードポイント）ずつ削る
+    const chars = Array.from(nickname);
+    while (chars.join("").length + String(n).length > NICKNAME_MAX) chars.pop();
+    name = `${chars.join("")}${n}`;
+  }
   return name;
 }
 

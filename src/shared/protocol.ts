@@ -1,4 +1,5 @@
 import * as v from "valibot";
+import type { Dataset } from "./dataset";
 import { ChipSchema, NicknameSchema, RoomCodeSchema, SettingsSchema, type Settings } from "./rules";
 
 export type Phase = "lobby" | "waiting" | "titleShown" | "betting" | "locked" | "revealed" | "finished" | "closed";
@@ -28,8 +29,6 @@ export type RoomView = {
   code: string;
   /** 局面か歌手が変わるたびに1つ上がる。司会者の操作の二重押しを防ぐ。 */
   version: number;
-  /** サーバーに入っているデータセットの版。端末の版と違えば読み込み直してもらう。 */
-  dataVersion: string;
   phase: Phase;
   settings: Settings;
   teams: Team[];
@@ -45,6 +44,8 @@ export type RoomView = {
   deadline: number | null;
   /** いまの曲に置かれたチップ（betting、locked、revealed）。 */
   bets: Bet[];
+  /** いまの曲の正解ワードの ID。revealed のときだけ（端末のデータセットには答えがない）。 */
+  answers: string[] | null;
   /** finished と closed のときだけ。 */
   final: FinalStats | null;
   /** デモを開いているあいだだけ。下にある本番の局面は変わらない。 */
@@ -59,6 +60,8 @@ export type BetRejectReason = "insufficient" | "closed" | "notYours" | "invalid"
 export type AdminRejectReason = "stale" | "invalid";
 
 export type ServerMessage =
+  /** ルームが使うデータセット（答えは抜いてある）。つないだときに、最初の局面より先に送る。 */
+  | { type: "room.data"; datasets: Dataset[] }
   | { type: "room.snapshot"; serverNow: number; view: RoomView }
   | { type: "bet.applied"; op: BetOp; teamId: string; coins: number; demo: boolean }
   | { type: "bet.rejected"; opId: string; reason: BetRejectReason }

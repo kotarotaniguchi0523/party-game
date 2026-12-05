@@ -8,7 +8,7 @@ import { formatDelta, teamStyle } from "./team";
 export function FinalResult() {
   const view = useAtomValue(atoms.snapshot)!;
   const ranking = useAtomValue(atoms.ranking);
-  const { datasets } = useAtomValue(atoms.data);
+  const datasets = useAtomValue(atoms.data);
   const winners = ranking.filter(({ rank }) => rank === 1);
   const teamName = (id: string) => view.teams.find((team) => team.id === id)?.name ?? "";
   const bestHit = view.final?.bestHit;

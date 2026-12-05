@@ -6,7 +6,7 @@ import { datasetsPlugin } from "./scripts/datasets-plugin.ts";
 
 export default defineConfig({
   plugins: [
-    // 検査を通ったデータセットを virtual:datasets として画面と Worker の両方に埋め込む
+    // 検査を通ったデータセットを virtual:datasets として Worker に埋め込む（画面からは読まない）
     datasetsPlugin(),
     // Worker の設定は cloudflare.config.ts から読む。Start のサーバー側（ssr）を Worker の中で動かす
     cloudflare({ viteEnvironment: { name: "ssr" } }),

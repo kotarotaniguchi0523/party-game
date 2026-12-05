@@ -13,13 +13,14 @@ Dec 4, 2026 · @谷口昂太郎
 > - メッセージはスナップショット方式にした。賭け以外が変わるたびに、同じ `room.snapshot` を全員に配る。
 > - 音は @pixi/sound を使わず、Web Audio でその場で作る。PixiJS 8 はコインの雨のときだけ遅れて読み込む。
 > - 公開は GitHub Actions ではなく Cloudflare の GitHub 連携（Workers Builds）で、main に入ると本番へ出る。CI は検査だけ。
-> - データセットは `src/data/*.json` を Vite の仮想モジュール `virtual:datasets` でビルドに埋め込む。R2 がまだ使えないので、いまは架空のサンプルを置いている。
+> - データセットは `src/data/*.json` を Vite の仮想モジュール `virtual:datasets` で Worker のビルドに埋め込む（画面には入れない）。R2 がまだ使えないので、いまは架空のサンプルを置いている。
+> - ルームは作ったときのデータセットを Durable Object に置いて使い続ける。端末にはつないだときに答えを抜いて `room.data` で渡し、正解ワードは開示の局面（`view.answers`）でだけ送る。
 > - 端末の atom は `src/client/atoms.ts` の1つのファイルにまとめ、`atoms.xxx` と書く（名前に `Atom` を付けない）。
 > - サーバーの中を RoomCore、ルームの機械、デモの機械、賭けの台帳に分け、12章のフォルダ構成を実際の形にした。
 
 ## 1. 全体の形
 
-画面とサーバー関数（TanStack Start）、WebSocket（PartyServer）、ルームの Durable Object を1つの Worker にまとめる。データセットはビルドのときに画面と Worker に埋め込み、元のファイルは R2 に置く（R2 をまだ有効にしていないので、いまはリポジトリの架空のサンプル）。Hono は使わない（12/4 決定）。すべて Cloudflare の無料プランで動かす。
+画面とサーバー関数（TanStack Start）、WebSocket（PartyServer）、ルームの Durable Object を1つの Worker にまとめる。データセットはビルドのときに Worker に埋め込み（ルームは作ったときのものを自分で持ち、端末へは答えを抜いて渡す）、元のファイルは R2 に置く（R2 をまだ有効にしていないので、いまはリポジトリの架空のサンプル）。Hono は使わない（12/4 決定）。すべて Cloudflare の無料プランで動かす。
 
 ```mermaid
 flowchart LR
@@ -41,7 +42,7 @@ flowchart LR
     Start["TanStack Start（共通のミドルウェア、画面、サーバー関数）"]
     subgraph DO["Room（Durable Object、ルームごと）"]
       Core["RoomCore（ルームとデモの機械、賭けの台帳）"]
-      SQL[("SQLite（KV の room）")]
+      SQL[("SQLite（KV の room と data）")]
       Alarm["アラーム（締め切り）"]
     end
     Entry -->|"/parties/*"| Party
@@ -63,7 +64,7 @@ flowchart LR
 - **Worker は1つ:** 入口は自前の `src/server.ts` で、パスで振り分けるだけにする。`/parties/*`（WebSocket）は `src/server/party.ts` の `routeParty` が PartyServer の `routePartykitRequest` でルームの Durable Object へつなぎ、残りはすべて TanStack Start に渡す。ルームを作る、のぞく、参加するは TanStack Start のサーバー関数で受ける。ルームの Durable Object のクラスもここから書き出す。事前生成したページと JS・CSS は静的ファイルとして配るので、Worker のリクエスト数を使わない。データセットはビルドで埋め込み、Worker は R2 を読み書きしないので、R2 のバインディングは要らない。
 - **Hibernation:** WebSocket は Hibernation API を使い（`static options = { hibernate: true }`）、待っている間は稼働時間として数えない。
 - **RoomCore を分ける:** 進行のルール（ルームの機械、デモの機械、賭けの台帳、締め切りの確かめ）は Durable Object に依存しない純粋なクラス `RoomCore`（`src/server/room-core.ts`）に置く。時計と ID の作り方は外から渡す。Durable Object（`src/server/room.ts`）は WebSocket と保存とアラームをつなぐ薄い橋にする。こうすると、ルールのテストが Node だけで速く回る（9章）。
-- **端末は表示に専念:** 端末は届いた局面を Jotai に入れて画面を出す。払い戻しはサーバーが計算して残高に入れ、端末は同じ式（`src/shared/payout.ts`）で開示の結果の表示を作る。演出は端末の中で完結し、サーバーを通るのは参加、局面の切り替え、タップ1回ごとの賭けだけ。
+- **端末は表示に専念:** 端末は届いた局面を Jotai に入れて画面を出す。払い戻しはサーバーが計算して残高に入れ、端末は同じ式（`src/shared/payout.ts`）で、開示の局面に載った正解ワードから開示の結果の表示を作る。演出は端末の中で完結し、サーバーを通るのは参加、局面の切り替え、タップ1回ごとの賭けだけ。
 
 ### 呼び出しの分け方（12/4）
 
@@ -334,15 +335,15 @@ Hono をやめたあと、PR #1 と前の案の仕組みをどこに置くかを
 | メッセージの確認 | Valibot | API と WebSocket のメッセージの形を、端末とサーバーで同じ定義で確かめる |
 | 演出 | PixiJS 8（コインの雨だけ、遅れて読む）、Web Audio API、CSS と Web Animations API | 大量のコイン、その場で作る効果音、チップが飛んで積もる小さな動き |
 | 端末への保存 | ブラウザ標準の HTTP キャッシュ、localStorage | 画面のファイル、参加証。PWA は作らない |
-| API | TanStack Start のサーバー関数（画面からの POST） | データセットは API を通さず、ビルドに埋め込む。ルームを作る、のぞく、参加するは画面から関数として呼ぶ |
+| API | TanStack Start のサーバー関数（画面からの POST） | データセットは API を通さず、Worker のビルドに埋め込み、端末へはルームが WebSocket で渡す。ルームを作る、のぞく、参加するは画面から関数として呼ぶ |
 | 同期 | Durable Objects（SQLite）、WebSocket Hibernation API、PartyServer、PartySocket | ルームごとの局面、賭け、点数 |
-| データ | `src/data/*.json` をビルドに埋め込む（`virtual:datasets`）。元のファイルは R2 | 歌手ごとのデータセットのJSON。R2 をまだ有効にしていないので、いまは架空のサンプル |
+| データ | `src/data/*.json` を Worker のビルドに埋め込む（`virtual:datasets`）。ルームは作ったときのものを Durable Object に置く。元のファイルは R2 | 歌手ごとのデータセットのJSON。R2 をまだ有効にしていないので、いまは架空のサンプル |
 | ビルドと公開 | Cloudflare の GitHub 連携（Workers Builds）、Vite+（`vp`）、`cf`、`@cloudflare/vite-plugin`、TanStack Start の事前生成 | 画面と Worker を1回のビルドで作り、1つの Worker として出す。GitHub Actions は検査だけ |
 | 開発環境 | Node 24、pnpm 12.26、Vite+ 1.9 | コマンドは `vp` にまとめる（9章） |
 
 ### TanStack Start での組み立て
 
-- **ビルド時のデータ:** `src/data/*.json` を、Vite の仮想モジュール `virtual:datasets`（`scripts/datasets-plugin.ts`）がビルドのときに Valibot で検査し、`datasets` と `dataVersion` として画面と Worker の両方に埋め込む（だめならビルドを止める）。ルームの Durable Object も同じものを読むので、画面と判定のデータの版がそろう。R2 から取ってくる手順は8章。
+- **ビルド時のデータ:** `src/data/*.json` を、Vite の仮想モジュール `virtual:datasets`（`scripts/datasets-plugin.ts`）がビルドのときに Valibot で検査し、`datasets` と `dataVersion` として Worker に埋め込む（だめならビルドを止める）。画面からは読まない（答えを端末に配らないため）。ルームの Durable Object は作ったときにこれを自分の KV（キー `data`）に置き、そのルームではずっとそれを使う。端末にはつないだときに答えを抜いて `room.data` で渡すので、盤面と判定のデータはいつもそのルームのものにそろう。R2 から取ってくる手順は8章。
 - **事前生成:** `tanstackStart({ prerender: { enabled: true } })` で、データで決まるページを HTML にする。経路に変数があるページ（`/room/$code` など）は対象にならない。
 - **ゲームの画面:** ルームとゲームの経路は `ssr: false`。PixiJS と WebSocket は端末でしか動かないため。
 - **Cloudflare への載せ方:** 設定は Vite+ の `defineConfig`（`vite-plus` から読む）に、`datasetsPlugin()`、`@cloudflare/vite-plugin`（`viteEnvironment: { name: "ssr" }`）、`tanstackStart()`、`@vitejs/plugin-react` を並べる。Worker の設定は `cloudflare.config.ts`（`cf` の形）に書き、プラグインがそこから読む。
@@ -365,7 +366,7 @@ Hono をやめたあと、PR #1 と前の案の仕組みをどこに置くかを
 | API の呼び出し | TanStack Start のサーバー関数（`createServerFn`） | 0KB（Start に含まれる） | 画面のコードから関数として呼べ、引数と戻り値に型が付く | 既定は GET なので POST を明示する |
 | メッセージの確認 | Valibot 1.6 | 約1KB〜 | 使う関数だけが入る。Standard Schema で TanStack Start のサーバー関数と XState の両方に渡せる | エラーの文言は自前で日本語にする |
 | コインの大量演出 | PixiJS 8.23 | 169KB | WebGL で大量のコインを描ける。1枚の canvas を命令で動かす | `@pixi/react` は使わない。コインの雨を出すときに `import()` で遅れて読み込む（`src/client/effects/coins.ts`） |
-| 音 | Web Audio API（ブラウザ標準） | 0KB | 音源のファイルを持たず、その場で作る（`src/client/effects/sound.ts`）。音源の入手先が未決のため | iPhone は最初のタップまで鳴らないので、参加ボタンか最初のクリックで解除する |
+| 音 | Web Audio API（ブラウザ標準） | 0KB | 音源のファイルを持たず、その場で作る（`src/client/effects/sound.ts`）。音源の入手先が未決のため | iPhone は最初のタップまで鳴らず、画面のロックやほかのアプリから戻ると止まる（interrupted）ので、参加ボタンとクリックのたびに、止まっていれば戻す |
 | 動きの手触り | CSS と Web Animations API | 0KB | チップが飛んで積もる動きは数が少なく、ブラウザで足りる | 物足りなければ Motion の軽い版を足す |
 
 ## 3. 端末の状態管理（Jotai を入れる、12/4）
@@ -380,8 +381,8 @@ atom はすべて `src/client/atoms.ts` の1つのファイルに置き、ほか
 
 | atom | 種類 | 中身 |
 | --- | --- | --- |
-| `atoms.data` | 元の値 | この端末に入っているデータセットとその版（`virtual:datasets` から） |
-| `atoms.snapshot` | 元の値 | サーバーが送った局面（`room.snapshot` の `view`。局面、版番号、チームと残高、メンバー、全チームの賭け、締切時刻、デモ） |
+| `atoms.data` | 元の値 | ルームが使うデータセット（つないだときに `room.data` で届く。答えは抜いてある） |
+| `atoms.snapshot` | 元の値 | サーバーが送った局面（`room.snapshot` の `view`。局面、版番号、チームと残高、メンバー、全チームの賭け、締切時刻、開示した曲の正解ワード、デモ） |
 | `atoms.myId` | 元の値 | この端末のメンバーの ID（参加証から） |
 | `atoms.clockOffset` | 元の値 | サーバーの時計とのずれ（`serverNow` から測る） |
 | `atoms.connection` | 元の値 | つながりの状態（6.3） |
@@ -394,7 +395,7 @@ atom はすべて `src/client/atoms.ts` の1つのファイルに置き、ほか
 | `atoms.outbox` | 元の値 | サーバーへの送り口（つないだときに差し替える） |
 | `atoms.phase`、`atoms.version`、`atoms.deadline` など | 作る値（`selectAtom`） | 局面の1項目。賭けだけが変わったときは描き直さない |
 | `atoms.table`、`atoms.board` | 作る値 | いま賭ける曲と盤面のワード（デモ中は練習の盤面） |
-| `atoms.bets`、`atoms.teams`、`atoms.result` | 作る値 | いまの曲の賭け、チームと残高、開示の結果（賭けと曲から端末で計算する。デモ中は練習用のもの） |
+| `atoms.bets`、`atoms.teams`、`atoms.result` | 作る値 | いまの曲の賭け、チームと残高、開示の結果（賭けと、局面に載った正解ワードから端末で計算する。デモ中は練習の曲から） |
 | `atoms.cardStack(wordId)` | 作る値（`atomFamily`） | そのカードに積むチップ。全チームの確定分と自分の返事待ちの分を合わせる |
 | `atoms.spendable` | 作る値 | 自チームの残高から、返事待ちの分を引いた額 |
 | `atoms.canBet` | 作る値 | チップを置けるか（live で、受付中で、メンバーである） |
@@ -402,7 +403,6 @@ atom はすべて `src/client/atoms.ts` の1つのファイルに置き、ほか
 | `atoms.ranking` | 作る値 | 全チームの順位 |
 | `atoms.myWin` | 作る値 | 開示した曲で自チームが増やしたコインと演出の段階 |
 | `atoms.screen` | 作る値 | 出す画面（6.6 の表） |
-| `atoms.dataStale` | 作る値 | サーバーと端末でデータの版が違う（読み込み直してもらう） |
 | `atoms.receive`、`atoms.placeBet`、`atoms.undoLast`、`atoms.updateMember`、`atoms.requestAdmin`、`atoms.admin` | 操作（書き込みだけの atom） | 届いたメッセージを入れる。画面からの操作を送る |
 
 - **正はサーバー:** 端末は賭けの成否を決めない。`atoms.pendingOps` は見せ方のためだけにあり、`bet.applied` か `bet.rejected` が来たら消す。
@@ -421,13 +421,13 @@ atom はすべて `src/client/atoms.ts` の1つのファイルに置き、ほか
 6. **取り消し:** その端末が最後に置いたチップを1枚ずつ外す（要件定義書の F22、案）。サーバーは外すチップの操作番号を受け、置いたメンバー本人のものだけを外す（ほかの人のものは `notYours` で却下）。締め切り後は押せない。
 7. **締め切り:** BETスタートを受けた時刻に制限時間を足した時刻が締切時刻。サーバーは締切時刻から3秒の猶予まで受け付ける。猶予は画面に出さず、端末の残り時間は締切時刻で0になり、そこからタップを受け付けない。受け付けるかどうかは、サーバーに届いた時刻だけで決める。
 8. **時計のずれ:** サーバーは `room.snapshot` に `serverNow` を入れる。端末はずれを `atoms.clockOffset` に持ち、残り時間をそれで直す。
-9. **つなぎ直し:** 切れて戻ったら `room.snapshot` を受け取り、返事待ちの操作を消す。届いていた操作はスナップショットの賭けに入っているので積まれたまま見え、届いていなかった操作のチップは手元へ戻る。
+9. **つなぎ直し:** 切れて戻ったら `room.snapshot` を受け取り、返事待ちの操作を消す。届いていた操作はスナップショットの賭けに入っているので積まれたまま見え、届いていなかった操作のチップは手元へ戻る。スリープから戻ったスマホは、切れたことに気づかないまま「つながっている」と見せることがあるので、5秒より長く裏に回っていたときと、ネットワークが戻ったときは、自分からつなぎ直す。
 
 **通信量:** 5チーム×4人が20秒で1人10回タップしても、1曲でサーバーが受け取るメッセージは約200通。無料枠では受信20通を1リクエストと数えるので約10リクエストで、1日10万の枠に十分収まる。
 
 ## 5. シーケンス図
 
-登場するのは、スマホ（React と Jotai）、PartySocket、Worker（`routeParty` と TanStack Start のサーバー関数）、ルームの Durable Object（中の RoomCore）、R2。Worker が Durable Object へ渡すところは省き、必要なときだけ書く。サーバーから端末へは、賭けの結果（`bet.applied`、`bet.rejected`）と `admin.rejected` のほかは、すべて `room.snapshot` で届く（8章）。
+登場するのは、スマホ（React と Jotai）、PartySocket、Worker（`routeParty` と TanStack Start のサーバー関数）、ルームの Durable Object（中の RoomCore）、R2。Worker が Durable Object へ渡すところは省き、必要なときだけ書く。サーバーから端末へは、つないだときのデータセット（`room.data`）、賭けの結果（`bet.applied`、`bet.rejected`）と `admin.rejected` のほかは、すべて `room.snapshot` で届く（8章）。
 
 ### 5.1 ルームを作って参加する
 
@@ -452,6 +452,7 @@ sequenceDiagram
     W-->>B: 参加証（localStorage に保存）
     B->>R: WebSocket /parties/room/{code}（クエリに memberId と token。Origin、部屋番号、連打を確かめてからつなぐ）
     R->>R: onConnect で参加証を確かめる（合わなければ 4001 で閉じる）
+    R-->>B: room.data（ルームのデータセット。答えは抜く）
     R-->>B: room.snapshot（局面、版番号、serverNow）
   else ゲームが始まっている
     R-->>W: 参加不可（started）
@@ -558,7 +559,8 @@ sequenceDiagram
   H->>R: admin（expectedVersion、reveal）
   R->>R: 開示の前の残高と記録を取り消し用に残す
   R->>R: 払い戻しを計算し、残高に足す
-  R-->>E: room.snapshot（revealed、正解ワード、チームごとの払い戻しと増減）
+  R-->>E: room.snapshot（revealed、正解ワードの ID、払い戻しを足した残高）
+  E->>E: 賭けと正解ワードから結果を出す（settleRound）
   E->>E: PixiJS を読み込み、コインの雨と効果音、順位を更新
 ```
 
@@ -570,9 +572,16 @@ sequenceDiagram
   actor T as 端末
   participant S as PartySocket
   participant R as Room DO（RoomCore）
-  S-->>T: close（connection を reconnecting に、チップを押せなくする）
-  S->>R: 自動でつなぎ直す（同じクエリの参加証）
+  alt 切れた
+    S-->>T: close（connection を reconnecting に、チップを押せなくする）
+    S->>R: 自動でつなぎ直す（同じクエリの参加証）
+  else スリープから戻った（5秒より長く裏にいた）か、ネットワークが戻った
+    T->>T: connection を reconnecting に、チップを押せなくする
+    T->>S: reconnect（切れたことに気づいていなくても）
+    S->>R: つなぎ直す（同じクエリの参加証）
+  end
   R->>R: onConnect で参加証を確かめる
+  R-->>T: room.data（ルームのデータセット。答えは抜く）
   R-->>T: room.snapshot（いまの局面、版番号、serverNow）
   T->>T: pendingOps を消す
   T->>T: 届いていた操作はスナップショットの賭けに入っている。届いていない操作のチップは手元へ
@@ -613,8 +622,9 @@ sequenceDiagram
   M->>G: main にマージ（データだけを変えたときは Workers Build を再実行）
   G->>C: ビルドを始める
   C->>B: vp run pull-data（cf r2 objects list と get。R2 を有効にしたらビルドのコマンドに足す）
-  C->>C: vp run build（virtual:datasets が同じ検査をして埋め込む。事前生成）
+  C->>C: vp run build（virtual:datasets が同じ検査をして Worker に埋め込む。事前生成）
   C->>W: cf deploy --prebuilt（ゲームの最中には出さない）
+  Note over W: 動いているルームは作ったときのデータのまま。新しいデータはこのあと作ったルームから
 ```
 
 ## 6. 実装の状態遷移図
@@ -662,12 +672,18 @@ stateDiagram-v2
   practicing --> practicing: bet.place / bet.undo（練習用のコイン）
   practicing --> practiceRevealed: demoReveal
   practiceRevealed --> practicing: demoRetry（コインを配り直す）
+  practicing --> practicing: addTeam（ロビーのデモ中。足したチームにも練習用のコイン）
+  practiceRevealed --> practiceRevealed: addTeam（同じ）
   practicing --> [*]: demoEnd（RoomCore が捨てる）
   practiceRevealed --> [*]: demoEnd（RoomCore が捨てる）
 ```
 
 - デモの機械は別に持ち、練習用のコインと賭けは自分の context（本番と同じ賭けの台帳 `src/server/room-ledger.ts` の形）にだけ持つ。時間制限はない。終わったら捨てる。版番号は上げない。
-- デモ中は、司会者の操作のうちデモの操作以外を却下する（要件定義書の例外41、47）。ただしロビーで開いたデモからの開始（`startGame`）だけは、デモを閉じてから進める。ロビーからのデモ中も参加（`join`）を受け付ける。
+- デモ中は、司会者の操作のうちデモの操作以外を却下する（要件定義書の例外41、47）。ただし次の3つは本番の機械に通し、受け付けるかは本番の局面で決める。
+  - ロビーで開いたデモからの開始（`startGame`）。デモを閉じてから進める。
+  - 開示から入ったデモの中での開示の取り消し（`undo`、例外45）。デモは開いたまま、下の局面だけ locked に戻る。版番号はいつもどおり上がり、デモを終えると locked に戻る。locked の下では、デモを終えるまで本番は進めない。
+  - ロビーのデモ中のチームの追加（`addTeam`、決定18）。足したチームにも練習用のコインを配り、移ったメンバーも練習できる。
+- ロビーからのデモ中も参加（`join`）を受け付ける。
 
 ### 6.3 つながり（`atoms.connection`）
 
@@ -678,6 +694,7 @@ stateDiagram-v2
   syncing --> live: room.snapshot を受け取った
   live --> reconnecting: close
   syncing --> reconnecting: close（局面を受け取ったことがある）
+  live --> reconnecting: スリープから戻った、ネットワークが戻った（自分でつなぎ直す）
   reconnecting --> syncing: open（PartySocket が自動で）
   syncing --> refused: close 4001（参加証が合わない）
   live --> refused: close 4001（同じ部屋番号でルームが作り直された）
@@ -688,6 +705,7 @@ stateDiagram-v2
 - refused になったら参加証を消し、PartySocket もつなぎ直さず、参加の画面に戻す。
 - チップを押せるのは live のときだけ。reconnecting では画面の上に「つなぎ直しています」と出す。
 - live でないときに受け取ったスナップショットで、`atoms.pendingOps` を空にする（4章の9）。
+- 5秒より長く裏に回っていた端末が戻ったとき（`visibilitychange`）と、ネットワークが戻ったとき（`online`）は、refused でなければ reconnecting にして `socket.reconnect()` を呼ぶ。届いたスナップショットで返事待ちの操作と `atoms.adminBusy` が戻る。
 
 ### 6.4 チップ1枚の一生
 
@@ -742,7 +760,7 @@ stateDiagram-v2
 | locked | live | S4 盤面（BET受付終了） | S5（答えを開示、中断） |
 | revealed | live | S6 ラウンド結果 | S5（次の曲へ、最終結果へ、取り消し、歌手を変える、デモ） |
 | finished、closed | live | S7 最終結果 | S5（取り消し、もう一度遊ぶ、閉じる） |
-| デモ中 | live | S4 盤面に「練習」 | S5（デモの開示、やり直す、デモ終了） |
+| デモ中 | live | S4 盤面に「練習」 | S5（デモの開示、やり直す、デモ終了。下がロビーならチームを追加、開示なら開示の取り消し） |
 | どれでも | reconnecting | 直前の画面のまま | 上に「つなぎ直しています」、チップは押せない |
 
 ## 7. XState v6 で書くときの方針
@@ -751,7 +769,7 @@ stateDiagram-v2
 - **遷移は関数で書く:** `{ target, context }` を返す関数で書く。v6 では `assign` や文字列の遷移先がないので、v5 の例はそのまま使えない。配信は機械の中では出さず、RoomCore が遷移のあとの状態から作って返す（全員への `room.snapshot`、賭けの結果、司会者への却下）。
 - **行き先は書いたとおりに:** 分かれる遷移は `if` で分け、分かれた先ごとに違う状態へ移す。テストで、どの分かれ道を通ったかが状態で見分けられるようにするため（9章）。
 - **形は1か所:** メッセージ、参加証、設定、データセットの形は Valibot で1か所に定義し（`src/shared/protocol.ts`、`rules.ts`、`dataset.ts`）、ルームが受けるメッセージの検査、サーバー関数の引数、データセットの検査で同じものを使う。機械のイベントの型は XState の `types` で書く。
-- **休止から戻る:** 操作のたびに `{ saved, touchedAt }` を Durable Object の SQLite の KV（キー `room`）に書き、起きたら `resolveState` で戻す（`restoreActor` は使わない）。締切時刻も保存し、アラームで起こす。保存したデータの版がいま公開しているものと違えば、そのルームは捨てる。
+- **休止から戻る:** 操作のたびに `{ saved, touchedAt }` を Durable Object の SQLite の KV（キー `room`）に書き、起きたら `resolveState` で戻す（`restoreActor` は使わない）。締切時刻も保存し、アラームで起こす。作ったときのデータセットとその版は、作るときに1回だけ同じ KV（キー `data`）に置き、起きたらそれで機械を作り直す。新しいデータを公開しても、動いているルームは作ったときのデータを使い続ける（要件定義書の例外30）。`data` のないルーム（置くようにする前に作ったもの）は続けない。
 - **デモは別の機械:** 本番の状態と取り消しの履歴に触れない。
 - **取り消しは1段階:** 1つ前のスナップショットだけを持って戻す。
 - **版を固定する:** 6.0.0-beta.8 に固定し（^ を付けない）、使う API を少なく保つ。試験段階の `xstate/durable` は使わない。
@@ -779,7 +797,8 @@ stateDiagram-v2
 
 | 種類 | 向き | 中身 |
 | --- | --- | --- |
-| `room.snapshot` | サーバー → 全員（接続直後はつないだ端末へ） | `serverNow` と `view`（部屋番号、版番号、データの版、局面、設定、チームと残高、メンバー、歌手、曲、開示した曲の数、流した曲、締切時刻、いまの曲の賭け、最終結果、デモ）。開示の結果（正解と増減）は載せず、端末が賭けと手元のデータセットから同じ計算（`settleRound`）で出す。賭け以外が変わるたびに、同じものを全員へ |
+| `room.data` | サーバー → つないだ端末（`room.snapshot` より先に） | ルームが使うデータセット（作ったときのもの）。曲の答え（`answers`）は空にして送る（`src/shared/dataset.ts` の `withoutAnswers`）。歌手と曲の一覧、盤面はここから描く |
+| `room.snapshot` | サーバー → 全員（接続直後はつないだ端末へ） | `serverNow` と `view`（部屋番号、版番号、局面、設定、チームと残高、メンバー、歌手、曲、開示した曲の数、流した曲、締切時刻、いまの曲の賭け、開示した曲の正解ワードの ID（`answers`、revealed のときだけ。ほかは null）、最終結果、デモ）。払い戻しと増減は載せず、端末が賭けと正解ワードと `room.data` のオッズから同じ計算（`settleRound`）で出す。賭け以外が変わるたびに、同じものを全員へ |
 | `bet.applied` | サーバー → 全員 | 受け付けた操作（置いたチップか、取り消しの操作番号と外したチップの操作番号）、そのチームの新しい残高、デモかどうか。もう置かれたチップと同じ操作番号の `bet.place` には、送った端末にだけ同じものを返す |
 | `bet.rejected` | サーバー → 送った端末 | 却下した操作番号と理由（`insufficient`、`closed`、`notYours`、`invalid`） |
 | `admin.rejected` | サーバー → 送った端末 | いまの版番号と理由（`stale` は版番号が古い、`invalid` はいまはできない） |
@@ -820,7 +839,7 @@ stateDiagram-v2
 | `songs[].board` | その曲の盤面に並べるワードのID。なければ歌手のワード表全体を使う | 任意 |
 
 - 上げる前に手元で検査する: IDの重複、`answers` と `board` が `words` にないIDを指していないか、`board` があるとき `answers` がすべて `board` に入っているか、`odds` が1より大きい数か。ファイル名は `{歌手のID}.json` にそろえる（違えば検査で落ちる）。定義は `src/shared/dataset.ts` の Valibot の1つだけを使い、`vp run check-data <ファイル>`（`scripts/check-data.ts`）で確かめてから上げる。ビルドでも同じ検査をし、だめならビルドを止めて公開しない。
-- 正解ワードもそのまま端末に入る。身内のパーティーなので持たせてよい（要件定義書の未決事項13）。
+- 正解ワードは前もって端末に入れない。端末に渡すデータセットは答えを抜いたもので、開示したときにその曲の正解ワードの ID だけを局面に載せる（要件定義書の未決事項13 の「開示のときだけサーバーから送る」の方。「結果発表は正解ワードのIDだけを受け取れば、端末側で点数計算と演出ができる形にする」）。
 
 ### 保存先は R2（12/4 決定）
 
@@ -843,15 +862,15 @@ DATASETS_BUCKET=<バケット名> vp run pull-data   # R2 の中身で src/data 
 - **ログイン:** 手元は `cf auth login`。ビルドは Workers Builds の中で動くので、R2 を読む権限はそちらのトークンに要る（13章）。
 - **検査は上げる前とビルドの2回:** R2 は中身を見ずに保存するので、上げる前の検査を飛ばしても、ビルドで同じ検査をして止める。動いている版は前のデータのまま残る。
 - **再ビルド:** 上げたあとは、Cloudflare のダッシュボードで Workers Build を再実行するか、main にマージして出し直す。
-- **版番号:** 管理API が返すはずだった版番号はなくす。どれがいつ上がったかは、R2 の一覧の更新日時で分かる。ビルドに入っているデータの版は `dataVersion`（全データセットの中身から作る12文字のハッシュ）で、`room.snapshot` にも載る。
+- **版番号:** 管理API が返すはずだった版番号はなくす。どれがいつ上がったかは、R2 の一覧の更新日時で分かる。ビルドに入っているデータの版は `dataVersion`（全データセットの中身から作る12文字のハッシュ）で、ルームが作ったときに置くデータ（キー `data`）にも入れ、どの版で動いているルームかを確かめられるようにする。
 
 ### ビルド時の読み込み
 
 1. 手元で検査したデータセットを、cf CLI で R2 の `datasets/{artistId}.json` に上げる。
 2. ビルドの前に `vp run pull-data`（`scripts/pull-data.ts`、バケット名は環境変数 `DATASETS_BUCKET`）が、`cf r2 objects list` と `cf r2 objects get` で全歌手のデータセットを取ってきて、`src/data/` の JSON を置き換える。全部取れてから置き換えるので、途中で失敗してもいまのファイルが残る。R2 を有効にしたら、Workers Builds のビルドのコマンドの頭にこれを足す（いまは入っていない）。
-3. `vp run build` で画面と Worker を作る。Vite の仮想モジュール `virtual:datasets`（`scripts/datasets-plugin.ts`）が `src/data/*.json` を同じ定義で検査し、`datasets` と `dataVersion` として画面と Worker の両方に埋め込む。だめならビルドを止める。曲の一覧などを事前生成し、オッズもデータのまま埋め込む。
+3. `vp run build` で画面と Worker を作る。Vite の仮想モジュール `virtual:datasets`（`scripts/datasets-plugin.ts`）が `src/data/*.json` を同じ定義で検査し、`datasets` と `dataVersion` として Worker に埋め込む（画面には入れない）。だめならビルドを止める。
 4. `cf deploy --prebuilt` で公開する。公開すると Durable Object が作り直され、WebSocket がいったん切れる（端末は自動でつなぎ直す）ので、ゲームの最中には公開しない。
-5. データの版が変わったら、前の版で始めたルームは、起きたときに捨てる（曲やオッズが食い違うため）。端末に入っているデータの版がサーバーと違えば、読み込み直すよう出す。
+5. データの版が変わっても、動いているルームは作ったときのデータを使い続ける（要件定義書の例外30）。同じルームの「もう一度遊ぶ」も作ったときのデータのままで、新しいデータは公開のあとに作ったルームから使う。端末はつないだときにルームからデータを受け取るので、読み込み直さなくてよい。
 
 ## 9. テスト方針と開発ツール
 
@@ -975,7 +994,7 @@ src/
   start.ts             TanStack Start の共通のミドルウェア（リクエスト ID、ログ、見出し、大きさと連打の制限、CSRF の対策）
   router.tsx           TanStack Router の設定
   routeTree.gen.ts     経路の表（生成物）
-  datasets.d.ts        virtual:datasets の型
+  datasets.d.ts        virtual:datasets の型（読むのは Worker だけ）
   vite-env.d.ts
   routes/              画面（__root.tsx、index.tsx、new.tsx、room.$code.tsx）
   components/          画面の部品（盤面、ワードのカード、チップ、司会者のシート、確認ダイアログ、結果、コインの雨など）
@@ -1000,7 +1019,7 @@ src/
     dataset.ts         データセットの定義と検査
     payout.ts          払い戻しと順位
     demo.ts            練習の盤面
-  data/                ビルドに埋め込むデータセット（いまは架空の sample-a.json、sample-b.json）
+  data/                Worker のビルドに埋め込むデータセット（いまは架空の sample-a.json、sample-b.json）
   styles/              app.css
 scripts/
   datasets.ts          データセットを読んで検査する（check-data とビルドで共通）
