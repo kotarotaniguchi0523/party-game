@@ -7,4 +7,6 @@ export const teamStyle = (index: number) =>
 const NUMBER = new Intl.NumberFormat();
 /** コインの枚数（3桁ごとの区切り）。 */
 export const formatCoins = (coins: number) => NUMBER.format(coins);
-export const formatDelta = (delta: number) => delta.toLocaleString(undefined, { signDisplay: "exceptZero" });
+const SIGNED = new Intl.NumberFormat(undefined, { signDisplay: "exceptZero" });
+/** 増減した枚数（3桁ごとの区切りと、0 でなければ符号）。 */
+export const formatDelta = (delta: number) => SIGNED.format(delta);

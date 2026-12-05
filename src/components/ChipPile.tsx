@@ -8,11 +8,11 @@ const BUDGET = { "--pile-card": CARD_BUDGET.card, "--pile-height": CARD_BUDGET.h
 
 /**
  * カードの下の帯に積むチップの山。置き場所は chip-layout.ts の layoutPile で決め（WordCard が計算する）、ここでは絵を並べるだけ。
- * 自チームの次のチップが積まれる場所に `pile-land` の目印（`data-pile-team`）を置く。チップを飛ばす演出の行き先で、
+ * 自チームの次のチップが積まれる場所に `pile-land` の目印を置く（カードに1つだけ）。チップを飛ばす演出の行き先で、
  * まだ山がなければ、最初のチップが立つ列の足もと。
  * チップの `data-key`（置いたときの opId）は、飛んだチップが着くまで山のチップを隠すのに使う（effects/flight.ts）。
  */
-export const ChipPile = memo(function ChipPile({ layout, teamId }: { layout: PileLayout; teamId?: string }) {
+export const ChipPile = memo(function ChipPile({ layout }: { layout: PileLayout }) {
   const { chips, columns, loose, landing } = layout;
   return (
     <div className="pile" style={BUDGET} aria-hidden>
@@ -55,7 +55,7 @@ export const ChipPile = memo(function ChipPile({ layout, teamId }: { layout: Pil
           }
         />
       ))}
-      {landing && <span className="pile-land" data-pile-team={teamId} style={place(landing.x, landing.y)} />}
+      {landing && <span className="pile-land" style={place(landing.x, landing.y)} />}
     </div>
   );
 });

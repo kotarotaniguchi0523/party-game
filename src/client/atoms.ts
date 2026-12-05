@@ -23,7 +23,7 @@ type PendingOp =
 /** カードに積んで見せるチップ1枚。`pending` は返事待ち（置いた直後か、取り消し中）。 */
 type StackChip = { opId: string; wordId: string; teamId: string; amount: number; pending: boolean };
 /** カードから手元へ飛ばして戻すチップ1枚。 */
-type ReturnedChip = { opId: string; wordId: string; teamId: string; amount: Chip };
+type ReturnedChip = { opId: string; wordId: string; amount: Chip };
 type Screen = "lobby" | "board" | "roundResult" | "final";
 /** 司会者の操作の流れ。確認ダイアログで聞いている（confirming）か、送って返事を待っている（sending）。 */
 type AdminRequest =
@@ -292,12 +292,11 @@ const pastDeadline = (get: Getter) => {
   return typeof at === "number" && serverNow(get(clockOffset)) >= at;
 };
 
-/** 返事待ちのチップから、手元へ戻すチップ。チームは自分のチーム。 */
-const returnOf = (get: Getter, { opId, wordId, amount }: Extract<PendingOp, { kind: "place" }>): ReturnedChip => ({
+/** 返事待ちのチップから、手元へ戻すチップ。 */
+const returnOf = ({ opId, wordId, amount }: Extract<PendingOp, { kind: "place" }>): ReturnedChip => ({
   opId,
   wordId,
   amount,
-  teamId: get(me)?.teamId ?? "",
 });
 
 /**
@@ -358,7 +357,7 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
         if (before && sameTable(before, view)) {
           const kept = new Set([...view.bets, ...(view.demo?.bets ?? [])].map((bet) => bet.opId));
           const lost = get(pendingOps).flatMap((op) =>
-            op.kind === "place" && !kept.has(op.opId) ? [returnOf(get, op)] : [],
+            op.kind === "place" && !kept.has(op.opId) ? [returnOf(op)] : [],
           );
           if (lost.length > 0) set(returned, (chips) => [...chips, ...lost]);
         }
@@ -390,7 +389,7 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
       const op = get(pendingOps).find((each) => each.opId === message.opId);
       if (op?.kind === "place") {
         set(rejection, { id: ++serial, wordId: op.wordId });
-        set(returned, (chips) => [...chips, returnOf(get, op)]);
+        set(returned, (chips) => [...chips, returnOf(op)]);
       }
       settle(message.opId);
       set(notify, BET_REJECTED[message.reason]);
@@ -408,8 +407,7 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
 
 /** 選んでいるチップを、そのワードに1枚置く。返事を待たずに積んで見せる。置いたチップを返す（置けなければ null）。 */
 export const placeBet = atom(null, (get, set, wordId: string) => {
-  const teamId = get(me)?.teamId;
-  if (!teamId || !get(canBet) || pastDeadline(get)) return null;
+  if (!get(me)?.teamId || !get(canBet) || pastDeadline(get)) return null;
   const amount = get(selectedChip);
   if (amount > get(spendable)) {
     set(rejection, { id: ++serial, wordId });
@@ -419,7 +417,7 @@ export const placeBet = atom(null, (get, set, wordId: string) => {
   const opId = crypto.randomUUID();
   set(pendingOps, (ops) => [...ops, { kind: "place", opId, wordId, amount }]);
   get(outbox).post({ type: "bet.place", opId, wordId, amount });
-  return { opId, teamId, amount };
+  return { opId, amount };
 });
 
 /** この端末が最後に置いたチップを1枚外す。外したチップを返す（外せなければ null）。 */

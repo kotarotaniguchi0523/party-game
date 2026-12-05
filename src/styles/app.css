@@ -78,12 +78,8 @@
   --crown-h: 92px;
   /* 山の床を、カードの下の辺からどれだけ下げるか（チップの直径が単位）。足もとが行の間にはみ出す */
   --pile-sink: 0.22;
-  /*
-   * 飾りの金貨の直径と、斜めから見た上の面の楕円の高さ、1枚の厚み（絵 coin-tilt / coin-edge の比。src/client/coin-layout.ts の COIN_VIEW と同じ）
-   */
+  /* 飾りの金貨の直径（ロビーのチームの札は小さくする） */
   --coin: clamp(24px, 7.4vw, 34px);
-  --coin-face: calc(var(--coin) * 40 / 96);
-  --coin-thickness: calc(var(--coin) * 10 / 96);
 
   --dur-press: 80ms;
   --dur-chip-in: 180ms;
@@ -1865,8 +1861,14 @@ button {
 
 /* ---- 金貨の山の飾り（CoinHoard、置き方は src/client/coin-layout.ts） ---- */
 
-/* 中身の後ろに敷く。高い柱が入る分だけ高さを取り、はみ出した金貨は画面の端で切る（横に揺れない） */
+/*
+ * 中身の後ろに敷く。高い柱が入る分だけ高さを取り、はみ出した金貨は画面の端で切る（横に揺れない）。
+ * 斜めから見た金貨の上の面の楕円の高さと1枚の厚みは、絵 coin-tilt / coin-edge の比（src/client/coin-layout.ts の COIN_VIEW と同じ）。
+ * --coin を小さくした札（.lobby-team）でも比が崩れないよう、:root でなくここで --coin から計算する
+ */
 .hoard-host {
+  --coin-face: calc(var(--coin) * 40 / 96);
+  --coin-thickness: calc(var(--coin) * 10 / 96);
   position: relative;
   isolation: isolate;
   min-height: calc(var(--hoard-height) * var(--coin));
@@ -2677,8 +2679,6 @@ button {
 /* チームの色の札。右下の角にチームの色のチップと金貨の小さな山（Dressing.tsx の LOBBY_HOARD）、メンバーは象牙の小札で並べる */
 .lobby-team {
   --coin: 24px;
-  position: relative;
-  isolation: isolate;
   overflow: hidden;
   padding: 10px 12px 12px;
   border-width: 2px;
@@ -3156,7 +3156,7 @@ html:active-view-transition-type(reveal, final)::view-transition-new(.stage):onl
   .pile-chip,
   .answers li,
   .my-win,
-  .my-win::after,
+  .my-win[data-tier="jackpot"]::after,
   .winner-plaque,
   .winner[data-celebrate] .winner-plaque,
   .winner[data-celebrate]::before,
@@ -3174,8 +3174,20 @@ html:active-view-transition-type(reveal, final)::view-transition-new(.stage):onl
     animation: none;
   }
 
-  .pile-chip {
+  /* 押したとき、チップを選んだとき、山のチップが動くときの動き */
+  .button,
+  .chip,
+  .card,
+  .pile-chip,
+  .switch-thumb {
     transition: none;
+  }
+
+  /* 消えていく演出は、消えた終わりの姿にする（外れたカードの山、大穴の光） */
+  .card[data-hit="false"] .pile > *,
+  .coin-layer[data-tier="jackpot"]::before {
+    animation: none;
+    opacity: 0;
   }
 
   .card[data-hit="true"] {

@@ -66,16 +66,16 @@ function fly(from: Element, to: Element, amount: number, volume: number) {
   return { firstAt: time, stagger, count, landed: Promise.all(flights).then(() => {}) };
 }
 
-/** カードの山の、そのチームの次のチップが積まれる場所（まだ山がなければ、最初のチップが立つ列の足もと。ChipPile）。 */
-const landingOf = (card: Element, teamId: string) => card.querySelector(`.pile [data-pile-team="${teamId}"]`);
+/** カードの山の、自チームの次のチップが積まれる場所（まだ山がなければ、最初のチップが立つ列の足もと。ChipPile）。 */
+const landingOf = (card: Element) => card.querySelector(".pile-land");
 
 /**
  * 置いたチップ（`opId`）をトレイから自チームの山へ飛ばす。山に積む絵は、飛んだチップが1枚着くたびに1枚ずつ弾んで現れる。
  * 呼ぶのはチップを置いた直後（山にはまだ描かれていない）。
  */
-export function flyBet(card: Element, teamId: string, opId: string, amount: Chip) {
+export function flyBet(card: Element, opId: string, amount: Chip) {
   const from = document.querySelector(".chip[data-selected]");
-  const to = landingOf(card, teamId);
+  const to = landingOf(card);
   if (prefersReducedMotion() || !from || !to) return playChip();
   const start = performance.now();
   const settle = {
@@ -102,20 +102,10 @@ export function flyBet(card: Element, teamId: string, opId: string, amount: Chip
  * カードの上のチップを手元（トレイの同じ額面のチップ）へ飛ばして戻す。取り消し、却下、つなぎ直しで届いていなかったとき。
  * まだ飛んでいる途中なら、着いてから戻す。
  */
-export function flyBack({
-  opId,
-  wordId,
-  teamId,
-  amount,
-}: {
-  opId: string;
-  wordId: string;
-  teamId: string;
-  amount: number;
-}) {
+export function flyBack({ opId, wordId, amount }: { opId: string; wordId: string; amount: number }) {
   void (inFlight.get(opId) ?? Promise.resolve()).then(() => {
     const card = document.querySelector(`[data-word="${wordId}"]`);
-    const from = card && landingOf(card, teamId);
+    const from = card && landingOf(card);
     const to = document.querySelector(`.tray .chip-${amount}`);
     if (prefersReducedMotion() || !from || !to) return;
     fly(from, to, amount, 0.4);

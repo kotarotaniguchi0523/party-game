@@ -50,7 +50,7 @@ const COLOUR_UP: Partial<Record<Denom, { count: number; to: Denom }>> = {
   1000: { count: 5, to: 5000 },
 };
 
-export type Budget = {
+type Budget = {
   /** カードに並べられる列の数（全チームで）。 */
   columns: number;
   /** 1チームが広がってよい列の数。 */
@@ -166,12 +166,7 @@ export const round = (value: number) => Math.round(value * 1000) / 1000;
  * カード1枚に置かれたチップ（置いた順）を、描く順に並べた置き場所にする。
  * `landingTeam` を渡すと、そのチームの次のチップが積まれる場所（`landing`）も返す。
  */
-export function layoutPile(
-  chips: readonly PileChip[],
-  teamIds: readonly string[],
-  landingTeam?: string,
-  budget = CARD_BUDGET,
-): PileLayout {
+export function layoutPile(chips: readonly PileChip[], teamIds: readonly string[], landingTeam?: string): PileLayout {
   const byTeam = new Map<string, PileChip[]>();
   let total = 0;
   for (const chip of chips) {
@@ -183,7 +178,7 @@ export function layoutPile(
   // 並びにないチーム（届いたばかり）は最後に置く
   const colourOf = (teamId: string) => (teamIds.includes(teamId) ? teamIds.indexOf(teamId) : teamIds.length);
   const teams = [...byTeam.keys()].sort((a, b) => colourOf(a) - colourOf(b));
-  const share = Math.max(1, Math.min(budget.teamColumns, Math.floor(budget.columns / teams.length)));
+  const share = Math.max(1, Math.min(CARD_BUDGET.teamColumns, Math.floor(CARD_BUDGET.columns / teams.length)));
 
   // チームごとに積んで、絵の1枚ずつにして、列に分ける
   type Part = Stacked & { part: number };
@@ -194,11 +189,11 @@ export function layoutPile(
     const stack: Stacked[] = [];
     for (const chip of byTeam.get(teamId)!) {
       stack.push({ key: chip.opId, denom: chip.amount as Denom, pending: chip.pending });
-      while (shownCount(stack) > share * budget.levels && colourUp(stack));
+      while (shownCount(stack) > share * CARD_BUDGET.levels && colourUp(stack));
     }
     const parts = stack.flatMap((chip) => Array.from({ length: SHOWN[chip.denom] }, (_, part) => ({ ...chip, part })));
-    const count = Math.min(share, Math.ceil(parts.length / budget.levels));
-    const perColumn = Math.max(budget.levels, Math.ceil(parts.length / count));
+    const count = Math.min(share, Math.ceil(parts.length / CARD_BUDGET.levels));
+    const perColumn = Math.max(CARD_BUDGET.levels, Math.ceil(parts.length / count));
     for (let c = 0; c < count; c++) {
       const column = parts.slice(c * perColumn, (c + 1) * perColumn);
       stacks.push({ teamId, team: colourOf(teamId), parts: column, last: c === count - 1 });
@@ -210,7 +205,7 @@ export function layoutPile(
   const zigzag = n > 3;
   const scale = Math.min(1, Math.max(0.6, 5 / (n + 2)));
   // 丸めの分だけ内に寄せる
-  const edge = budget.width / 2 - (MAX_SIZE / 2 + JITTER_X) * scale - 0.002;
+  const edge = CARD_BUDGET.width / 2 - (MAX_SIZE / 2 + JITTER_X) * scale - 0.002;
   const xOf = (j: number) => (n > 1 ? -edge + (2 * edge * j) / (n - 1) : -edge);
   const order = stacks.map((_, j) => j);
   if (zigzag) order.sort((a, b) => (a % 2) - (b % 2) || a - b);
@@ -229,7 +224,7 @@ export function layoutPile(
     const lastHeight = chipHeight(parts.at(-1)!.denom, scale);
     // 下のチップの縁の厚みを足していく。高さに収まらなければ、段の間を詰める
     const edges = shapes.slice(0, -1).reduce((sum, shape) => sum + shape.edge, 0);
-    const squeeze = edges > 0 ? Math.min(1, (budget.height - base - lastHeight) / edges) : 1;
+    const squeeze = edges > 0 ? Math.min(1, (CARD_BUDGET.height - base - lastHeight) / edges) : 1;
     let y = base;
     parts.forEach((chip, level) => {
       const shape = shapes[level]!;
@@ -275,7 +270,7 @@ export function layoutPile(
       const [a, b] = noise(`${teamId}:loose${i}`);
       const chip = i % 2 === 0;
       const size = (chip ? CHIP_SHAPE[100].size : 0.9) * scale;
-      const reach = budget.width / 2 - size / 2 - 0.002;
+      const reach = CARD_BUDGET.width / 2 - size / 2 - 0.002;
       const item = {
         key: `${teamId}:loose${i}`,
         team: colourOf(teamId),
@@ -300,9 +295,7 @@ export function layoutPile(
     if (column) landing = { x: column.x, y: column.top };
     else {
       const probe = { opId: "landing", teamId: landingTeam, amount: 10, pending: true };
-      const home = layoutPile([...chips, probe], teamIds, undefined, budget).columns.find(
-        (each) => each.teamId === landingTeam,
-      )!;
+      const home = layoutPile([...chips, probe], teamIds).columns.find((each) => each.teamId === landingTeam)!;
       landing = { x: home.x, y: home.y };
     }
   }

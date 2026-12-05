@@ -89,7 +89,7 @@ describe("atoms", () => {
     const [message] = sent;
     expect(message).toMatchObject({ type: "bet.place", wordId: "w1", amount: 100 });
     // 置いたチップ（飛ばす演出に渡す）を返す
-    expect(placed).toEqual({ opId: opIdOf(message), teamId: "t1", amount: 100 });
+    expect(placed).toEqual({ opId: opIdOf(message), amount: 100 });
     expect(store.get(atoms.cardStack("w1"))).toMatchObject([{ teamId: "t1", amount: 100, pending: true }]);
     expect(store.get(atoms.spendable)).toBe(900);
 
@@ -111,7 +111,7 @@ describe("atoms", () => {
     store.set(atoms.placeBet, "w2");
     const opId = opIdOf(sent[0]);
     receive({ type: "bet.rejected", opId, reason: "closed" });
-    expect(store.get(atoms.returned)).toEqual([{ opId, wordId: "w2", teamId: "t1", amount: 10 }]);
+    expect(store.get(atoms.returned)).toEqual([{ opId, wordId: "w2", amount: 10 }]);
     expect(store.get(atoms.cardStack("w2"))).toEqual([]);
     expect(store.get(atoms.spendable)).toBe(1000);
     expect(store.get(atoms.notice)?.text).toBe("受付は終わりました");
@@ -206,7 +206,7 @@ describe("atoms", () => {
     expect(store.get(atoms.cardStack("w1"))).toMatchObject([{ opId: kept, pending: false }]);
     expect(store.get(atoms.cardStack("w2"))).toEqual([]);
     // 届いていなかった1枚だけを、手元へ飛ばして戻す
-    expect(store.get(atoms.returned)).toEqual([{ opId: opIdOf(sent[1]), wordId: "w2", teamId: "t1", amount: 10 }]);
+    expect(store.get(atoms.returned)).toEqual([{ opId: opIdOf(sent[1]), wordId: "w2", amount: 10 }]);
     expect(store.get(atoms.spendable)).toBe(990);
   });
 

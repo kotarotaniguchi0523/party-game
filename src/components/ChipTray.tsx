@@ -4,6 +4,7 @@ import { Button, ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import * as atoms from "../client/atoms";
 import { flyBack } from "../client/effects/flight";
 import { CHIPS } from "../shared/rules";
+import { formatCoins } from "./team";
 
 /** 画面の下（親指の届くところ）。チップの選択、取り消し、このラウンドで賭けた額。 */
 export function ChipTray({ live }: { live: boolean }) {
@@ -26,10 +27,10 @@ export function ChipTray({ live }: { live: boolean }) {
     <footer className="tray">
       <p className="tray-info">
         <span>
-          このラウンドで賭けた額 <strong>{stake.toLocaleString()}</strong>
+          このラウンドで賭けた額 <strong>{formatCoins(stake)}</strong>
         </span>
         <span>
-          手持ち <strong>{spendable.toLocaleString()}</strong>
+          手持ち <strong>{formatCoins(spendable)}</strong>
         </span>
       </p>
       <div className="tray-row">

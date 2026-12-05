@@ -66,14 +66,14 @@ export const WordCard = memo(function WordCard({ word, myTeamId, live, hit, orde
         const placed = placeBet(word.id);
         if (!placed) return;
         // 自チームの山の、次のチップが積まれる場所へ飛ばす。山のチップは飛んだチップが着いてから現れる
-        flyBet(card.current!, placed.teamId, placed.opId, placed.amount);
+        flyBet(card.current!, placed.opId, placed.amount);
         if ("vibrate" in navigator) navigator.vibrate(10);
       }}
     >
       <span className="card-word">{word.text}</span>
       <span className="card-odds">×{word.odds}</span>
       {/* チップは文字の下の帯に、左下と右下の角から積む（文字には重ねない） */}
-      <ChipPile layout={layout} teamId={myTeamId} />
+      <ChipPile layout={layout} />
       {total > 0 && <span className="card-total">{formatCoins(total)}</span>}
     </Button>
   );
