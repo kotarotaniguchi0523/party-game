@@ -3,10 +3,12 @@ import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { Button } from "react-aria-components";
 import { SettingsFields } from "../components/SettingsFields";
-import { createRoom } from "../server/rooms";
+import { createRoom } from "../server/rooms.functions";
 import { DEFAULT_SETTINGS } from "../shared/rules";
+import { SITE_TITLE } from "./__root";
 
 export const Route = createFileRoute("/new")({
+  head: () => ({ meta: [{ title: `ゲーム設定 | ${SITE_TITLE}` }] }),
   component: NewRoom,
 });
 

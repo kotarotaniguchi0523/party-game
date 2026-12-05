@@ -23,6 +23,11 @@ type PendingOp =
 /** カードに積んで見せるチップ1枚。`pending` は返事待ち（置いた直後か、取り消し中）。 */
 type StackChip = { opId: string; wordId: string; teamId: string; amount: number; pending: boolean };
 type Screen = "lobby" | "board" | "roundResult" | "final";
+/** 司会者の操作の流れ。確認ダイアログで聞いている（confirming）か、送って返事を待っている（sending）。 */
+type AdminRequest =
+  | { status: "idle" }
+  | { status: "confirming"; action: AdminAction }
+  | { status: "sending"; action: AdminAction };
 /** 演出の段階（要件の「演出の仕様」）。 */
 export type WinTier = "none" | "small" | "medium" | "large" | "jackpot";
 
@@ -41,16 +46,14 @@ export const selectedChip = atom<Chip>(CHIPS[0]);
 export const pendingOps = atom<readonly PendingOp[]>([]);
 /** 司会者モード。この端末だけのもので、サーバーには伝えない。 */
 export const hostMode = atom(false);
-/** 確認ダイアログを開いている操作。 */
-export const confirm = atom<AdminAction | null>(null);
-/** 司会者の操作を送って、受け付けたか断ったかの返事を待っているあいだ true。 */
-export const adminBusy = atom(false);
+/** 司会者の操作。確認ダイアログ、返事待ち、送れるかはここから出す。 */
+export const adminRequest = atom<AdminRequest>({ status: "idle" });
 /** 画面の上に短く出す知らせ。同じ文でも出し直せるよう番号を付ける。 */
 export const notice = atom<{ id: number; text: string } | null>(null);
 /** 却下されたチップを置こうとしたカード。カードを揺らすのに使う。 */
 export const rejection = atom<{ id: number; wordId: string } | null>(null);
-/** 開示の演出（コインと音）を出すか。 */
-export const fanfare = atom(false);
+/** 開示の演出（コインと音）を出す曲。その曲の開示を初めて受けたときの、開示まで済んだ曲の数。 */
+export const fanfareRound = atom<number | null>(null);
 /** サーバーへの送り口。つないだときに差し替える。 */
 export const outbox = atom<{ post: (message: ClientMessage) => void }>({ post: () => {} });
 
@@ -158,8 +161,21 @@ export const spendable = atom((get) => {
 });
 
 export const canBet = atom((get) => get(connection) === "live" && get(table).open && get(me) !== null);
+/** 確認ダイアログで聞いている操作。 */
+export const confirm = atom((get) => {
+  const request = get(adminRequest);
+  return request.status === "confirming" ? request.action : null;
+});
+/** 司会者の操作を送って、受け付けたか断ったかの返事を待っているあいだ true。 */
+export const adminBusy = atom((get) => get(adminRequest).status === "sending");
 /** 司会者の操作をいま送れるか。前の操作の返事を待っているあいだと、つながっていないあいだは送れない。 */
 export const canAdmin = atom((get) => get(connection) === "live" && !get(adminBusy));
+
+/** 開示の演出（コインと音）を出すか。デモ中と、結果の画面を離れたあとは出さない。 */
+export const fanfare = atom((get) => {
+  const view = get(snapshot);
+  return view?.phase === "revealed" && !view.demo && view.played === get(fanfareRound);
+});
 
 /** 取り消しを送って、返事を待っているチップ。 */
 const undoing = atom((get) => new Set(get(pendingOps).flatMap((op) => (op.kind === "undo" ? [op.target] : []))));
@@ -305,15 +321,16 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
       // 司会者の操作の返事も、切れたあいだに失われたので待たない
       if (get(connection) !== "live") {
         set(pendingOps, []);
-        set(adminBusy, false);
+        if (get(adminBusy)) set(adminRequest, { status: "idle" });
       }
       const before = get(snapshot);
-      if (before?.version !== message.view.version) set(confirm, null);
+      // 局面が進んだら、開いていた確認ダイアログを閉じる
+      if (before?.version !== message.view.version && get(confirm)) set(adminRequest, { status: "idle" });
       // 開示の演出は、その曲の開示を初めて受けたときに始める。デモから戻ったときや読み込み直しでは繰り返さず、
       // 結果の画面のあいだにつなぎ直しても止めない
       const { view } = message;
-      if (view.phase !== "revealed" || view.demo) set(fanfare, false);
-      else if (before && (before.phase !== "revealed" || before.played !== view.played)) set(fanfare, true);
+      if (view.phase !== "revealed" || view.demo) set(fanfareRound, null);
+      else if (before && (before.phase !== "revealed" || before.played !== view.played)) set(fanfareRound, view.played);
       set(rejection, null);
       set(snapshot, message.view);
       set(clockOffset, message.serverNow - Date.now());
@@ -334,10 +351,10 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
       break;
     }
     case "admin.accepted":
-      set(adminBusy, false);
+      if (get(adminBusy)) set(adminRequest, { status: "idle" });
       break;
     case "admin.rejected":
-      set(adminBusy, false);
+      if (get(adminBusy)) set(adminRequest, { status: "idle" });
       set(notify, message.reason === "stale" ? "ほかの人が先に進めました" : "いまはその操作ができません");
       break;
   }
@@ -376,8 +393,7 @@ export const updateMember = atom(null, (get, _set, change: { nickname?: string; 
 export const admin = atom(null, (get, set, action: AdminAction) => {
   const expectedVersion = get(version);
   if (expectedVersion === undefined || !get(canAdmin)) return;
-  set(confirm, null);
-  set(adminBusy, true);
+  set(adminRequest, { status: "sending", action });
   get(outbox).post({ type: "admin", expectedVersion, action });
 });
 
@@ -392,7 +408,14 @@ export const CONFIRM_QUESTION: Partial<Record<AdminAction["kind"], string>> = {
 /** 確認する操作のうち、司会者モードの「取り消し」で戻せないもの。 */
 export const NO_UNDO: ReadonlySet<AdminAction["kind"]> = new Set(["playAgain", "close"]);
 
-/** 大事な操作は確認ダイアログを挟み、ほかはそのまま送る。 */
-export const requestAdmin = atom(null, (_get, set, action: AdminAction) =>
-  CONFIRM_QUESTION[action.kind] ? set(confirm, action) : set(admin, action),
-);
+/** 大事な操作は確認ダイアログを挟み、ほかはそのまま送る。返事を待っているあいだは何もしない。 */
+export const requestAdmin = atom(null, (get, set, action: AdminAction) => {
+  if (get(adminBusy)) return;
+  if (CONFIRM_QUESTION[action.kind]) set(adminRequest, { status: "confirming", action });
+  else set(admin, action);
+});
+
+/** 確認ダイアログを閉じる（やめる）。 */
+export const cancelAdmin = atom(null, (get, set) => {
+  if (get(confirm)) set(adminRequest, { status: "idle" });
+});

@@ -1,6 +1,6 @@
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vite-plus/test";
-import { roomOf } from "../../src/server/room";
+import { roomOf } from "../../src/server/room.server";
 import type { AdminAction, ClientMessage, Pass, ServerMessage } from "../../src/shared/protocol";
 import { DEFAULT_SETTINGS } from "../../src/shared/rules";
 

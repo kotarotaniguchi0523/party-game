@@ -256,6 +256,7 @@ describe("atoms", () => {
     store.set(atoms.admin, { kind: "reveal" });
     expect(sent).toEqual([{ type: "admin", expectedVersion: 3, action: { kind: "reveal" } }]);
     expect(store.get(atoms.confirm)).toBeNull();
+    expect(store.get(atoms.adminRequest)).toEqual({ status: "sending", action: { kind: "reveal" } });
 
     store.set(atoms.requestAdmin, { kind: "abort" });
     expect(sent).toHaveLength(1); // 返事待ちのあいだは送らない
@@ -284,6 +285,10 @@ describe("atoms", () => {
     snapshot({ ...base, phase: "revealed", version: 4, deadline: null });
     expect(store.get(atoms.confirm)).toBeNull();
     expect(store.get(atoms.screen)).toBe("roundResult");
+    // やめたら何も送らずに閉じる
+    store.set(atoms.requestAdmin, { kind: "end" });
+    store.set(atoms.cancelAdmin);
+    expect(store.get(atoms.adminRequest)).toEqual({ status: "idle" });
   });
 
   it("締切時刻を過ぎたら、サーバーの締め切りが届く前でも置けない", () => {
@@ -378,6 +383,12 @@ describe("atoms", () => {
     expect(store.get(atoms.fanfare)).toBe(true);
     snap({ phase: "revealed", played: 1, answers: ["w1"] });
     expect(store.get(atoms.fanfare)).toBe(true);
+    // 開示から入ったデモから戻っても繰り返さない
+    const demo: DemoView = { phase: "practicing", coins: { t1: 1000 }, bets: [] };
+    snap({ phase: "revealed", played: 1, answers: ["w1"], demo });
+    expect(store.get(atoms.fanfare)).toBe(false);
+    snap({ phase: "revealed", played: 1, answers: ["w1"] });
+    expect(store.get(atoms.fanfare)).toBe(false);
     snap({ phase: "titleShown", played: 1 });
     expect(store.get(atoms.fanfare)).toBe(false);
   });

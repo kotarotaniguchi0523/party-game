@@ -23,7 +23,7 @@ export function CenteredDialog({ role, children, isOpen, onOpenChange }: Centere
 /** 大事な操作の確認。指の位置に関係なく目に入るよう画面の真ん中に出し、「はい」と「やめる」を左右に離す。 */
 export function ConfirmDialog() {
   const action = useAtomValue(atoms.confirm);
-  const setConfirm = useSetAtom(atoms.confirm);
+  const cancel = useSetAtom(atoms.cancelAdmin);
   const admin = useSetAtom(atoms.admin);
   const canAdmin = useAtomValue(atoms.canAdmin);
   return (
@@ -31,7 +31,7 @@ export function ConfirmDialog() {
       role="alertdialog"
       isOpen={action !== null}
       onOpenChange={(open) => {
-        if (!open) setConfirm(null);
+        if (!open) cancel();
       }}
     >
       <Heading slot="title">{action && atoms.CONFIRM_QUESTION[action.kind]}</Heading>
@@ -41,7 +41,7 @@ export function ConfirmDialog() {
           : "押し間違えたら、司会者モードの「取り消し」で1つ前に戻せます。"}
       </p>
       <div className="confirm-buttons">
-        <Button className="button plain" onPress={() => setConfirm(null)}>
+        <Button className="button plain" onPress={() => cancel()}>
           やめる
         </Button>
         <Button className="button primary" isDisabled={!canAdmin} onPress={() => action && admin(action)}>

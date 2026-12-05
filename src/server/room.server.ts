@@ -5,7 +5,7 @@ import { dataVersion, datasets } from "virtual:datasets";
 import type { Dataset } from "../shared/dataset";
 import { ClientMessageSchema, CLOSE_REFUSED, type JoinRoomResult, type RoomPeek } from "../shared/protocol";
 import type { Settings } from "../shared/rules";
-import { makeLog, requestIdOf } from "./log";
+import { makeLog, requestIdOf } from "./log.server";
 import { type Outgoing, RoomCore, type RoomCoreDeps, type SavedRoom } from "./room-core";
 
 type Stored = { saved: SavedRoom; touchedAt: number };
@@ -54,6 +54,8 @@ export class Room extends Server<Env> {
     const own = data.version === dataVersion ? datasets : data.datasets;
     this.#core = RoomCore.restore(depsFor(own), stored.saved);
     this.#touchedAt = stored.touchedAt;
+    // 機械の版が違う保存は戻さない。ルームはなかったことになり、同じ番号で作り直せる
+    if (!this.#core) makeLog(this.env, crypto.randomUUID()).info("room discarded", { room: this.name });
   }
 
   onConnect(connection: Connection<Who>, ctx: ConnectionContext): void {

@@ -1,8 +1,8 @@
 import handler from "@tanstack/react-start/server-entry";
-import { routeParty } from "./server/party";
+import { routeParty } from "./server/party.server";
 
 // ルームの Durable Object。cloudflare.config.ts の exports と同じ名前で書き出す
-export { Room } from "./server/room";
+export { Room } from "./server/room.server";
 
 export default {
   fetch(request, env) {

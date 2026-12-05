@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { RoomCore, type Outgoing } from "../src/server/room-core";
+import { RoomCore, type Outgoing, type RoomCoreDeps, type SavedRoom } from "../src/server/room-core";
 import { songOf, withoutAnswers } from "../src/shared/dataset";
 import { settleRound } from "../src/shared/payout";
 import type { AdminAction, ClientMessage, RoomView } from "../src/shared/protocol";
@@ -618,10 +618,17 @@ describe("デモ", () => {
 });
 
 describe("保存と復元", () => {
+  /** JSON を通した保存を戻す。戻せることも確かめる。 */
+  function restore(deps: RoomCoreDeps, saved: SavedRoom) {
+    const core = RoomCore.restore(deps, saved);
+    expect(core).not.toBeNull();
+    return core!;
+  }
+
   /** JSON を通して復元し、表示と、続けて同じ操作をしたときの結果が元と同じかを確かめる。 */
   function expectSameAfterRestore(room: ReturnType<typeof startedRoom>, next: ClientMessage, by = room.host) {
     const saved = JSON.parse(JSON.stringify(room.core.save()));
-    const restored = RoomCore.restore(room.deps, saved);
+    const restored = restore(room.deps, saved);
     expect(restored.view()).toEqual(room.core.view());
     expect(restored.save()).toEqual(saved);
     expect(restored.alarmAt()).toBe(room.core.alarmAt());
@@ -671,20 +678,20 @@ describe("保存と復元", () => {
     const saved = JSON.parse(JSON.stringify(room.core.save()));
 
     room.clock.now = room.core.alarmAt()! - 1;
-    expect(RoomCore.restore(room.deps, saved).view().phase).toBe("betting");
+    expect(restore(room.deps, saved).view().phase).toBe("betting");
 
     room.clock.now = room.core.alarmAt()!;
-    const restored = RoomCore.restore(room.deps, saved);
+    const restored = restore(room.deps, saved);
     expect(restored.view()).toMatchObject({ phase: "locked", deadline: null, bets: [expect.anything()] });
     expect(restored.alarmAt()).toBeNull();
     expect(types(restored.deadline())).toEqual(["room.snapshot"]);
     expect(restored.deadline()).toEqual([]);
 
-    const other = RoomCore.restore(room.deps, saved);
+    const other = restore(room.deps, saved);
     expect(types(other.handle(room.bob, place("b:1", "a-bike", 10)))).toEqual(["room.snapshot", "bet.rejected"]);
 
     // 司会者の操作が通れば、その結果の全員へのスナップショット1つと受け付けの知らせだけを返す。断られたら締めた分も添える
-    const host = RoomCore.restore(room.deps, saved);
+    const host = restore(room.deps, saved);
     const go = hostGo(host, room.alice);
     expect(types(go({ kind: "betStart" }))).toEqual(["room.snapshot", "admin.rejected"]);
     expect(types(go({ kind: "reveal" }))).toEqual(["room.snapshot", "admin.accepted"]);
@@ -701,10 +708,27 @@ describe("保存と復元", () => {
     expect(createRoom(DEFAULT_SETTINGS, next).core.data()).toMatchObject({ datasets: [{ songs: [{ id: "a9" }] }] });
 
     const { deps, clock } = testDeps(stored.datasets);
-    const restored = RoomCore.restore(deps, stored.saved);
+    const restored = restore(deps, stored.saved);
     lock({ core: restored, clock });
     hostGo(restored, room.alice)({ kind: "reveal" });
     expect(restored.view()).toMatchObject({ phase: "revealed", songId: "a1", answers: ["a-summer", "a-bike"] });
     expect(restored.view().teams[0]!.coins).toBe(1000 - 100 + 1400);
+  });
+
+  it("機械の版が違う保存や、前の形の保存は戻さずに捨てる", () => {
+    const room = startedRoom();
+    room.go({ kind: "demoStart" });
+    const saved: SavedRoom = JSON.parse(JSON.stringify(room.core.save()));
+    expect(saved.room.machine).toEqual({ id: "room", version: "1" });
+    expect(saved.demo?.machine).toEqual({ id: "demo", version: "1" });
+    expect(
+      RoomCore.restore(room.deps, { ...saved, room: { ...saved.room, machine: { id: "room", version: "0" } } }),
+    ).toBeNull();
+    expect(
+      RoomCore.restore(room.deps, { ...saved, demo: { ...saved.demo!, machine: { id: "demo", version: "0" } } }),
+    ).toBeNull();
+    // 版を入れる前の形（局面と context だけ）
+    const old = JSON.parse(JSON.stringify({ ...saved, room: { value: "betting", context: {} }, demo: null }));
+    expect(RoomCore.restore(room.deps, old)).toBeNull();
   });
 });
