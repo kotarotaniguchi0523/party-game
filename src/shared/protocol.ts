@@ -73,7 +73,7 @@ const kind = <const K extends string, E extends v.ObjectEntries = {}>(k: K, entr
   v.object({ kind: v.literal(k), ...entries });
 
 export const AdminActionSchema = v.variant("kind", [
-  kind("updateSettings", { settings: SettingsSchema }),
+  kind("updateSettings", { settings: v.partial(SettingsSchema) }),
   kind("addTeam"),
   kind("startGame"),
   kind("changeArtist", { artistId: IdSchema }),
@@ -110,4 +110,4 @@ export const JoinRoomInputSchema = v.object({ code: RoomCodeSchema, nickname: Ni
 
 export type RoomPeek = { phase: Phase; teams: { id: string; name: string; memberCount: number }[] };
 export type PeekRoomResult = RoomPeek | { error: "notFound" };
-export type JoinRoomResult = { pass: Pass } | { error: "notFound" | "started" | "invalid" };
+export type JoinRoomResult = { pass: Pass } | { error: "notFound" | "started" | "full" | "invalid" };

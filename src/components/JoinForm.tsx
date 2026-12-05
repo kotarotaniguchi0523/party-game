@@ -79,7 +79,9 @@ function Fields({ code, teams, onJoined }: Props & { teams: RoomPeek["teams"] })
                 ? STARTED
                 : result.error === "notFound"
                   ? NOT_FOUND
-                  : "参加できませんでした。ニックネームとチームを確かめてください",
+                  : result.error === "full"
+                    ? "このルームは満員です"
+                    : "参加できませんでした。ニックネームとチームを確かめてください",
             );
             setBusy(false);
             return;

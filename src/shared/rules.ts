@@ -13,6 +13,8 @@ export const DEFAULT_TEAM_COUNT = 3;
 export const MAX_TEAMS = 8;
 export const DEMO_COINS = 1000;
 export const NICKNAME_MAX = 12;
+/** 1つのルームに入れる人数。 */
+export const MAX_MEMBERS = 100;
 
 export const ChipSchema = v.picklist(CHIPS);
 export type Chip = v.InferOutput<typeof ChipSchema>;

@@ -39,7 +39,11 @@ function Home() {
           if (valid) void navigate({ to: "/room/$code", params: { code } });
         }}
       >
-        <TextField className="field" value={code} onChange={(value) => setCode(value.replace(/\D/g, "").slice(0, 4))}>
+        <TextField
+          className="field"
+          value={code}
+          onChange={(value) => setCode(value.normalize("NFKC").replace(/\D/g, "").slice(0, 4))}
+        >
           <Label>部屋番号で参加</Label>
           <Input inputMode="numeric" autoComplete="off" placeholder="4桁の番号" />
         </TextField>

@@ -30,7 +30,8 @@ export function Board() {
 
   if (stage === "waiting") return <Waiting artist={table.dataset?.artist.name} />;
 
-  const locked = stage === "locked";
+  // 0秒になったら、サーバーが締める（猶予のあと）のを待たずに受付終了を見せる
+  const locked = stage === "locked" || (stage === "betting" && timeUp);
   const live = canBet && !timeUp;
   return (
     <>

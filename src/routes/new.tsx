@@ -20,7 +20,11 @@ function NewRoom() {
   return (
     <main className="page">
       <h1 className="page-title">ゲーム設定</h1>
-      <SettingsFields value={settings} onChange={setSettings} isDisabled={busy} />
+      <SettingsFields
+        value={settings}
+        onChange={(change) => setSettings((now) => ({ ...now, ...change }))}
+        isDisabled={busy}
+      />
       <p className="page-note">設定はロビーでも司会者モードから変えられます。歌手はゲームの中で選びます。</p>
       {error && (
         <p className="form-error" role="alert">

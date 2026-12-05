@@ -7,6 +7,7 @@ import {
   DEFAULT_TEAM_COUNT,
   GRACE_MS,
   MAX_TEAMS,
+  NICKNAME_MAX,
   RESCUE_COINS,
   songsLeft,
   type Settings,
@@ -54,7 +55,8 @@ const team = (index: number) => ({ id: `t${index + 1}`, name: `チーム${index 
 function uniqueName(members: readonly Member[], teamId: string, nickname: string): string {
   const taken = new Set(members.filter((m) => m.teamId === teamId).map((m) => m.nickname));
   let name = nickname;
-  for (let n = 2; taken.has(name); n++) name = `${nickname}${n}`;
+  // 番号を付けても文字数の上限に収まるよう、元の名前の後ろを削る
+  for (let n = 2; taken.has(name); n++) name = `${nickname.slice(0, NICKNAME_MAX - String(n).length)}${n}`;
   return name;
 }
 
@@ -144,7 +146,7 @@ export function createRoomMachine(datasets: readonly Dataset[]) {
         "bet.place": types<PlaceEvent>(),
         "bet.undo": types<UndoEvent>(),
         deadline: types<{ now: number }>(),
-        updateSettings: types<{ settings: Settings }>(),
+        updateSettings: types<{ settings: Partial<Settings> }>(),
         addTeam: types<{}>(),
         startGame: types<{}>(),
         changeArtist: types<{ artistId: string }>(),
@@ -193,7 +195,10 @@ export function createRoomMachine(datasets: readonly Dataset[]) {
             const member = { ...self, teamId, nickname: uniqueName(others, teamId, event.nickname ?? self.nickname) };
             return { context: { members: context.members.map((m) => (m === self ? member : m)) } };
           },
-          updateSettings: ({ event }) => ({ context: { settings: event.settings } }),
+          // 変えた項目だけが届く。2人が別の項目を同時に変えても両方残る
+          updateSettings: ({ context, event }) => ({
+            context: { settings: { ...context.settings, ...event.settings } },
+          }),
           addTeam: ({ context }) =>
             context.teams.length < MAX_TEAMS
               ? { context: { teams: [...context.teams, team(context.teams.length)] } }

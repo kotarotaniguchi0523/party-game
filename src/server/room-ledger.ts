@@ -12,7 +12,7 @@ export type Ledger = { coins: Record<string, number>; bets: Bet[]; last: BetOutc
 export type PlaceEvent = { opId: string; memberId: string; teamId: string; wordId: string; amount: Chip };
 export type UndoEvent = { opId: string; memberId: string; target: string };
 
-export const rejected = (opId: string, reason: BetRejectReason): BetOutcome => ({ type: "bet.rejected", opId, reason });
+export const rejected = (opId: string, reason: BetRejectReason) => ({ type: "bet.rejected", opId, reason }) as const;
 
 export function placeBet(ledger: Ledger, event: PlaceEvent, board: readonly Word[]): Partial<Ledger> {
   if (!board.some((word) => word.id === event.wordId)) return { last: rejected(event.opId, "invalid") };

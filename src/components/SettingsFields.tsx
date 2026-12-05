@@ -1,9 +1,9 @@
 import { Label, Radio, RadioGroup } from "react-aria-components";
 import { BET_SECONDS, INITIAL_COINS, SONG_COUNTS, type Settings } from "../shared/rules";
 
-type Props = { value: Settings; onChange: (settings: Settings) => void; isDisabled?: boolean };
+type Props = { value: Settings; onChange: (change: Partial<Settings>) => void; isDisabled?: boolean };
 
-/** ゲーム設定の3つ（初期コイン、曲数、制限時間）。S2 と、ロビーの司会者モードで使う。 */
+/** ゲーム設定の3つ（初期コイン、曲数、制限時間）。変えた項目だけを知らせる。S2 と、ロビーの司会者モードで使う。 */
 export function SettingsFields({ value, onChange, isDisabled }: Props) {
   return (
     <div className="settings">
@@ -13,7 +13,7 @@ export function SettingsFields({ value, onChange, isDisabled }: Props) {
         options={INITIAL_COINS}
         value={value.initialCoins}
         isDisabled={isDisabled}
-        onChange={(initialCoins) => onChange({ ...value, initialCoins })}
+        onChange={(initialCoins) => onChange({ initialCoins })}
       />
       <Choice
         label="曲数"
@@ -21,7 +21,7 @@ export function SettingsFields({ value, onChange, isDisabled }: Props) {
         options={SONG_COUNTS}
         value={value.songCount}
         isDisabled={isDisabled}
-        onChange={(songCount) => onChange({ ...value, songCount })}
+        onChange={(songCount) => onChange({ songCount })}
       />
       <Choice
         label="制限時間"
@@ -29,7 +29,7 @@ export function SettingsFields({ value, onChange, isDisabled }: Props) {
         options={BET_SECONDS}
         value={value.betSeconds}
         isDisabled={isDisabled}
-        onChange={(betSeconds) => onChange({ ...value, betSeconds })}
+        onChange={(betSeconds) => onChange({ betSeconds })}
       />
     </div>
   );

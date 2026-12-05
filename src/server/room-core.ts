@@ -11,7 +11,7 @@ import type {
   RoomView,
   ServerMessage,
 } from "../shared/protocol";
-import { GRACE_MS, type Settings } from "../shared/rules";
+import { GRACE_MS, MAX_MEMBERS, type Settings } from "../shared/rules";
 import { demoMachine } from "./demo-machine";
 import { rejected, type Ledger } from "./room-ledger";
 import { createRoomMachine, finalStats, type RoomContext, type RoomMachine } from "./room-machine";
@@ -23,7 +23,7 @@ export type RoomCoreDeps = {
   now: () => number;
   newId: () => string;
 };
-/** DO の SQLite に JSON で置く形。参加証の合言葉、取り消し用の点数、デモ、この曲の処理済みの操作番号まで入る。 */
+/** DO の SQLite に JSON で置く形。参加証の合言葉、取り消し用の点数、デモまで入る。 */
 export type SavedRoom = {
   /** 司会者の操作の版番号（RoomView.version）。 */
   version: number;
@@ -131,8 +131,9 @@ export class RoomCore {
   join(input: {
     nickname: string;
     teamId: string;
-  }): { pass: Pass; out: Outgoing[] } | { error: "started" | "invalid" } {
+  }): { pass: Pass; out: Outgoing[] } | { error: "started" | "full" | "invalid" } {
     if (this.phase !== "lobby") return { error: "started" };
+    if (this.memberCount >= MAX_MEMBERS) return { error: "full" };
     const memberId = this.deps.newId();
     if (!this.step({ type: "join", memberId, nickname: input.nickname, teamId: input.teamId })) {
       return { error: "invalid" };
@@ -140,6 +141,10 @@ export class RoomCore {
     const token = this.deps.newId();
     this.tokens = { ...this.tokens, [memberId]: token };
     return { pass: { code: this.room.context.code, memberId, token }, out: this.broadcast() };
+  }
+
+  get memberCount(): number {
+    return this.room.context.members.length;
   }
 
   authenticate(memberId: string, token: string): boolean {
@@ -187,8 +192,9 @@ export class RoomCore {
     const demo = this.demo !== null;
     const before = (this.demo ?? this.room).context;
     const { teamId } = this.room.context.members.find((m) => m.id === memberId)!;
-    // 同じ操作番号のチップがもう置かれていたら、置き直さずに同じ結果を返す
+    // 同じ操作番号のチップがもう置かれていたら、置き直さずに同じ結果を返す。ほかの端末のチップと同じ番号は断る
     const bet = message.type === "bet.place" && before.bets.find((b) => b.opId === message.opId);
+    if (bet && bet.memberId !== memberId) return [{ to: { memberId }, message: rejected(message.opId, "invalid") }];
     if (bet) {
       const coins = before.coins[bet.teamId] ?? 0;
       const applied = { type: "bet.applied", op: { kind: "place", bet }, teamId: bet.teamId, coins, demo } as const;

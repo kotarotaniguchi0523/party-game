@@ -3,7 +3,7 @@ import { RoomCore, type Outgoing } from "../src/server/room-core";
 import { songOf } from "../src/shared/dataset";
 import { settleRound } from "../src/shared/payout";
 import type { AdminAction, ClientMessage, RoomView } from "../src/shared/protocol";
-import { DEFAULT_SETTINGS, GRACE_MS, RESCUE_COINS, type Chip } from "../src/shared/rules";
+import { DEFAULT_SETTINGS, GRACE_MS, MAX_MEMBERS, RESCUE_COINS, type Chip } from "../src/shared/rules";
 import {
   admin,
   artistA,
@@ -70,7 +70,6 @@ describe("参加と開始", () => {
     const id = joinAs(core, "たろう", "t2");
     expect(nicknameOf(core, id)).toBe("たろう");
     expect(core.join({ nickname: "はなこ", teamId: "t9" })).toEqual({ error: "invalid" });
-
     const out = core.handle(id, { type: "member.update", teamId: "t1" });
     expect(types(out)).toEqual(["room.snapshot"]);
     expect(core.view().members.find((m) => m.id === id)).toEqual({ id, nickname: "たろう3", teamId: "t1" });
@@ -82,6 +81,23 @@ describe("参加と開始", () => {
         { id: "t3", name: "チーム3", memberCount: 0 },
       ],
     });
+  });
+
+  it("番号を付けても文字数の上限を超えない", () => {
+    const { core } = createRoom();
+    joinAs(core, "あいうえおかきくけこさし", "t1");
+    expect(nicknameOf(core, joinAs(core, "あいうえおかきくけこさし", "t1"))).toBe("あいうえおかきくけこさ2");
+  });
+
+  it("設定は変えた項目だけを受け取り、ほかの項目は残す。満員のルームには入れない", () => {
+    const { core } = createRoom();
+    const host = joinAs(core, "司会", "t1");
+    core.handle(host, admin(core, { kind: "updateSettings", settings: { songCount: 5 } }));
+    core.handle(host, admin(core, { kind: "updateSettings", settings: { betSeconds: 30 } }));
+    expect(core.view().settings).toEqual({ ...DEFAULT_SETTINGS, songCount: 5, betSeconds: 30 });
+
+    for (let n = 1; n < MAX_MEMBERS; n++) joinAs(core, `客${n}`, "t2");
+    expect(core.join({ nickname: "もう1人", teamId: "t2" })).toEqual({ error: "full" });
   });
 
   it("ロビーでは設定を変えてチームを足せる（8チームまで）。版番号は変えない", () => {
@@ -242,10 +258,12 @@ describe("1曲の流れ", () => {
   });
 
   it("置いたチップと同じ操作番号がまた届いたら二重に置かず、同じ結果を送った端末にだけ返す", () => {
-    const { core, alice } = bettingRoom();
+    const { core, alice, bob } = bettingRoom();
     const first = core.handle(alice, place("a:1", "a-summer", 100));
     const again = core.handle(alice, place("a:1", "a-summer", 100));
     expect(again).toEqual([{ to: { memberId: alice }, message: first[0]!.message }]);
+    // ほかの端末が同じ番号を使っても、置かせない
+    expect(core.handle(bob, place("a:1", "a-summer", 100)).at(-1)!.message).toMatchObject({ reason: "invalid" });
     expect(core.view().teams[0]!.coins).toBe(900);
 
     expect(core.view().bets).toHaveLength(1);

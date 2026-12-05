@@ -49,6 +49,8 @@ export const adminBusy = atom(false);
 export const notice = atom<{ id: number; text: string } | null>(null);
 /** 却下されたチップを置こうとしたカード。カードを揺らすのに使う。 */
 export const rejection = atom<{ id: number; wordId: string } | null>(null);
+/** 開示の演出（コインと音）を出すか。 */
+export const fanfare = atom(false);
 /** サーバーへの送り口。つないだときに差し替える。 */
 export const outbox = atom<{ post: (message: ClientMessage) => void }>({ post: () => {} });
 
@@ -260,8 +262,13 @@ function applyBet(
   view: RoomView,
   { op, teamId, coins, demo }: Extract<ServerMessage, { type: "bet.applied" }>,
 ): RoomView {
+  // 同じチップの知らせが2回届いても、2枚にはしない
   const next = (bets: Bet[]) =>
-    op.kind === "place" ? [...bets, op.bet] : bets.filter((bet) => bet.opId !== op.target);
+    op.kind === "undo"
+      ? bets.filter((bet) => bet.opId !== op.target)
+      : bets.some((bet) => bet.opId === op.bet.opId)
+        ? bets
+        : [...bets, op.bet];
   if (!demo) {
     const teams = view.teams.map((team) => (team.id === teamId ? { ...team, coins } : team));
     return { ...view, bets: next(view.bets), teams };
@@ -282,6 +289,9 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
       // つないだ直後の局面が正。入っていない返事待ちは届いていないので、手元へ戻す。
       if (get(connection) !== "live") set(pendingOps, []);
       if (get(snapshot)?.version !== message.view.version) set(confirm, null);
+      // 開示の演出は、開示の知らせを受けたときだけ。デモから戻ったときや読み込み直しでは繰り返さない
+      set(fanfare, get(snapshot) !== null && get(phase) !== "revealed" && message.view.phase === "revealed");
+      set(rejection, null);
       set(snapshot, message.view);
       set(clockOffset, message.serverNow - Date.now());
       set(adminBusy, false);

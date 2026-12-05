@@ -14,6 +14,7 @@ export function RoundResult() {
   const result = useAtomValue(atoms.result);
   const board = useAtomValue(atoms.board);
   const win = useAtomValue(atoms.myWin);
+  const fanfare = useAtomValue(atoms.fanfare);
   const answers = result?.answers ?? [];
   const hits = board.filter((word) => answers.includes(word.id));
   return (
@@ -38,7 +39,7 @@ export function RoundResult() {
       </ul>
       <RankingTable deltas={result?.deltas} />
       <CardGrid answers={answers} live={false} />
-      {win && <CoinRain tier={win.tier} />}
+      {win && fanfare && <CoinRain tier={win.tier} />}
     </main>
   );
 }
