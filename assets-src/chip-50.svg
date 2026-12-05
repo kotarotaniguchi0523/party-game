@@ -1,55 +1,33 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
-  <!-- 50: 赤と白。真上から見た面。額の数字は HTML で上に重ねるので、絵には入れない -->
+  <!-- 50: 赤。真上から見た面。縁に白い帯、内側に白い輪。額の数字は HTML で白く重ねるので、絵には入れない -->
   <defs>
-    <radialGradient id="body" cx="38%" cy="32%" r="80%">
-      <stop offset="0" stop-color="#f0646b"/>
-      <stop offset="0.55" stop-color="#bf1f29"/>
-      <stop offset="1" stop-color="#560a10"/>
+    <radialGradient id="body" cx="38%" cy="30%" r="80%">
+      <stop offset="0" stop-color="#ff6b6b"/>
+      <stop offset="0.5" stop-color="#c3142b"/>
+      <stop offset="1" stop-color="#560410"/>
     </radialGradient>
-    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#fff4c1"/>
-      <stop offset="0.3" stop-color="#e9bd4c"/>
-      <stop offset="0.55" stop-color="#9c6b12"/>
-      <stop offset="0.78" stop-color="#f6d77c"/>
-      <stop offset="1" stop-color="#a87618"/>
-    </linearGradient>
-    <radialGradient id="inlay" cx="42%" cy="36%" r="75%">
-      <stop offset="0" stop-color="#fff8ea"/>
-      <stop offset="1" stop-color="#eddcc0"/>
+    <radialGradient id="inlay" cx="45%" cy="38%" r="70%">
+      <stop offset="0" stop-color="#c3142b"/>
+      <stop offset="1" stop-color="#560410"/>
     </radialGradient>
-    <linearGradient id="spot-fill" x1="0" y1="0" x2="0" y2="1">
+    <linearGradient id="spot" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#ffffff"/>
-      <stop offset="1" stop-color="#f3ecdc"/>
+      <stop offset="1" stop-color="#d9d9e0"/>
     </linearGradient>
-    <radialGradient id="gloss" cx="34%" cy="24%" r="72%">
-      <stop offset="0" stop-color="#fff" stop-opacity="0.55"/>
-      <stop offset="0.45" stop-color="#fff" stop-opacity="0.08"/>
+    <radialGradient id="gloss" cx="32%" cy="20%" r="70%">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.6"/>
+      <stop offset="0.45" stop-color="#fff" stop-opacity="0.1"/>
       <stop offset="1" stop-color="#fff" stop-opacity="0"/>
     </radialGradient>
-    <rect id="spot" x="90" y="3" width="20" height="31" rx="3" fill="url(#spot-fill)"/>
   </defs>
-  <circle cx="100" cy="100" r="98" fill="url(#body)"/>
-  <g>
-    <use href="#spot" transform="rotate(0 100 100)"/>
-    <use href="#spot" transform="rotate(45 100 100)"/>
-    <use href="#spot" transform="rotate(90 100 100)"/>
-    <use href="#spot" transform="rotate(135 100 100)"/>
-    <use href="#spot" transform="rotate(180 100 100)"/>
-    <use href="#spot" transform="rotate(225 100 100)"/>
-    <use href="#spot" transform="rotate(270 100 100)"/>
-    <use href="#spot" transform="rotate(315 100 100)"/>
-  </g>
-  <!-- 縁の段差 -->
-  <circle cx="100" cy="100" r="96.5" fill="none" stroke="#000" stroke-opacity="0.35" stroke-width="3"/>
-  <circle cx="100" cy="100" r="91" fill="none" stroke="#fff" stroke-opacity="0.2" stroke-width="1.5"/>
-  <circle cx="100" cy="100" r="73" fill="none" stroke="#000" stroke-opacity="0.25" stroke-width="2"/>
-  <!-- 金の輪と、真ん中の象嵌 -->
-  <circle cx="100" cy="100" r="67" fill="none" stroke="url(#gold)" stroke-width="8"/>
-  <circle cx="100" cy="100" r="63" fill="url(#inlay)"/>
-  <circle cx="100" cy="100" r="62" fill="none" stroke="#000" stroke-opacity="0.3" stroke-width="2"/>
-  <circle cx="100" cy="100" r="55" fill="none" stroke="#b0151f" stroke-opacity="0.5" stroke-width="2.2" stroke-dasharray="2 5"/>
-  <g fill="#b0151f" fill-opacity="0.15">
-    <path d="M100 146 C58 116 50 88 68 72 C83 59 98 68 100 82 C102 68 117 59 132 72 C150 88 142 116 100 146 Z"/>
-  </g>
-  <circle cx="100" cy="100" r="98" fill="url(#gloss)"/>
+  <circle cx="100" cy="100" r="99" fill="url(#body)"/>
+  <rect x="89" y="1" width="22" height="27" rx="2" transform="rotate(22.5 100 100)" fill="url(#spot)" /><rect x="89" y="1" width="22" height="27" rx="2" transform="rotate(67.5 100 100)" fill="url(#spot)" /><rect x="89" y="1" width="22" height="27" rx="2" transform="rotate(112.5 100 100)" fill="url(#spot)" /><rect x="89" y="1" width="22" height="27" rx="2" transform="rotate(157.5 100 100)" fill="url(#spot)" /><rect x="89" y="1" width="22" height="27" rx="2" transform="rotate(202.5 100 100)" fill="url(#spot)" /><rect x="89" y="1" width="22" height="27" rx="2" transform="rotate(247.5 100 100)" fill="url(#spot)" /><rect x="89" y="1" width="22" height="27" rx="2" transform="rotate(292.5 100 100)" fill="url(#spot)" /><rect x="89" y="1" width="22" height="27" rx="2" transform="rotate(337.5 100 100)" fill="url(#spot)" />
+  <circle cx="100" cy="100" r="97" fill="none" stroke="#000" stroke-opacity="0.45" stroke-width="3"/>
+  <circle cx="100" cy="100" r="90" fill="none" stroke="#fff" stroke-opacity="0.25" stroke-width="1.5"/>
+  <circle cx="100" cy="100" r="71" fill="none" stroke="#000" stroke-opacity="0.35" stroke-width="4"/>
+  <circle cx="100" cy="100" r="66" fill="url(#inlay)"/>
+  <circle cx="100" cy="100" r="66" fill="none" stroke="#fff" stroke-width="5"/>
+  <circle cx="100" cy="100" r="58" fill="none" stroke="#fff" stroke-opacity="0.55" stroke-width="1.6" stroke-dasharray="3 5"/>
+  <path d="M50 4 C62 24 95 38 95 61 C95 78 80 87 66 82 C60 80 56 76 54 71 C56 82 60 90 69 96 L31 96 C40 90 44 82 46 71 C44 76 40 80 34 82 C20 87 5 78 5 61 C5 38 38 24 50 4 Z" transform="translate(63 63) scale(0.74)" fill="#000" fill-opacity="0.22"/>
+  <circle cx="100" cy="100" r="99" fill="url(#gloss)"/>
 </svg>

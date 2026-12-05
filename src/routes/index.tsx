@@ -2,6 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState, useTransition } from "react";
 import { Button, Disclosure, DisclosurePanel, Form, Heading, Input, Label, TextField } from "react-aria-components";
 import * as v from "valibot";
+import { Sparkles, StageDressing, TopHoard } from "../components/Dressing";
 import { CHIPS, RoomCodeSchema } from "../shared/rules";
 
 // ビルド時に事前生成する（tanstackStart の prerender）
@@ -19,6 +20,8 @@ function Home() {
   return (
     <main className="page">
       <header className="hero">
+        <StageDressing chandelier />
+        <Sparkles />
         <i className="hero-emblem" aria-hidden />
         <p className="hero-kicker">チームで当てる、サビの歌詞</p>
         <h1 className="hero-title">
@@ -26,11 +29,13 @@ function Home() {
           <br />
           ベッティング
         </h1>
-        <div className="hero-chips" aria-hidden>
-          {CHIPS.map((amount) => (
-            <i key={amount} className={`chip-face chip-${amount}`} />
-          ))}
-        </div>
+        <TopHoard>
+          <div className="hero-chips" aria-hidden>
+            {CHIPS.map((amount) => (
+              <i key={amount} className={`chip-face chip-${amount}`} />
+            ))}
+          </div>
+        </TopHoard>
       </header>
       <Link to="/new" className="button primary big">
         ルームを作成

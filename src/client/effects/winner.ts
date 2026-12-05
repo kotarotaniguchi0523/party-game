@@ -10,7 +10,7 @@ import { openStage } from "./stage";
 
 type Point = { x: number; y: number };
 
-const CONFETTI_TINTS = [0xf2c94c, 0xfff3b0, 0xe69f00, 0x56b4e9, 0xcc79a7, 0xffffff, 0xd55e00];
+const CONFETTI_TINTS = [0xf2c94c, 0xfff3b0, 0xd62f3c, 0x2f6bd8, 0x8b47c8, 0xffffff, 0xe69f00];
 /** 優勝チームと、ほかのチーム。降らせる数、降らせ続ける長さ、全体の長さ（ミリ秒）。 */
 const SHOW = {
   won: { coins: 60, confetti: 110, spawn: 2000, total: 3400 },

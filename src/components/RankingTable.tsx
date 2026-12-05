@@ -14,7 +14,7 @@ export function RankingTable({ deltas }: { deltas?: Record<string, number> }) {
       {ranking.map(({ team, rank, color }) => {
         const delta = deltas?.[team.id] ?? 0;
         return (
-          <li key={team.id} style={teamStyle(color)} data-mine={team.id === myTeam?.id || undefined}>
+          <li key={team.id} style={teamStyle(color)} data-rank={rank} data-mine={team.id === myTeam?.id || undefined}>
             <span className="ranking-rank">{rank}位</span>
             <span className="ranking-name">{team.name}</span>
             {deltas && (

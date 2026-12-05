@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 110" width="160" height="110">
+  <!-- 金のシャンデリア。腕の先にろうそくの灯り、真ん中から水晶の雫を下げる。後ろの光は CSS で足す -->
+  <defs>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff4c1"/>
+      <stop offset="0.45" stop-color="#e2b13f"/>
+      <stop offset="1" stop-color="#7a4f05"/>
+    </linearGradient>
+    <radialGradient id="flame" cx="50%" cy="60%" r="55%">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.4" stop-color="#fff3b0"/>
+      <stop offset="1" stop-color="#ffb020" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="crystal" cx="40%" cy="35%" r="70%">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.6" stop-color="#cfe8ff"/>
+      <stop offset="1" stop-color="#7aa6d6"/>
+    </radialGradient>
+    <g id="candle">
+      <rect x="-3" y="-14" width="6" height="14" rx="1" fill="#fbf4e2" stroke="#b9a77a" stroke-width="0.6"/>
+      <ellipse cx="0" cy="-22" rx="7" ry="11" fill="url(#flame)"/>
+      <path d="M-6 0 H6 L4 4 H-4 Z" fill="url(#gold)"/>
+    </g>
+    <path id="drop" d="M0 0 C3 4 4 8 0 13 C-4 8 -3 4 0 0 Z" fill="url(#crystal)" stroke="#9cc3ec" stroke-width="0.5"/>
+  </defs>
+  <path d="M80 0 V30" stroke="url(#gold)" stroke-width="3"/>
+  <circle cx="80" cy="30" r="6" fill="url(#gold)" stroke="#5c3b04" stroke-width="0.8"/>
+  <!-- 腕 -->
+  <g fill="none" stroke="url(#gold)" stroke-width="3.5" stroke-linecap="round">
+    <path d="M80 52 C60 70 30 66 18 50"/>
+    <path d="M80 52 C100 70 130 66 142 50"/>
+    <path d="M80 52 C70 62 54 60 48 46"/>
+    <path d="M80 52 C90 62 106 60 112 46"/>
+  </g>
+  <path d="M68 36 H92 L86 58 C84 64 76 64 74 58 Z" fill="url(#gold)" stroke="#5c3b04" stroke-width="0.8"/>
+  <use href="#candle" transform="translate(18 48)"/>
+  <use href="#candle" transform="translate(48 44)"/>
+  <use href="#candle" transform="translate(80 36)"/>
+  <use href="#candle" transform="translate(112 44)"/>
+  <use href="#candle" transform="translate(142 48)"/>
+  <!-- 水晶の雫 -->
+  <g>
+    <path d="M30 62 Q55 80 80 80 Q105 80 130 62" fill="none" stroke="#cfe8ff" stroke-opacity="0.8" stroke-width="1" stroke-dasharray="1.5 2.5"/>
+    <use href="#drop" transform="translate(40 70)"/>
+    <use href="#drop" transform="translate(60 77)"/>
+    <use href="#drop" transform="translate(80 80) scale(1.6)"/>
+    <use href="#drop" transform="translate(100 77)"/>
+    <use href="#drop" transform="translate(120 70)"/>
+  </g>
+</svg>

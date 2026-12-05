@@ -3,12 +3,12 @@
  *
  * 1. 噴き出す: 当たったカードからコインが噴き出す。結果の見出しの下の端（ceiling）より上には上げない。
  * 2. 落ちる: 重さで落ち、画面の下で一度だけ跳ねる。
- * 3. 積もる: 画面の下に、落ちた順に山になって寝る。
+ * 3. 積もる: 画面の下に、落ちた順に山になって寝る。寝た金貨は斜めから見た絵（厚みが見える）に替える。
  * 4. 流れ込む: 山から順に、上の帯の自チームの残高（hand）へ飛んでいく。着いた枚数に合わせて `credit` で残高を数え上げる。
  *
  * 枚数と長さは演出の段階（WinTier）で決め、実際の額には比例させない（要件の「演出の仕様」）。
  */
-import { Particle, ParticleContainer } from "pixi.js";
+import { Assets, Particle, ParticleContainer, type Texture } from "pixi.js";
 import { ASSETS } from "../assets";
 import type { WinTier } from "../atoms";
 import type { Scene } from "./runner";
@@ -56,6 +56,8 @@ const CLINK_MS = 70;
 
 type Coin = {
   p: Particle;
+  /** いま入っている層（落ちている間は真上から、寝たら斜めから見た絵の層）。 */
+  layer: ParticleContainer<Particle>;
   size: number;
   vx: number;
   vy: number;
@@ -75,12 +77,18 @@ type Coin = {
 export async function hitScene(host: HTMLElement, tier: Exclude<WinTier, "none">, target: HitTarget): Promise<Scene> {
   const stage = await openStage(host, ASSETS.coin.url);
   const { app, texture } = stage;
+  // 1つの層の粒は同じ絵しか使えないので、寝た金貨は別の層に移す
+  const tilted = await Assets.load<Texture>(ASSETS.coinTilt.url);
   const { count, burst, flow } = TIER[tier];
-  const layer = new ParticleContainer<Particle>({
-    texture,
-    dynamicProperties: { position: true, rotation: true, vertex: true, color: true },
-  });
-  app.stage.addChild(layer);
+  const layerOf = (tex: Texture) =>
+    app.stage.addChild(
+      new ParticleContainer<Particle>({
+        texture: tex,
+        dynamicProperties: { position: true, rotation: true, vertex: true, color: true },
+      }),
+    );
+  const heapLayer = layerOf(tilted);
+  const layer = layerOf(texture);
 
   const { width, height } = app.screen;
   const floor = height - 10;
@@ -104,6 +112,7 @@ export async function hitScene(host: HTMLElement, tier: Exclude<WinTier, "none">
     });
     return {
       p,
+      layer,
       size,
       vx: (Math.random() - 0.5) * 0.5,
       vy: -reach * (0.6 + Math.random() * 0.4),
@@ -157,10 +166,13 @@ export async function hitScene(host: HTMLElement, tier: Exclude<WinTier, "none">
       coin.vx *= 0.4;
       return;
     }
-    // 寝かせて山に積む。隣の列にも少し盛って、なだらかな山にする
+    // 寝かせて山に積む（斜めから見た絵に替える）。隣の列にも少し盛って、なだらかな山にする
     coin.landed = true;
-    p.scaleX = coin.size;
-    p.scaleY = coin.size * 0.42;
+    layer.removeParticle(p);
+    p.texture = tilted;
+    heapLayer.addParticle(p);
+    coin.layer = heapLayer;
+    p.scaleX = p.scaleY = coin.size;
     p.rotation = (Math.random() - 0.5) * 0.5;
     for (const [offset, depth] of [
       [0, LAYER_PX],
@@ -203,7 +215,7 @@ export async function hitScene(host: HTMLElement, tier: Exclude<WinTier, "none">
         .filter((coin) => !coin.arrived && !coin.from)
         .slice(-Math.floor((coins.length - arrived) / 2));
       for (const coin of dropped) {
-        layer.removeParticle(coin.p);
+        coin.layer.removeParticle(coin.p);
         coins.splice(coins.indexOf(coin), 1);
       }
       if (arrived > 0) target.credit(arrived / coins.length);

@@ -2,9 +2,12 @@ import { useAtomValue } from "jotai/react";
 import { useEffect, useRef } from "react";
 import * as atoms from "../client/atoms";
 import { prefersReducedMotion } from "../client/effects/flight";
+import { HOARD_MAX } from "../client/coin-layout";
 import { bindEffect, runEffect } from "../client/effects/runner";
 import { playFanfare } from "../client/effects/sound";
 import { datasetOf } from "../shared/dataset";
+import { CoinHoard } from "./CoinHoard";
+import { Sparkles, StageDressing } from "./Dressing";
 import { RankingTable } from "./RankingTable";
 import { formatDelta, teamStyle } from "./team";
 
@@ -16,24 +19,31 @@ export function FinalResult() {
   const myTeam = useAtomValue(atoms.myTeam);
   const celebrate = useAtomValue(atoms.finale);
   const winners = ranking.filter(({ rank }) => rank === 1);
+  // 金貨の山は自チームの順位で大きさを決める（1位がいちばん高い）。チームのない人には優勝チームの山を見せる
+  const mine = ranking.find(({ team }) => team.id === myTeam?.id) ?? winners[0];
+  const level = mine ? Math.max(1, HOARD_MAX + 1 - mine.rank) : 1;
   const teamName = (id: string) => view.teams.find((team) => team.id === id)?.name ?? "";
   const bestHit = view.final?.bestHit;
   const bestRound = view.final?.bestRound;
   const hitWord = bestHit && datasetOf(datasets, bestHit.artistId)?.words.find((w) => w.id === bestHit.wordId);
   return (
     <main className="screen final">
+      <StageDressing />
       {view.phase === "closed" && <p className="closed-note">このルームは閉じました。結果だけ見られます。</p>}
-      <section className="winner" data-celebrate={celebrate || undefined}>
-        <p className="winner-label">{winners.length > 1 ? "優勝（同点）" : "優勝"}</p>
-        {winners.map(({ team, color }) => (
-          <h1 key={team.id} className="winner-name" style={teamStyle(color)}>
-            {team.name}
-          </h1>
-        ))}
-        <p className="winner-coins">
-          <strong>{winners[0]?.team.coins.toLocaleString()}</strong>枚
-        </p>
-      </section>
+      <CoinHoard seed="final" level={level} team={mine?.color}>
+        <section className="winner" data-celebrate={celebrate || undefined}>
+          <Sparkles />
+          <p className="winner-label">{winners.length > 1 ? "優勝（同点）" : "優勝"}</p>
+          {winners.map(({ team, color }) => (
+            <h1 key={team.id} className="winner-name" style={teamStyle(color)}>
+              {team.name}
+            </h1>
+          ))}
+          <p className="winner-coins">
+            <strong>{winners[0]?.team.coins.toLocaleString()}</strong>枚
+          </p>
+        </section>
+      </CoinHoard>
       <RankingTable />
       <section className="awards">
         <div className="award">
@@ -59,6 +69,7 @@ export function FinalResult() {
           )}
         </div>
       </section>
+      <CoinHoard seed="final-floor" level={level} team={mine?.color} />
       {celebrate && <Celebration won={winners.some(({ team }) => team.id === myTeam?.id)} />}
     </main>
   );
@@ -84,9 +95,10 @@ function Celebration({ won }: { won: boolean }) {
       () => import("../client/effects/winner").then(({ winnerScene }) => winnerScene(layer, { won, crown })),
       () => {},
     );
-    // 早送りでは、王冠と月桂冠の動きも終わりの形にする
+    // 早送りでは、王冠と月桂冠の動きも終わりの形にする（ずっと続く光の粒のまたたきはそのまま）
     return bindEffect(effect, () => {
-      for (const animation of winner.getAnimations({ subtree: true })) animation.finish();
+      for (const animation of winner.getAnimations({ subtree: true }))
+        if (animation.effect?.getComputedTiming().endTime !== Infinity) animation.finish();
     });
   }, [won]);
   return <div className="coin-layer" ref={host} aria-hidden />;

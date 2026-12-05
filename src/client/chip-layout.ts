@@ -117,7 +117,7 @@ function colourUp(stack: Stacked[]): boolean {
 }
 
 /** 文字列から決まる 0〜1 の数を2つ（FNV-1a）。 */
-function noise(text: string): [number, number] {
+export function noise(text: string): [number, number] {
   let hash = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
   return [(hash & 0xffff) / 0xffff, (hash >>> 16) / 0xffff];

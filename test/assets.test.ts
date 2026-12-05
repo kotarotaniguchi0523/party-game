@@ -3,6 +3,7 @@ import { basename } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import { ASSETS } from "../src/client/assets";
 import { CHIP_SHAPE, DENOMS, FACE_RATIO } from "../src/client/chip-layout";
+import { COIN_VIEW } from "../src/client/coin-layout";
 
 /** WebP の幅と高さ（VP8X、VP8L、VP8 の見出しから）。 */
 function webpSize(file: string) {
@@ -17,8 +18,13 @@ function webpSize(file: string) {
 }
 
 const all = [
-  ...Object.values(ASSETS.chips).flatMap(({ face, side, stripe }) => [face, side, stripe]),
+  ...Object.values(ASSETS.chips).flatMap(({ face, side, tint }) => [face, side, tint]),
   ASSETS.coin,
+  ASSETS.coinTilt,
+  ASSETS.coinEdge,
+  ASSETS.sprig,
+  ASSETS.curtain,
+  ASSETS.chandelier,
   ASSETS.frame,
   ASSETS.emblem,
   ASSETS.crown,
@@ -47,6 +53,18 @@ describe("絵の一覧", () => {
       const { size, edge } = CHIP_SHAPE[denom];
       expect(height! / width!).toBeCloseTo((size * FACE_RATIO + edge) / size, 3);
     }
+  });
+
+  it("金貨の柱: 上の面の楕円の高さの半分が厚みのちょうど2枚分で、styles の --coin-face と --coin-thickness が同じ", () => {
+    expect(COIN_VIEW.face / 2).toBe(2 * COIN_VIEW.thickness);
+    const css = readFileSync("src/styles/app.css", "utf8");
+    const ratio = (name: string) =>
+      css
+        .match(new RegExp(`${name}:\\s*calc\\(var\\(--coin\\) \\* (\\d+) / (\\d+)\\)`))!
+        .slice(1)
+        .map(Number);
+    expect(ratio("--coin-face")).toEqual([COIN_VIEW.face, COIN_VIEW.width]);
+    expect(ratio("--coin-thickness")).toEqual([COIN_VIEW.thickness, COIN_VIEW.width]);
   });
 
   it("額縁の 9分割の幅が、styles の --frame-slice と同じ", () => {

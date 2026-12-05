@@ -24,7 +24,7 @@ export const ChipPile = memo(function ChipPile({
         <i
           key={column.key}
           className="pile-base"
-          style={{ ...place(column.x, column.y), ...teamStyle(column.team), "--w": column.w } as CSSProperties}
+          style={{ ...place(column.x, column.y), "--w": column.w } as CSSProperties}
         />
       ))}
       {placed.map((chip) => (
