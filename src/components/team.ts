@@ -4,4 +4,4 @@ import type { CSSProperties } from "react";
 export const teamStyle = (index: number) =>
   ({ "--team": `var(--team-${index + 1})`, "--team-ink": `var(--team-${index + 1}-ink)` }) as CSSProperties;
 
-export const formatDelta = (delta: number) => (delta > 0 ? `+${delta.toLocaleString()}` : delta.toLocaleString());
+export const formatDelta = (delta: number) => delta.toLocaleString(undefined, { signDisplay: "exceptZero" });

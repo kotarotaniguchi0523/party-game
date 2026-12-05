@@ -27,7 +27,7 @@ import {
 type RoundRecord = {
   artistId: string;
   songId: string;
-  bestHit: NonNullable<FinalStats["bestHit"]> | null;
+  bestHit: FinalStats["bestHit"];
   bestGain: { teamId: string; delta: number } | null;
 };
 

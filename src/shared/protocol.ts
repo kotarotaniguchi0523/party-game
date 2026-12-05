@@ -54,7 +54,7 @@ export type RoomView = {
 /** 参加証が合わない、またはルームがなくなったときの WebSocket の close コード。端末はつなぎ直さない。 */
 export const CLOSE_REFUSED = 4001;
 
-export type BetOp = { kind: "place"; bet: Bet } | { kind: "undo"; opId: string; target: string };
+type BetOp = { kind: "place"; bet: Bet } | { kind: "undo"; opId: string; target: string };
 export type BetRejectReason = "insufficient" | "closed" | "notYours" | "invalid";
 export type AdminRejectReason = "stale" | "invalid";
 
@@ -72,7 +72,7 @@ export type Pass = v.InferOutput<typeof PassSchema>;
 const kind = <const K extends string, E extends v.ObjectEntries = {}>(k: K, entries = {} as E) =>
   v.object({ kind: v.literal(k), ...entries });
 
-export const AdminActionSchema = v.variant("kind", [
+const AdminActionSchema = v.variant("kind", [
   kind("updateSettings", { settings: v.partial(SettingsSchema) }),
   kind("addTeam"),
   kind("startGame"),

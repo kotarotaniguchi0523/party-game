@@ -5,13 +5,18 @@ import { Button, Form, Label, RadioGroup } from "react-aria-components";
 import * as v from "valibot";
 import { unlockAudio } from "../client/effects/sound";
 import { savePass } from "../client/pass";
-import type { Pass, PeekRoomResult, RoomPeek } from "../shared/protocol";
+import type { JoinRoomResult, Pass, PeekRoomResult, RoomPeek } from "../shared/protocol";
 import { NicknameSchema, RoomCodeSchema } from "../shared/rules";
 import { joinRoom, peekRoom } from "../server/rooms";
 import { NicknameField, TeamRadio } from "./MemberFields";
 
-const STARTED = "ゲームが始まっているので参加できません";
-const NOT_FOUND = "ルームが見つかりません";
+/** 参加できなかった理由ごとの文言。 */
+const JOIN_ERROR: Record<Extract<JoinRoomResult, { error: string }>["error"], string> = {
+  notFound: "ルームが見つかりません",
+  started: "ゲームが始まっているので参加できません",
+  full: "このルームは満員です",
+  invalid: "参加できませんでした。ニックネームとチームを確かめてください",
+};
 
 type Props = { code: string; onJoined: (pass: Pass) => void };
 
@@ -37,9 +42,11 @@ export function JoinForm({ code, onJoined }: Props) {
 function JoinFields({ code, room, onJoined }: Props & { room: Promise<PeekRoomResult | { error: "network" }> }) {
   const peek = use(room);
   if ("error" in peek) {
-    return <Stop text={peek.error === "notFound" ? NOT_FOUND : "つながりませんでした。読み込み直してください"} />;
+    return (
+      <Stop text={peek.error === "notFound" ? JOIN_ERROR.notFound : "つながりませんでした。読み込み直してください"} />
+    );
   }
-  if (peek.phase !== "lobby") return <Stop text={STARTED} />;
+  if (peek.phase !== "lobby") return <Stop text={JOIN_ERROR.started} />;
   return <Fields code={code} teams={peek.teams} onJoined={onJoined} />;
 }
 
@@ -74,15 +81,7 @@ function Fields({ code, teams, onJoined }: Props & { teams: RoomPeek["teams"] })
         try {
           const result = await join({ data: { code, nickname, teamId } });
           if ("error" in result) {
-            setError(
-              result.error === "started"
-                ? STARTED
-                : result.error === "notFound"
-                  ? NOT_FOUND
-                  : result.error === "full"
-                    ? "このルームは満員です"
-                    : "参加できませんでした。ニックネームとチームを確かめてください",
-            );
+            setError(JOIN_ERROR[result.error]);
             setBusy(false);
             return;
           }

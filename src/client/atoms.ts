@@ -240,7 +240,7 @@ export const dataStale = atom((get) => {
 
 // 同じ文や同じカードでも出し直せるよう、知らせと却下に番号を付ける
 let serial = 0;
-export const notify = atom(null, (_get, set, text: string) => set(notice, { id: ++serial, text }));
+const notify = atom(null, (_get, set, text: string) => set(notice, { id: ++serial, text }));
 
 /** いまのサーバーの時計。端末の時計を `clockOffset` で直す。 */
 export const serverNow = (offset: number) => Date.now() + offset;
@@ -285,18 +285,20 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
   const settle = (opId: string) =>
     set(pendingOps, (ops) => (ops.some((op) => op.opId === opId) ? ops.filter((op) => op.opId !== opId) : ops));
   switch (message.type) {
-    case "room.snapshot":
+    case "room.snapshot": {
       // つないだ直後の局面が正。入っていない返事待ちは届いていないので、手元へ戻す。
       if (get(connection) !== "live") set(pendingOps, []);
-      if (get(snapshot)?.version !== message.view.version) set(confirm, null);
+      const before = get(snapshot);
+      if (before?.version !== message.view.version) set(confirm, null);
       // 開示の演出は、開示の知らせを受けたときだけ。デモから戻ったときや読み込み直しでは繰り返さない
-      set(fanfare, get(snapshot) !== null && get(phase) !== "revealed" && message.view.phase === "revealed");
+      set(fanfare, before !== null && before.phase !== "revealed" && message.view.phase === "revealed");
       set(rejection, null);
       set(snapshot, message.view);
       set(clockOffset, message.serverNow - Date.now());
       set(adminBusy, false);
       set(connection, "live");
       break;
+    }
     case "bet.applied": {
       const view = get(snapshot);
       if (view) set(snapshot, applyBet(view, message));

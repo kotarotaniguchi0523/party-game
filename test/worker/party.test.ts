@@ -1,7 +1,7 @@
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vite-plus/test";
 import { roomOf } from "../../src/server/room";
-import type { ClientMessage, Pass, ServerMessage } from "../../src/shared/protocol";
+import type { AdminAction, ClientMessage, Pass, ServerMessage } from "../../src/shared/protocol";
 import { DEFAULT_SETTINGS } from "../../src/shared/rules";
 
 const origin = "https://example.com";
@@ -87,7 +87,7 @@ describe("ルーム", () => {
     expect((await taro.next("room.snapshot")).view.members).toHaveLength(2);
 
     let last = first.view;
-    const admin = async (action: Extract<ClientMessage, { type: "admin" }>["action"]) => {
+    const admin = async (action: AdminAction) => {
       taro.send({ type: "admin", expectedVersion: last.version, action });
       await hanako.next("room.snapshot");
       last = (await taro.next("room.snapshot")).view;

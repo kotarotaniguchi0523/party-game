@@ -20,7 +20,7 @@ const SongSchema = v.object({
   board: v.optional(v.pipe(v.array(IdSchema), v.minLength(1, "空にできません"))),
 });
 
-export const DatasetSchema = v.object({
+const DatasetSchema = v.object({
   schemaVersion: v.literal(1, "1 にしてください"),
   artist: v.object({ id: IdSchema, name: TextSchema }),
   words: v.pipe(v.array(WordSchema), v.minLength(1, "1つ以上必要です")),

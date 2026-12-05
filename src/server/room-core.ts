@@ -16,6 +16,11 @@ import { demoMachine } from "./demo-machine";
 import { rejected, type Ledger } from "./room-ledger";
 import { createRoomMachine, finalStats, type RoomContext, type RoomMachine } from "./room-machine";
 
+/** これだけ操作がなければ、同じ部屋番号を新しいルームに使ってよい。 */
+const STALE_MS = 12 * 60 * 60 * 1000;
+/** 誰も入っていないルームは、これだけで番号を空ける（作るだけ作って番号を使い切られないように）。 */
+const EMPTY_MS = 10 * 60 * 1000;
+
 export type Outgoing = { to: "all" | { memberId: string }; message: ServerMessage };
 export type RoomCoreDeps = {
   datasets: readonly Dataset[];
@@ -143,8 +148,13 @@ export class RoomCore {
     return { pass: { code: this.room.context.code, memberId, token }, out: this.broadcast() };
   }
 
-  get memberCount(): number {
+  private get memberCount(): number {
     return this.room.context.members.length;
+  }
+
+  /** 部屋番号をまだ使っているか。`idleMs` は最後の操作からの時間。使っていなければ、同じ番号で新しいルームを作ってよい。 */
+  inUse(idleMs: number): boolean {
+    return this.phase !== "closed" && idleMs < (this.memberCount === 0 ? EMPTY_MS : STALE_MS);
   }
 
   authenticate(memberId: string, token: string): boolean {

@@ -7,6 +7,7 @@ import { assertTestCoverage, testPaths, type TestSut } from "@xstate/test/paths"
 import { describe, expect, it } from "vite-plus/test";
 import { createMachine, types, type SnapshotFrom, type StateValue } from "xstate";
 import { datasetOf, type Dataset } from "../../src/shared/dataset";
+import type { AdminAction } from "../../src/shared/protocol";
 import { DEFAULT_SETTINGS, GRACE_MS, MAX_TEAMS, type Settings } from "../../src/shared/rules";
 import { admin, createRoom, lock, place, undoChip } from "../fixtures";
 
@@ -264,7 +265,7 @@ const sut: TestSut<ModelSnapshot, Parameters<typeof roomModel.transition>[1]> = 
     const members: string[] = [];
     let opCount = 0;
     const host = () => members[0] ?? "nobody";
-    const go = (action: Parameters<typeof admin>[1]) => core.handle(host(), admin(core, action));
+    const go = (action: AdminAction) => core.handle(host(), admin(core, action));
     const bet = (wordId: string) => core.handle(host(), place(`${host()}:${++opCount}`, wordId, 10));
     const word = () => `${core.view().artistId ?? "x"}-w1`;
     const song = () => {

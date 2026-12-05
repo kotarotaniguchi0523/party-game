@@ -10,7 +10,7 @@ const DEMO_BOARD = boardOf(DEMO_DATASET, DEMO_SONG);
 /** 練習用のコインを配り直す。 */
 const fresh = (teamIds: readonly string[]) => ({ coins: coinsFor(teamIds, DEMO_COINS), bets: [] });
 
-/** 練習の層。本番の機械とは別に持ち、終わったら捨てる。時間制限はない。開示の結果は RoomCore が賭けから出す。 */
+/** 練習の層。本番の機械とは別に持ち、終わったら捨てる。時間制限はない。開示の結果は端末が賭けと練習の曲から出す。 */
 export const demoMachine = createMachine({
   id: "demo",
   schemas: {

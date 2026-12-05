@@ -83,6 +83,20 @@ describe("参加と開始", () => {
     });
   });
 
+  it("閉じたルーム、誰も入らないまま10分たったルーム、12時間操作のないルームは部屋番号を空ける", () => {
+    const { core } = createRoom();
+    expect(core.inUse(9 * 60_000)).toBe(true);
+    expect(core.inUse(10 * 60_000)).toBe(false);
+    const host = joinAs(core, "司会", "t1");
+    expect(core.inUse(11 * 3_600_000)).toBe(true);
+    expect(core.inUse(12 * 3_600_000)).toBe(false);
+    const go = hostGo(core, host);
+    go({ kind: "startGame" });
+    go({ kind: "end" });
+    go({ kind: "close" });
+    expect(core.inUse(0)).toBe(false);
+  });
+
   it("番号を付けても文字数の上限を超えない", () => {
     const { core } = createRoom();
     joinAs(core, "あいうえおかきくけこさし", "t1");
@@ -549,7 +563,7 @@ describe("保存と復元", () => {
     act({ kind: "showTitle", songId: "a1" });
     act({ kind: "betStart" });
     core.handle(alice, place("a:1", "a-summer", 100));
-    // 処理済みの操作番号も戻るので、復元後の送り直しも二重にならない
+    // 置いたチップも戻るので、復元後の送り直しも二重にならない
     expectSameAfterRestore(room, place("a:1", "a-summer", 100), alice);
     expectSameAfterRestore(room, undoChip("b:1", "a:1"), bob);
     lock(room);

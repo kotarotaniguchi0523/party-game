@@ -15,10 +15,6 @@ const IncomingSchema = v.pipe(v.string(), v.parseJson(), ClientMessageSchema);
 const deps: RoomCoreDeps = { datasets, dataVersion, now: Date.now, newId: () => crypto.randomUUID() };
 /** 接続に付ける札。参加証のメンバーの ID の形（64 文字まで）でなければ付けない（札は 256 文字まで）。 */
 const memberTag = (memberId: string) => `member:${memberId}`;
-/** これだけ操作がなければ、同じ部屋番号を新しいルームに使ってよい。 */
-const STALE_MS = 12 * 60 * 60 * 1000;
-/** 誰も入っていないルームは、これだけで番号を空ける（作るだけ作って番号を使い切られないように）。 */
-const EMPTY_MS = 10 * 60 * 1000;
 
 /**
  * ルームの Durable Object（部屋番号ごとに1つ）。ルールは RoomCore が持ち、ここは橋渡しだけをする:
@@ -74,9 +70,7 @@ export class Room extends Server<Env> {
 
   /** この部屋番号でルームを作る。使われている番号なら false。 */
   create(settings: Settings): boolean {
-    const core = this.#core;
-    const keep = core?.memberCount === 0 ? EMPTY_MS : STALE_MS;
-    if (core && core.phase !== "closed" && Date.now() - this.#touchedAt < keep) return false;
+    if (this.#core?.inUse(Date.now() - this.#touchedAt)) return false;
     for (const connection of this.getConnections()) connection.close(CLOSE_REFUSED, "replaced");
     this.#core = RoomCore.create(deps, { code: this.name, settings });
     this.#commit([]);
