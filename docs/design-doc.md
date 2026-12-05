@@ -13,14 +13,14 @@ Dec 4, 2026 · @谷口昂太郎
 > - メッセージはスナップショット方式にした。賭け以外が変わるたびに、同じ `room.snapshot` を全員に配る。
 > - 音は @pixi/sound を使わず、Web Audio でその場で作る。PixiJS 8 はコインの雨のときだけ遅れて読み込む。
 > - 公開は GitHub Actions ではなく Cloudflare の GitHub 連携（Workers Builds）で、main に入ると本番へ出る。CI は検査だけ。
-> - データセットは `src/data/*.json` を Vite の仮想モジュール `virtual:datasets` で Worker のビルドに埋め込む（画面には入れない）。R2 がまだ使えないので、いまは架空のサンプルを置いている。
+> - データセットは `src/data/*.json` を Vite の仮想モジュール `virtual:datasets` で Worker のビルドに埋め込む（画面には入れない）。元のファイルの置き場所は R2 をやめて Workers KV にした（12/5）。本物のデータセットはまだ上げていないので、いまは架空のサンプルを置いている。
 > - ルームは作ったときのデータセットを Durable Object に置いて使い続ける。端末にはつないだときに答えを抜いて `room.data` で渡し、正解ワードは開示の局面（`view.answers`）でだけ送る。
 > - 端末の atom は `src/client/atoms.ts` の1つのファイルにまとめ、`atoms.xxx` と書く（名前に `Atom` を付けない）。
 > - サーバーの中を RoomCore、ルームの機械、デモの機械、賭けの台帳に分け、12章のフォルダ構成を実際の形にした。
 
 ## 1. 全体の形
 
-画面とサーバー関数（TanStack Start）、WebSocket（PartyServer）、ルームの Durable Object を1つの Worker にまとめる。データセットはビルドのときに Worker に埋め込み（ルームは作ったときのものを自分で持ち、端末へは答えを抜いて渡す）、元のファイルは R2 に置く（R2 をまだ有効にしていないので、いまはリポジトリの架空のサンプル）。Hono は使わない（12/4 決定）。すべて Cloudflare の無料プランで動かす。
+画面とサーバー関数（TanStack Start）、WebSocket（PartyServer）、ルームの Durable Object を1つの Worker にまとめる。データセットはビルドのときに Worker に埋め込み（ルームは作ったときのものを自分で持ち、端末へは答えを抜いて渡す）、元のファイルは Workers KV に置く（本物をまだ上げていないので、いまはリポジトリの架空のサンプル）。Hono は使わない（12/4 決定）。すべて Cloudflare の無料プランで動かす。
 
 ```mermaid
 flowchart LR
@@ -50,18 +50,18 @@ flowchart LR
     Party --> DO
     Start -->|ルームを作る、のぞく、参加する| DO
   end
-  R2[("R2（歌手ごとのデータセット）")]
+  KVStore[("Workers KV（歌手ごとのデータセット）")]
   GH["GitHub（main）"]
   WB["Workers Builds（vp run build、cf deploy --prebuilt）"]
   Sock <-->|WebSocket| Entry
   UI -->|HTTP、サーバー関数| Entry
-  CLI -->|cf r2 objects put| R2
+  CLI -->|cf kv keys put| KVStore
   GH -->|マージで始まる| WB
-  WB -->|"pull-data（R2 を有効にしたら）"| R2
+  WB -->|"pull-data（本物を上げたら）"| KVStore
   WB -->|公開| Worker
 ```
 
-- **Worker は1つ:** 入口は自前の `src/server.ts` で、パスで振り分けるだけにする。`/parties/*`（WebSocket）は `src/server/party.server.ts` の `routeParty` が PartyServer の `routePartykitRequest` でルームの Durable Object へつなぎ、残りはすべて TanStack Start に渡す。ルームを作る、のぞく、参加するは TanStack Start のサーバー関数で受ける。ルームの Durable Object のクラスもここから書き出す。事前生成したページと JS・CSS は静的ファイルとして配るので、Worker のリクエスト数を使わない。データセットはビルドで埋め込み、Worker は R2 を読み書きしないので、R2 のバインディングは要らない。
+- **Worker は1つ:** 入口は自前の `src/server.ts` で、パスで振り分けるだけにする。`/parties/*`（WebSocket）は `src/server/party.server.ts` の `routeParty` が PartyServer の `routePartykitRequest` でルームの Durable Object へつなぎ、残りはすべて TanStack Start に渡す。ルームを作る、のぞく、参加するは TanStack Start のサーバー関数で受ける。ルームの Durable Object のクラスもここから書き出す。事前生成したページと JS・CSS は静的ファイルとして配るので、Worker のリクエスト数を使わない。データセットはビルドで埋め込み、Worker は Workers KV を読み書きしないので、KV のバインディングは要らない（読むのはビルドの前の `pull-data` だけ）。
 - **Hibernation:** WebSocket は Hibernation API を使い（`static options = { hibernate: true }`）、待っている間は稼働時間として数えない。
 - **RoomCore を分ける:** 進行のルール（ルームの機械、デモの機械、賭けの台帳、締め切りの確かめ）は Durable Object に依存しない純粋なクラス `RoomCore`（`src/server/room-core.ts`）に置く。時計と ID の作り方は外から渡す。Durable Object（`src/server/room.server.ts`）は WebSocket と保存とアラームをつなぐ薄い橋にする。こうすると、ルールのテストが Node だけで速く回る（9章）。
 - **端末は表示に専念:** 端末は届いた局面を Jotai に入れて画面を出す。払い戻しはサーバーが計算して残高に入れ、端末は同じ式（`src/shared/payout.ts`）で、開示の局面に載った正解ワードから開示の結果の表示を作る。演出は端末の中で完結し、サーバーを通るのは参加、局面の切り替え、タップ1回ごとの賭けだけ。
@@ -73,7 +73,7 @@ flowchart LR
 | 呼び出し | 受け口 | 理由 |
 | --- | --- | --- |
 | ルームを作る、のぞく、参加する（画面からの POST） | TanStack Start のサーバー関数（`src/server/rooms.functions.ts` の `createRoom`、`peekRoom`、`joinRoom`） | 画面のコードから関数として呼べ、引数と戻り値に型が付く。URL と呼び出しの型を別に保たなくてよい |
-| データセットを上げる、一覧を見る、消す | アプリには作らない。手元から `cf r2 objects put`、`list`、`delete` で R2 を直接操作する | 上げるのは自分1人で、手元の PC からだけ。アプリに口と認証を作らない（12/4 決定） |
+| データセットを上げる、一覧を見る、消す | アプリには作らない。手元から `cf kv keys put`、`list`、`delete` で Workers KV を直接操作する | 上げるのは自分1人で、手元の PC からだけ。アプリに口と認証を作らない（12/4 決定。置き場所は 12/5 に R2 から KV に変えた） |
 | 再ビルドと公開 | Cloudflare の GitHub 連携（Workers Builds）。main にマージすると本番へ出る。出し直すときは Workers Build を再実行する | アプリから起動する口は作らない |
 | ルームの WebSocket | `src/server/party.server.ts` の `routeParty`（PartyServer の `routePartykitRequest`、`/parties/room/{code}`） | PartyServer の公式の関数を入口から直接呼べば足りるので、Hono は置かない（12/4 決定） |
 | 賭け、司会者の操作 | WebSocket のメッセージ | 変えない |
@@ -337,13 +337,13 @@ Hono をやめたあと、PR #1 と前の案の仕組みをどこに置くかを
 | 端末への保存 | ブラウザ標準の HTTP キャッシュ、localStorage | 画面のファイル、参加証。PWA は作らない |
 | API | TanStack Start のサーバー関数（画面からの POST） | データセットは API を通さず、Worker のビルドに埋め込み、端末へはルームが WebSocket で渡す。ルームを作る、のぞく、参加するは画面から関数として呼ぶ |
 | 同期 | Durable Objects（SQLite）、WebSocket Hibernation API、PartyServer、PartySocket | ルームごとの局面、賭け、点数 |
-| データ | `src/data/*.json` を Worker のビルドに埋め込む（`virtual:datasets`）。ルームは作ったときのものを Durable Object に置く。元のファイルは R2 | 歌手ごとのデータセットのJSON。R2 をまだ有効にしていないので、いまは架空のサンプル |
+| データ | `src/data/*.json` を Worker のビルドに埋め込む（`virtual:datasets`）。ルームは作ったときのものを Durable Object に置く。元のファイルは Workers KV | 歌手ごとのデータセットのJSON。本物をまだ上げていないので、いまは架空のサンプル |
 | ビルドと公開 | Cloudflare の GitHub 連携（Workers Builds）、Vite+（`vp`）、`cf`、`@cloudflare/vite-plugin`、TanStack Start の事前生成 | 画面と Worker を1回のビルドで作り、1つの Worker として出す。GitHub Actions は検査だけ |
 | 開発環境 | Node 24、pnpm 12.26、Vite+ 1.9 | コマンドは `vp` にまとめる（9章） |
 
 ### TanStack Start での組み立て
 
-- **ビルド時のデータ:** `src/data/*.json` を、Vite の仮想モジュール `virtual:datasets`（`scripts/datasets-plugin.ts`）がビルドのときに Valibot で検査し、`datasets` と `dataVersion` として Worker に埋め込む（だめならビルドを止める）。画面からは読まない（答えを端末に配らないため）。ルームの Durable Object は作ったときにこれを自分の KV（キー `data`）に置き、そのルームではずっとそれを使う。端末にはつないだときに答えを抜いて `room.data` で渡すので、盤面と判定のデータはいつもそのルームのものにそろう。R2 から取ってくる手順は8章。
+- **ビルド時のデータ:** `src/data/*.json` を、Vite の仮想モジュール `virtual:datasets`（`scripts/datasets-plugin.ts`）がビルドのときに Valibot で検査し、`datasets` と `dataVersion` として Worker に埋め込む（だめならビルドを止める）。画面からは読まない（答えを端末に配らないため）。ルームの Durable Object は作ったときにこれを自分の KV（キー `data`）に置き、そのルームではずっとそれを使う。端末にはつないだときに答えを抜いて `room.data` で渡すので、盤面と判定のデータはいつもそのルームのものにそろう。Workers KV から取ってくる手順は8章。
 - **事前生成:** `tanstackStart({ prerender: { enabled: true } })` で、データで決まるページを HTML にする。経路に変数があるページ（`/room/$code` など）は対象にならない。
 - **ゲームの画面:** ルームとゲームの経路は `ssr: false`。PixiJS と WebSocket は端末でしか動かないため。経路の loader（端末だけで動く）が、参加証があればそれを、なければ `peekRoom` でのぞいたルームを返す。参加したときと参加証を断られたときは、参加証を置くか消すかしてから `router.invalidate()` で loader を流し直す。
 - **Cloudflare への載せ方:** 設定は Vite+ の `defineConfig`（`vite-plus` から読む）に、`datasetsPlugin()`、`@cloudflare/vite-plugin`（`viteEnvironment: { name: "ssr" }`）、`tanstackStart()`、`@vitejs/plugin-react` を並べる。Worker の設定は `cloudflare.config.ts`（`cf` の形）に書き、プラグインがそこから読む。
@@ -464,7 +464,7 @@ atom はすべて `src/client/atoms.ts` の1つのファイルに置き、ほか
 
 ## 5. シーケンス図
 
-登場するのは、スマホ（React と Jotai）、PartySocket、Worker（`routeParty` と TanStack Start のサーバー関数）、ルームの Durable Object（中の RoomCore）、R2。Worker が Durable Object へ渡すところは省き、必要なときだけ書く。サーバーから端末へは、つないだときのデータセット（`room.data`）、賭けの結果（`bet.applied`、`bet.rejected`）と司会者への返事（`admin.accepted`、`admin.rejected`）のほかは、すべて `room.snapshot` で届く（8章）。
+登場するのは、スマホ（React と Jotai）、PartySocket、Worker（`routeParty` と TanStack Start のサーバー関数）、ルームの Durable Object（中の RoomCore）、Workers KV。Worker が Durable Object へ渡すところは省き、必要なときだけ書く。サーバーから端末へは、つないだときのデータセット（`room.data`）、賭けの結果（`bet.applied`、`bet.rejected`）と司会者への返事（`admin.accepted`、`admin.rejected`）のほかは、すべて `room.snapshot` で届く（8章）。
 
 ### 5.1 ルームを作って参加する
 
@@ -657,16 +657,17 @@ sequenceDiagram
   autonumber
   actor M as データを用意する人
   participant L as 手元の PC
-  participant B as R2
+  participant B as Workers KV
   participant G as GitHub（main）
   participant C as Workers Builds
   participant W as Worker
   M->>L: vp run check-data datasets/{artistId}.json
   L->>L: Valibot で形を、続けて ID の参照とオッズを検査
-  M->>B: cf r2 objects put（datasets/{artistId}.json）
+  M->>B: cf kv keys put（datasets/{artistId}.json）
+  Note over B: ほかの場所から見えるまで 60 秒ほどかかることがあるので、少し待ってからビルドする
   M->>G: main にマージ（データだけを変えたときは Workers Build を再実行）
   G->>C: ビルドを始める
-  C->>B: vp run pull-data（cf r2 objects list と get。R2 を有効にしたらビルドのコマンドに足す）
+  C->>B: vp run pull-data（cf kv keys list と get。本物を上げたらビルドのコマンドに足す）
   C->>C: vp run build（virtual:datasets が同じ検査をして Worker に埋め込む。事前生成）
   C->>W: cf deploy --prebuilt（ゲームの最中には出さない）
   Note over W: 動いているルームは作ったときのデータのまま。新しいデータはこのあと作ったルームから
@@ -832,9 +833,9 @@ stateDiagram-v2
 
 ### API
 
-データセットを上げる、消す、再ビルドを始めるための API は作らない（12/4 決定）。データセットは手元から cf CLI で R2 に直接上げ、公開は main へのマージで Workers Builds が行う（下の「上げ方」）。
+データセットを上げる、消す、再ビルドを始めるための API は作らない（12/4 決定）。データセットは手元から cf CLI で Workers KV に直接上げ、公開は main へのマージで Workers Builds が行う（下の「上げ方」）。
 
-このためアプリに認証のコードは要らない。R2 に書けるのは、cf CLI で Cloudflare にログインした人だけになる（ビルドは読むだけ）。
+このためアプリに認証のコードは要らない。KV に書けるのは、cf CLI で Cloudflare にログインした人だけになる（ビルドは読むだけ）。
 
 | メソッドとパス | 用途 |
 | --- | --- |
@@ -898,33 +899,39 @@ stateDiagram-v2
 - 上げる前に手元で検査する: IDの重複、`answers` と `board` が `words` にないIDを指していないか、`board` があるとき `answers` がすべて `board` に入っているか、`odds` が1より大きい数か。ファイル名は `{歌手のID}.json` にそろえる（違えば検査で落ちる）。定義は `src/shared/dataset.ts` の Valibot の1つだけを使い、`vp run check-data <ファイル>`（`scripts/check-data.ts`）で確かめてから上げる。ビルドでも同じ検査をし、だめならビルドを止めて公開しない。
 - 正解ワードは前もって端末に入れない。端末に渡すデータセットは答えを抜いたもので、開示したときにその曲の正解ワードの ID だけを局面に載せる（要件定義書の未決事項13 の「開示のときだけサーバーから送る」の方。「結果発表は正解ワードのIDだけを受け取れば、端末側で点数計算と演出ができる形にする」）。
 
-### 保存先は R2（12/4 決定）
+### 保存先は Workers KV（12/5 決定。12/4 の R2 から変えた）
 
-「JSONを上げて、ビルドでそのまま使う」流れには R2 の方が素直なので R2 にし、D1 は使わない。D1 が合うのは曲やワードを1件ずつ検索・修正したいときで、今回はまとめて差し替えるだけ。ゲーム中の点数や賭けはルームの Durable Object の SQLite が持つ。
+12/4 は「JSONを上げて、ビルドでそのまま使う」流れに素直な R2 にした。ところが R2 は、無料枠の中で使うだけでも支払いの登録（R2 の課金のサブスクリプション）が要る。従量課金の製品を有効にせず、無料プランのままで使えるものにしたいので、Workers KV に変えた（12/5 決定）。歌手1人分の JSON を1つのキー（`datasets/{artistId}.json`）に入れる。値は1つ 25 MiB まで入るので足りる。
 
-R2 はまだアカウントで有効にしていない。それまでは、リポジトリの `src/data/` に架空のサンプル（`sample-a.json`、`sample-b.json`）を置いてビルドする。
+使うのはビルドの前の `pull-data` だけで、Worker は動いているあいだ KV を読まない。このため Worker に KV のバインディングは付けない。
+
+D1 は使わない。D1 が合うのは曲やワードを1件ずつ検索・修正したいときで、今回はまとめて差し替えるだけ。ゲーム中の点数や賭けはルームの Durable Object の SQLite が持つ。
+
+本物のデータセットはまだ KV に上げていない。それまでは、リポジトリの `src/data/` に架空のサンプル（`sample-a.json`、`sample-b.json`）を置いてビルドする。試しのデータセットの上げ方と消し方は `docs/cloudflare.md` に書く。
 
 ### 上げ方（cf CLI、12/4 決定）
 
-管理API は作らず、手元から cf CLI で R2 を直接操作する。コマンドの形は `cf` 1.0.0-rc.7 に同梱のコマンド一覧で確かめた。
+管理API は作らず、手元から cf CLI で Workers KV を直接操作する。コマンドの形は `cf` 1.0.0-rc.7 の `--help` と、手元の模擬（`--local`）で確かめた（12/5）。
 
 ```sh
 vp run check-data datasets/artist-a.json   # 上げる前の検査
-cf r2 objects put datasets/artist-a.json --bucket-name <バケット名> --file datasets/artist-a.json --content-type application/json
-cf r2 objects list --bucket-name <バケット名> --prefix datasets/
-cf r2 objects delete datasets/artist-a.json --bucket-name <バケット名> --force
-DATASETS_BUCKET=<バケット名> vp run pull-data   # R2 の中身で src/data を置き換える（ビルドの前）
+cf kv keys put datasets/artist-a.json --namespace-id <名前空間の ID> --file datasets/artist-a.json
+cf kv keys list --namespace-id <名前空間の ID> --prefix datasets/
+cf kv keys delete datasets/artist-a.json --namespace-id <名前空間の ID> --force
+DATASETS_KV=<名前空間の ID> vp run pull-data   # KV の中身で src/data を置き換える（ビルドの前）
 ```
 
-- **ログイン:** 手元は `cf auth login`。ビルドは Workers Builds の中で動くので、R2 を読む権限はそちらのトークンに要る（13章）。
-- **検査は上げる前とビルドの2回:** R2 は中身を見ずに保存するので、上げる前の検査を飛ばしても、ビルドで同じ検査をして止める。動いている版は前のデータのまま残る。
+- **ログイン:** 手元は `cf auth login`。ビルドは Workers Builds の中で動くので、KV を読む権限はそちらのトークンに要る（13章）。
+- **キーはそのまま書く:** キーの `/` は cf が URL に入れるときに直す。自分で `%2F` にすると別のキーになって見つからない。
+- **すぐには見えない:** KV は結果整合で、書いた値がほかの場所から見えるまで 60 秒かそれ以上かかることがある。上げてすぐにビルドを始めず、少し待つ。
+- **検査は上げる前とビルドの2回:** KV は中身を見ずに保存するので、上げる前の検査を飛ばしても、ビルドで同じ検査をして止める。動いている版は前のデータのまま残る。
 - **再ビルド:** 上げたあとは、Cloudflare のダッシュボードで Workers Build を再実行するか、main にマージして出し直す。
-- **版番号:** 管理API が返すはずだった版番号はなくす。どれがいつ上がったかは、R2 の一覧の更新日時で分かる。ビルドに入っているデータの版は `dataVersion`（全データセットの中身から作る12文字のハッシュ）で、ルームが作ったときに置くデータ（キー `data`）にも入れ、どの版で動いているルームかを確かめられるようにする。
+- **版番号:** 管理API が返すはずだった版番号はなくす。KV の一覧には更新日時が出ないので、どれがいつ上がったかは KV では分からない。ビルドに入っているデータの版は `dataVersion`（全データセットの中身から作る12文字のハッシュ）で、ルームが作ったときに置くデータ（キー `data`）にも入れ、どの版で動いているルームかを確かめられるようにする。
 
 ### ビルド時の読み込み
 
-1. 手元で検査したデータセットを、cf CLI で R2 の `datasets/{artistId}.json` に上げる。
-2. ビルドの前に `vp run pull-data`（`scripts/pull-data.ts`、バケット名は環境変数 `DATASETS_BUCKET`）が、`cf r2 objects list` と `cf r2 objects get` で全歌手のデータセットを取ってきて、`src/data/` の JSON を置き換える。全部取れてから置き換えるので、途中で失敗してもいまのファイルが残る。R2 を有効にしたら、Workers Builds のビルドのコマンドの頭にこれを足す（いまは入っていない）。
+1. 手元で検査したデータセットを、cf CLI で Workers KV の `datasets/{artistId}.json` に上げる。
+2. ビルドの前に `vp run pull-data`（`scripts/pull-data.ts`、名前空間の ID は環境変数 `DATASETS_KV`）が、`cf kv keys list`（ページに分かれるので最後までたどる）と `cf kv keys get` で全歌手のデータセットを取ってきて、`src/data/` の JSON を置き換える。全部取れてから置き換えるので、途中で失敗してもいまのファイルが残る。`datasets/` に1つもなければ止める。本物を上げたら、Workers Builds のビルドのコマンドの頭にこれを足す（いまは入っていない）。
 3. `vp run build` で画面と Worker を作る。Vite の仮想モジュール `virtual:datasets`（`scripts/datasets-plugin.ts`）が `src/data/*.json` を同じ定義で検査し、`datasets` と `dataVersion` として Worker に埋め込む（画面には入れない）。だめならビルドを止める。
 4. `cf deploy --prebuilt` で公開する。公開すると Durable Object が作り直され、WebSocket がいったん切れる（端末は自動でつなぎ直す）ので、ゲームの最中には公開しない。
 5. データの版が変わっても、動いているルームは作ったときのデータを使い続ける（要件定義書の例外30）。同じルームの「もう一度遊ぶ」も作ったときのデータのままで、新しいデータは公開のあとに作ったルームから使う。端末はつないだときにルームからデータを受け取るので、読み込み直さなくてよい。
@@ -961,7 +968,7 @@ Skill は開発するパソコンで `npx skills add statelyai/skills --skill mo
 | `vp run test:e2e` | Playwright でモデルのテストを画面に流す |
 | `vp run build` | 画面と Worker を作る（中で `cf build`。出力は `.cloudflare/output`） |
 | `vp run check-data <JSON>...` | データセットを上げる前の検査 |
-| `vp run pull-data` | R2 のデータセットで `src/data` を置き換える（`DATASETS_BUCKET` にバケット名） |
+| `vp run pull-data` | Workers KV のデータセットで `src/data` を置き換える（`DATASETS_KV` に名前空間の ID） |
 
 ### テストの層
 
@@ -1025,7 +1032,7 @@ AI は学習した古い書き方（XState v5 など）で書きがちなので�
 | Valibot | 公式の llms.txt | 公式の Skill（`open-circle/agent-skills`）と MCP サーバー | なし |
 | PixiJS | 公式の llms.txt（v8.23） | 公式の Skill（`pixijs/pixijs-skills`） | 結果発表のコインと最終結果の演出だけに使う |
 | PartyServer、PartySocket | 各パッケージの README | 専用の Skill はない | API が小さいので README で足りる |
-| Cloudflare（Workers、Durable Objects、R2） | 公式の TanStack Start の手引きと Durable Objects の資料 | 公式の Skill 集（`cloudflare/skills`） | 手引きと TanStack の同梱の Skill が食い違ったら TanStack 側を正とする |
+| Cloudflare（Workers、Durable Objects、Workers KV） | 公式の TanStack Start の手引きと Durable Objects の資料 | 公式の Skill 集（`cloudflare/skills`） | 手引きと TanStack の同梱の Skill が食い違ったら TanStack 側を正とする |
 | Vite+、mutator、react-doctor | 各パッケージの README | なし | 新しい道具なので、使う前に README で今の版のコマンドを確かめる |
 
 ## 11. 無料プランの上限（2026-12-04 時点）
@@ -1039,7 +1046,7 @@ AI は学習した古い書き方（XState v5 など）で書きがちなので�
 | Durable Objects のリクエスト | 10万/日。WebSocket の受信は20通で1リクエスト、送信は数えない | 1曲で約10リクエスト（4章） |
 | Durable Objects の稼働時間 | 13,000 GB-s/日 | Hibernation API なら待ち時間は数えない |
 | Durable Objects の保存 | 5 GB、読み取り500万行/日、書き込み10万行/日（`put` と `delete` と `setAlarm` が1回1行。アカウント全体） | ルームの状態は小さい。書くのは局面が変わったときだけで、10曲20人のゲームで約2,100行、100人15曲で約30,200行（4章） |
-| R2 | 10 GB-月、書き込み系100万回/月、読み取り系1,000万回/月 | cf CLI で上げる分とビルド時の読み込みだけ（R2 はまだ有効にしていない） |
+| Workers KV | 読み取り10万/日、書き込み1,000/日、削除1,000/日、一覧1,000/日、1 GB、値は1つ 25 MiB まで（2026-12-05 に確かめた。cf CLI とダッシュボードの操作も数える） | cf CLI で上げる分と、ビルドごとに一覧1回と歌手の数だけの読み取り（本物はまだ上げていない） |
 | 静的ファイル | 1つの版に2万ファイル、1ファイル 25 MiB まで | 画面のファイルだけ。音はその場で作るのでファイルがない |
 
 ## 12. 既存リポジトリ（PR #1）との整合
@@ -1096,7 +1103,7 @@ scripts/
   datasets.ts          データセットを読んで検査する（check-data とビルドで共通）
   datasets-plugin.ts   virtual:datasets の Vite プラグイン
   check-data.ts        上げる前の検査（vp run check-data）
-  pull-data.ts         R2 から src/data へ取ってくる（vp run pull-data）
+  pull-data.ts         Workers KV から src/data へ取ってくる（vp run pull-data）
 test/
   *.test.ts            atoms、common、log、room-core、shared の単体テスト（Node）
   fixtures.ts          テストで使うデータと偽の時計
@@ -1112,10 +1119,10 @@ test/
 - Vite+ 1.9 で React が二重に読み込まれないか。
 - tsrs が Workers の型と XState v6 の型を正しく読めるか。だめなら `tsc` に戻す。
 - @xstate/test beta.3 の既知の問題（`/paths` からの `failures`、Playwright 1.64 の型、関数の遷移のカバレッジ）が beta.5 で直っているか。本体の入口の `failures` は `propertyTest` でも `advance` を流し直す（保存した道を直したあとに流すと通って消える）ことを確かめた。関数の遷移のカバレッジは beta.5 でも分かれ道を見分けない。
-- `cf r2 objects get` の出力の形（中身だけか、見出しも付くか）。`pull-data` は `--quiet` を付けた出力をそのままファイルに書いている。
-- Workers Builds のビルドの中で、`cf r2 objects list` と `get` が通るか（ビルドのトークンに R2 を読む権限が要るか）。
+- 本物のアカウントでの `cf kv keys` の出力の形。手元の模擬（`--local`）では、`get` は値のバイト列だけを出し、`list` はキーの名前の配列を標準出力に、次のページの目印（`result_info: {"count":…,"cursor":…}`）を標準エラーに出した（`--quiet` だと出ない）。`pull-data` はこの形を前提にしている（12/5）。
+- Workers Builds のビルドの中で、`cf kv keys list` と `get` が通るか（ビルドのトークンに KV を読む権限が要るか）。
 - Workers Builds の設定（ビルドのコマンド、デプロイのコマンド、Node 24 と pnpm 12.26）を、本物のアカウントでまだ確かめていない。
-- R2 をアカウントで有効にし、本物のデータセットを上げる。そのあと `pull-data` をビルドのコマンドに足し、架空のサンプルを外す。
+- KV の名前空間を作り、本物のデータセットを上げる。そのあと `pull-data` をビルドのコマンドに足し、架空のサンプルを外す（KV の試しのデータセットは、本物が入ってから消す。`docs/cloudflare.md`）。
 - 効果音は Web Audio でその場で作る仮のもの。音源の入手先は未決（要件定義書）。
 - CSP を付けるとき、TanStack Start が埋め込む script と PixiJS が動くか。初版は付けない。
 - サーバー関数の呼び出しに Content-Length が付くか。付かないと 413 になる。

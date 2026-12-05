@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { checkDataset, type Dataset, type DatasetCheck } from "../src/shared/dataset.ts";
 
-/** ビルドに入れるデータセットの置き場所。`pull-data` が R2 の中身で置き換える。 */
+/** ビルドに入れるデータセットの置き場所。`pull-data` が Workers KV の中身で置き換える。 */
 export const DATA_DIR = "src/data";
 
 /** JSON ファイル1つを検査する。ファイル名は `{歌手のID}.json` にそろえる。 */

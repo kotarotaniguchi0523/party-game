@@ -23,7 +23,7 @@ export default defineConfig({
   optimizeDeps: { include: ["pixi.js"] },
   fmt: {
     printWidth: 120,
-    // 生成物（ルート表、R2 から取ってくるデータ）と、外の資料から写した文書は整えない
+    // 生成物（ルート表、Workers KV から取ってくるデータ）と、外の資料から写した文書は整えない
     ignorePatterns: [
       "src/routeTree.gen.ts",
       "src/data/**",
