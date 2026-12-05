@@ -101,6 +101,37 @@ describe("layoutPile", () => {
     );
   });
 
+  it("薄いチップのすぐ下に厚いチップがあっても、詰めた山の高さに収まる", () => {
+    // 見つかった反例: t6 の列のいちばん上は 10 だが、その下の 500 がはみ出していた
+    const thin = [
+      chip("t1", 10),
+      chip("t6", 10),
+      chip("t8", 10),
+      chip("t6", 500),
+      chip("t7", 10),
+      chip("t5", 10),
+      chip("t6", 500, true),
+      chip("t6", 10),
+    ];
+    // 見つかった反例: 置き場所と高さを丸めた分だけはみ出していた
+    const rounded = [
+      chip("t7", 500, true),
+      chip("t8", 10),
+      chip("t1", 10),
+      chip("t3", 10),
+      chip("t7", 500),
+      chip("t2", 10),
+      chip("t7", 50),
+      chip("t6", 10),
+      chip("t7", 500),
+    ];
+    for (const chips of [thin, rounded]) {
+      for (const each of layoutPile(chips, TEAMS).chips) {
+        expect(each.y + each.h).toBeLessThanOrEqual(CARD_BUDGET.height + 1e-9);
+      }
+    }
+  });
+
   it("1〜3チームの山はカードの幅の 1/3 ほどの大きさで、カードの横の辺から少しはみ出すだけ", () => {
     for (const teams of [1, 2, 3]) {
       const chips = TEAMS.slice(0, teams).flatMap((teamId) => many(teamId, 100, 2));

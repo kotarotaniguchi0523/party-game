@@ -84,7 +84,7 @@ export class Room extends Server<Env> {
     if (allowance < 0) {
       // 切ったあとに届いていた分では、記録も切り直しもしない
       if (connection.readyState !== WebSocket.OPEN) return;
-      makeLog(this.env, crypto.randomUUID()).warn("room flood", { room: this.name });
+      this.#log().warn("room flood", { room: this.name });
       return connection.close(1008, "too many messages");
     }
     connection.setState({ ...who, allowance, at: now });
@@ -116,8 +116,7 @@ export class Room extends Server<Env> {
       this.#write(core);
     });
     if (this.#core) {
-      // RPC にはリクエストがないので、requestId はその場で作る。サーバー関数のログとは room で突き合わせる
-      makeLog(this.env, crypto.randomUUID()).info("room replaced", { room: this.name, phase: this.#core.phase });
+      this.#log().info("room replaced", { room: this.name, phase: this.#core.phase });
     }
     for (const connection of this.getConnections()) connection.close(CLOSE_REFUSED, "replaced");
     this.#core = core;
@@ -138,6 +137,11 @@ export class Room extends Server<Env> {
     return { pass: result.pass };
   }
 
+  /** RPC や WebSocket のメッセージにはリクエストがないので、requestId はその場で作る。サーバー関数のログとは room で突き合わせる。 */
+  #log() {
+    return makeLog(this.env, crypto.randomUUID());
+  }
+
   /** 保存してある局面から戻す。起きたときと、保存できなかったときに呼ぶ。 */
   #load(): void {
     const stored = this.ctx.storage.kv.get<Stored>("room");
@@ -152,7 +156,7 @@ export class Room extends Server<Env> {
     this.#core = RoomCore.restore(depsFor(own), stored.saved);
     this.#touchedAt = stored.touchedAt;
     // 機械の版が違う保存は戻さない。ルームはなかったことになり、同じ番号で作り直せる
-    if (!this.#core) makeLog(this.env, crypto.randomUUID()).info("room discarded", { room: this.name });
+    if (!this.#core) this.#log().info("room discarded", { room: this.name });
   }
 
   /** 局面を書く。部屋番号を空けるかの目安にする最後の操作の時刻も一緒に置く。 */
@@ -174,7 +178,7 @@ export class Room extends Server<Env> {
       try {
         this.#write(core);
       } catch (error) {
-        makeLog(this.env, crypto.randomUUID()).error("room save failed", error, { room: this.name });
+        this.#log().error("room save failed", error, { room: this.name });
         this.#load();
         return false;
       }

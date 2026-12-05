@@ -49,8 +49,12 @@ export type SavedRoom = {
 type RoomSnapshot = SnapshotFrom<RoomMachine>;
 type DemoSnapshot = SnapshotFrom<typeof demoMachine>;
 type AppliedBet = Extract<ServerMessage, { type: "bet.applied" }>;
+/** 書き込むもの。どれも変えるときは新しい値に置き換える（中身を書き換えない）ので、同じ値かで変わったかが分かる。 */
+type Durable = { room: RoomSnapshot; demo: DemoSnapshot | null; tokens: Record<string, string>; version: number };
 
 const rejected = (opId: string, reason: BetRejectReason) => ({ type: "bet.rejected", opId, reason }) as const;
+const adminRejected = (version: number, reason: AdminRejectReason) =>
+  ({ type: "admin.rejected", version, reason }) as const;
 /** 賭けを受け付けた知らせ。`coins` は受け付けたあとの残高で、そのチームの分を載せる。 */
 const applied = (op: AppliedBet["op"], teamId: string, coins: Record<string, number>, demo: boolean): AppliedBet => ({
   type: "bet.applied",
@@ -102,8 +106,8 @@ export class RoomCore {
   private demo: DemoSnapshot | null = null;
   private tokens: Record<string, string> = {};
   private version = 0;
-  /** 保存していない変化（遷移、版番号、参加証）があるか。`save` で下ろす。 */
-  private changed = false;
+  /** 最後に `save` で渡したもの（戻したルームは戻したもの）。作ったばかりなら null。 */
+  private saved: Durable | null = null;
   private readonly machine: RoomMachine;
   private room: RoomSnapshot;
 
@@ -121,7 +125,14 @@ export class RoomCore {
 
   /** 前の `save` から変わったか。変わっていなければ書かなくてよい（書き込みは無料枠で数える）。 */
   get dirty(): boolean {
-    return this.changed;
+    const { saved } = this;
+    return (
+      saved === null ||
+      this.room !== saved.room ||
+      this.demo !== saved.demo ||
+      this.tokens !== saved.tokens ||
+      this.version !== saved.version
+    );
   }
 
   /** ルームを作ったときのデータセット。 */
@@ -130,9 +141,7 @@ export class RoomCore {
   }
 
   static create(deps: RoomCoreDeps, init: { code: string; settings: Settings }): RoomCore {
-    const core = new RoomCore(deps, (machine) => initialTransition(machine, init)[0]);
-    core.changed = true;
-    return core;
+    return new RoomCore(deps, (machine) => initialTransition(machine, init)[0]);
   }
 
   /**
@@ -149,18 +158,20 @@ export class RoomCore {
     core.demo = demo;
     core.tokens = saved.tokens;
     core.version = saved.version;
+    // 締め切るより前に覚える。戻すときに締めた分は書く
+    core.saved = { room, demo, tokens: core.tokens, version: core.version };
     core.pending = core.deadline();
     return core;
   }
 
   save(): SavedRoom {
-    const { machine, room, demo } = this;
-    this.changed = false;
+    const { machine, room, demo, tokens, version } = this;
+    this.saved = { room, demo, tokens, version };
     return {
-      version: this.version,
+      version,
       room: machine.getPersistedSnapshot(room),
       demo: demo && demoMachine.getPersistedSnapshot(demo),
-      tokens: this.tokens,
+      tokens,
     };
   }
 
@@ -247,7 +258,6 @@ export class RoomCore {
         // 同じ名前とチームを選び直しただけなら、保存も配信もしない
         if (JSON.stringify(next.context.members) === JSON.stringify(this.room.context.members)) return out;
         this.room = next;
-        this.changed = true;
         return this.broadcast();
       }
       case "admin": {
@@ -284,7 +294,7 @@ export class RoomCore {
       case "member.update":
         return [{ to, message: this.snapshot() }];
       case "admin":
-        return [{ to, message: { type: "admin.rejected", version: this.version, reason: "invalid" } }];
+        return [{ to, message: adminRejected(this.version, "invalid") }];
     }
   }
 
@@ -322,14 +332,13 @@ export class RoomCore {
 
   private admin(memberId: string, expectedVersion: number, action: AdminAction): Outgoing[] {
     const reject = (reason: AdminRejectReason): Outgoing[] => [
-      { to: { memberId }, message: { type: "admin.rejected", version: this.version, reason } },
+      { to: { memberId }, message: adminRejected(this.version, reason) },
     ];
     if (expectedVersion !== this.version) return reject("stale");
     switch (action.kind) {
       case "demoStart":
         if (this.demo || !this.room.hasTag("demoAllowed")) return reject("invalid");
         [this.demo] = initialTransition(demoMachine, { teamIds: this.room.context.teams.map((t) => t.id) });
-        this.changed = true;
         break;
       case "demoReveal":
       case "demoRetry":
@@ -338,7 +347,6 @@ export class RoomCore {
       case "demoEnd":
         if (!this.demo) return reject("invalid");
         this.demo = null;
-        this.changed = true;
         break;
       default: {
         // デモ中は本番を進めない。ただしロビーで開いたデモからの開始（デモを閉じて進める）、
@@ -368,7 +376,6 @@ export class RoomCore {
     const next = this.next(event);
     if (!next) return false;
     this.room = next;
-    this.changed = true;
     return true;
   }
 
@@ -378,7 +385,6 @@ export class RoomCore {
     const result = transition(demoMachine, this.demo, event);
     if (isUnhandled(this.demo, result)) return false;
     [this.demo] = result;
-    this.changed = true;
     return true;
   }
 

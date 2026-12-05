@@ -219,12 +219,19 @@ export function layoutPile(chips: readonly PileChip[], teamIds: readonly string[
     const shapes = parts.map((chip) => ({
       size: CHIP_SHAPE[chip.denom].size * scale,
       edge: CHIP_SHAPE[chip.denom].edge * scale,
+      height: chipHeight(chip.denom, scale),
     }));
     const last = shapes.at(-1)!;
-    const lastHeight = chipHeight(parts.at(-1)!.denom, scale);
-    // 下のチップの縁の厚みを足していく。高さに収まらなければ、段の間を詰める
-    const edges = shapes.slice(0, -1).reduce((sum, shape) => sum + shape.edge, 0);
-    const squeeze = edges > 0 ? Math.min(1, (CARD_BUDGET.height - base - lastHeight) / edges) : 1;
+    // 下のチップの縁の厚みを足していく。高さに収まらなければ、段の間を詰める。
+    // いちばん上の絵だけでなく、どの絵も収まるように詰める（薄いチップのすぐ下の厚いチップがはみ出さないように）。
+    // 置き場所と高さをそれぞれ丸めるので、その分だけ低く収める
+    const room = CARD_BUDGET.height - base - 0.001;
+    let below = 0;
+    let squeeze = 1;
+    for (const shape of shapes) {
+      if (below > 0) squeeze = Math.min(squeeze, (room - shape.height) / below);
+      below += shape.edge;
+    }
     let y = base;
     parts.forEach((chip, level) => {
       const shape = shapes[level]!;
@@ -240,13 +247,13 @@ export function layoutPile(chips: readonly PileChip[], teamIds: readonly string[
         x: round(x + (dx - 0.5) * 2 * JITTER_X * scale),
         y: round(y),
         w: round(shape.size),
-        h: round(chipHeight(chip.denom, scale)),
+        h: round(shape.height),
         rotation: round((turn - 0.5) * 2 * JITTER_DEG),
         pending: chip.pending,
       });
       y += shape.edge * squeeze;
     });
-    const top = round(y - last.edge * squeeze + lastHeight);
+    const top = round(y - last.edge * squeeze + last.height);
     columns.push({
       // 1枚のチップの絵が2列に分かれることがあるので、列の名前は列の最初の絵の名前から作る
       key: `${teamId}:${partKey(parts[0]!)}`,
