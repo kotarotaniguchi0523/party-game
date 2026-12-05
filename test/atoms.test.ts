@@ -248,7 +248,7 @@ describe("atoms", () => {
     expect(store.get(atoms.screen)).toBe("board");
   });
 
-  it("大事な操作は確認を挟み、送るときは版番号を付ける", () => {
+  it("大事な操作は確認を挟み、送るときは版番号を付け、返事が来るまで次を送らない", () => {
     const { store, sent, receive, snapshot } = setup({ ...base, phase: "locked", deadline: null });
     store.set(atoms.requestAdmin, { kind: "reveal" });
     expect(sent).toEqual([]);
@@ -263,8 +263,19 @@ describe("atoms", () => {
     expect(store.get(atoms.notice)?.text).toBe("ほかの人が先に進めました");
     store.set(atoms.requestAdmin, { kind: "abort" });
     expect(sent).toHaveLength(2);
+    // ほかの人の参加などで局面が届いても、それは返事ではない
     snapshot({ ...base, phase: "titleShown", version: 4, deadline: null });
-    expect(store.get(atoms.adminBusy)).toBe(false);
+    expect(store.get(atoms.canAdmin)).toBe(false);
+    receive({ type: "admin.accepted" });
+    expect(store.get(atoms.canAdmin)).toBe(true);
+
+    // つなぎ直したら返事は届かないので、つないだ直後の局面で待つのをやめる
+    store.set(atoms.admin, { kind: "undo" });
+    expect(sent).toHaveLength(3);
+    store.set(atoms.connection, "reconnecting");
+    expect(store.get(atoms.canAdmin)).toBe(false);
+    snapshot({ ...base, phase: "titleShown", version: 4, deadline: null });
+    expect(store.get(atoms.canAdmin)).toBe(true);
   });
 
   it("局面が進んだら、開いていた確認ダイアログを閉じる", () => {

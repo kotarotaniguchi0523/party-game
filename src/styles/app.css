@@ -749,16 +749,14 @@ button {
   margin-inline: auto;
 }
 
-.dock {
+.dock,
+.member-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
 }
 
 .member-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
   margin: 8px 12px 10px;
 }
 

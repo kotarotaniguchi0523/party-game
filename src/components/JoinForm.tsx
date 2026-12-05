@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { startTransition, Suspense, use, useState } from "react";
+import { startTransition, Suspense, use, useState, type ReactNode } from "react";
 import { Button, Form, Label, RadioGroup } from "react-aria-components";
 import * as v from "valibot";
 import { unlockAudio } from "../client/effects/sound";
@@ -50,24 +50,29 @@ function JoinFields({
   onRefresh,
 }: FieldsProps & { room: Promise<PeekRoomResult | { error: "network" }> }) {
   const peek = use(room);
-  if ("error" in peek) {
-    const text = peek.error === "notFound" ? JOIN_ERROR.notFound : "つながりませんでした";
-    return <Stop text={text} onRefresh={onRefresh} />;
-  }
-  if (peek.phase !== "lobby") return <Stop text={JOIN_ERROR.started} onRefresh={onRefresh} />;
-  return <Fields code={code} teams={peek.teams} onJoined={onJoined} onRefresh={onRefresh} />;
-}
-
-function Stop({ text, onRefresh }: { text: string; onRefresh: () => void }) {
-  return (
-    <div className="stop">
-      <p role="alert">{text}</p>
+  const stop = (text: string) => (
+    <Stop text={text}>
       <Button className="button plain" onPress={onRefresh}>
         もう一度確かめる
       </Button>
       <Link to="/" className="button plain">
         トップへ戻る
       </Link>
+    </Stop>
+  );
+  if ("error" in peek && peek.error === "network") return stop("つながりませんでした");
+  // 閉じたルームはもうロビーに戻らないので、ないルームと同じに扱う。終わったルームは「もう一度遊ぶ」でロビーに戻れる
+  if ("error" in peek || peek.phase === "closed") return stop(JOIN_ERROR.notFound);
+  if (peek.phase !== "lobby") return stop(JOIN_ERROR.started);
+  return <Fields code={code} teams={peek.teams} onJoined={onJoined} onRefresh={onRefresh} />;
+}
+
+/** 先に進めないときの知らせ。そこからどうするかのボタンは呼ぶ側が渡す。 */
+export function Stop({ text, children }: { text: string; children: ReactNode }) {
+  return (
+    <div className="stop">
+      <p role="alert">{text}</p>
+      {children}
     </div>
   );
 }

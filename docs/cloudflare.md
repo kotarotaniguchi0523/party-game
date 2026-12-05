@@ -87,8 +87,8 @@ Workers Free プランの範囲だけで動かす前提の設定です。操作�
 
 無料プランで使えるのは SQLite バックエンドの Durable Objects だけです。ルームは `cloudflare.config.ts` の `exports`（`Room: exports.durableObject({ storage: "sqlite" })`）で宣言し、バインディング `ROOM` で使います。
 
-- WebSocket の URL はバインディング名から決まります（PartyServer の `routePartykitRequest` が `ROOM` を `room` にする）。クライアントは `new PartySocket({ party: "room", room: 部屋番号 })` でつなぎ、実際の URL は `/parties/room/{部屋番号}?_pk={接続 ID}` になります。バインディング名を変えると URL も変わります。
-- ルームは PartyServer の `Server` を継承し、`static options = { hibernate: true }` で Hibernation API を使います。待っている間は稼働時間（GB-s）を消費しません。
+- WebSocket の URL はバインディング名から決まります（PartyServer の `routePartykitRequest` が `ROOM` を `room` にする）。クライアントは `new PartySocket({ party: "room", room: 部屋番号 })` でつなぎ、実際の URL は `/parties/room/{部屋番号}?_pk={接続 ID}` になります。バインディング名を変えると URL も変わります。接続 ID は端末が決められるので、本人あてのメッセージの送り先は接続 ID ではなく、確かめた参加証で選びます。
+- ルームは PartyServer の `Server` を継承し、`static options = { hibernate: true }` で Hibernation API を使います。待っている間は稼働時間（GB-s）を消費しません。端末が 15 秒ごとに送る `ping` には `setWebSocketAutoResponse` でランタイムが `pong` を返すので、ルームは起きません。
 - 受信メッセージは 20 通で 1 リクエストとして数えられます。
 - ランタイム更新で接続が切れることがあるので、クライアントは再接続に対応させます（切れたときのほか、スリープから戻ったときとネットワークが戻ったときにもつなぎ直します）。
 - ルームは作ったときのデータセットを自分のストレージ（キー `data`）に置き、それを使い続けます。新しいデータを入れてデプロイしても、動いているルームは変わらず、その後に作ったルームから新しいデータを使います。

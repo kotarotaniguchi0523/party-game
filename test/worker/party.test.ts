@@ -8,9 +8,9 @@ const origin = "https://example.com";
 const upgrade = (path: string, headers: Record<string, string> = { origin }) =>
   SELF.fetch(`${origin}${path}`, { headers: { upgrade: "websocket", ...headers } });
 
-/** つないで、届いたメッセージを順に取り出せるようにする。 */
-async function connect({ code, memberId, token }: Pass) {
-  const response = await upgrade(`/parties/room/${code}?memberId=${memberId}&token=${token}`);
+/** つないで、届いたメッセージを順に取り出せるようにする。`query` は URL に足す（接続の ID の `_pk` など）。 */
+async function connect({ code, memberId, token }: Pass, query = "") {
+  const response = await upgrade(`/parties/room/${code}?memberId=${memberId}&token=${token}${query}`);
   expect(response.status).toBe(101);
   const socket = response.webSocket!;
   const inbox: ServerMessage[] = [];
@@ -67,9 +67,40 @@ describe("ルームの WebSocket の入口", () => {
     const wrong = await connect({ ...pass, token: "wrong" });
     expect(await wrong.closed).toBe(4001);
   });
+
+  it("本人あての返事は参加証で確かめたメンバーにだけ届き、接続の ID をまねても受け取れない", async () => {
+    const code = "0004";
+    await (await roomOf(code)).create(DEFAULT_SETTINGS);
+    const taroPass = await join(code, "たろう", "t1");
+    const taro = await connect(taroPass);
+    // 接続の ID（_pk）は端末が決められ、PartyServer はそれを札にも付ける
+    const hanako = await connect(await join(code, "はなこ", "t2"), `&_pk=member:${taroPass.memberId}`);
+    await taro.next("room.snapshot");
+    await hanako.next("room.snapshot");
+
+    // ロビーでは賭けられないので、送った本人にだけ却下が返る
+    taro.send({ type: "bet.place", opId: "taro", wordId: "w01", amount: 10 });
+    expect(await taro.next("bet.rejected")).toMatchObject({ opId: "taro" });
+    // はなこへの返事より先に、たろうへの却下が混ざっていないこと
+    hanako.send({ type: "bet.place", opId: "hanako", wordId: "w01", amount: 10 });
+    expect(await hanako.next("bet.rejected")).toMatchObject({ opId: "hanako" });
+  });
 });
 
 describe("ルーム", () => {
+  it("つながっているかの確かめ（ping）には pong を返す", async () => {
+    const code = "0012";
+    await (await roomOf(code)).create(DEFAULT_SETTINGS);
+    const { memberId, token } = await join(code, "たろう", "t1");
+    const socket = (await upgrade(`/parties/room/${code}?memberId=${memberId}&token=${token}`)).webSocket!;
+    const pong = new Promise((resolve) =>
+      socket.addEventListener("message", (event) => event.data === "pong" && resolve(event.data)),
+    );
+    socket.accept();
+    socket.send("ping");
+    expect(await pong).toBe("pong");
+  });
+
   it("使われている部屋番号では作れず、ないルームはのぞけない", async () => {
     const room = await roomOf("0010");
     expect(await room.peek()).toBeNull();
@@ -101,6 +132,8 @@ describe("ルーム", () => {
       taro.send({ type: "admin", expectedVersion: last.version, action });
       await hanako.next("room.snapshot");
       last = (await taro.next("room.snapshot")).view;
+      // 受け付けの知らせは、送った人にだけ局面のあとに届く
+      await taro.next("admin.accepted");
     };
 
     await admin({ kind: "startGame" });
@@ -108,6 +141,7 @@ describe("ルーム", () => {
     await admin({ kind: "showTitle", songId: "s001" });
     await admin({ kind: "betStart" });
     expect(last.phase).toBe("betting");
+    expect(hanako.arrived).not.toContain("admin.accepted");
 
     taro.send({ type: "bet.place", opId: "op1", wordId: "w01", amount: 100 });
     const applied = await hanako.next("bet.applied");

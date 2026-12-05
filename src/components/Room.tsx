@@ -8,6 +8,7 @@ import type { Pass } from "../shared/protocol";
 import { Board } from "./Board";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { FinalResult } from "./FinalResult";
+import { Stop } from "./JoinForm";
 import { Lobby } from "./Lobby";
 import { Notice } from "./Notice";
 import { RoundResult } from "./RoundResult";
@@ -48,12 +49,11 @@ function Connecting() {
 
 function Unreachable() {
   return (
-    <div className="stop">
-      <p role="alert">ルームにつながりませんでした。電波のよいところで、もう一度試してください</p>
+    <Stop text="ルームにつながりませんでした。電波のよいところで、もう一度試してください">
       <Button className="button plain" onPress={() => location.reload()}>
         もう一度つなぐ
       </Button>
-    </div>
+    </Stop>
   );
 }
 

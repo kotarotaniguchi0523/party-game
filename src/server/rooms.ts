@@ -4,7 +4,8 @@ import { JoinRoomInputSchema, type JoinRoomResult, type PeekRoomResult } from ".
 import { RoomCodeSchema, SettingsSchema } from "../shared/rules";
 import { roomOf } from "./room";
 
-const randomCode = () => String(crypto.getRandomValues(new Uint16Array(1))[0]! % 10_000).padStart(4, "0");
+// 32 ビットから割った余りなら、番号ごとの出やすさの差は無視できる（16 ビットだと 0〜5535 が出やすい）
+const randomCode = () => String(crypto.getRandomValues(new Uint32Array(1))[0]! % 10_000).padStart(4, "0");
 /** 空いている部屋番号を引き当てるまでの回数。1万通りあるので、ふつうは1回で当たる。 */
 const CODE_TRIES = 5;
 

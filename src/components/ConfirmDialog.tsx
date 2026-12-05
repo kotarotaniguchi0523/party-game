@@ -25,8 +25,7 @@ export function ConfirmDialog() {
   const action = useAtomValue(atoms.confirm);
   const setConfirm = useSetAtom(atoms.confirm);
   const admin = useSetAtom(atoms.admin);
-  const busy = useAtomValue(atoms.adminBusy);
-  const live = useAtomValue(atoms.connection) === "live";
+  const canAdmin = useAtomValue(atoms.canAdmin);
   return (
     <CenteredDialog
       role="alertdialog"
@@ -37,7 +36,7 @@ export function ConfirmDialog() {
     >
       <Heading slot="title">{action && atoms.CONFIRM_QUESTION[action.kind]}</Heading>
       <p>
-        {action?.kind === "playAgain" || action?.kind === "close"
+        {action && atoms.NO_UNDO.has(action.kind)
           ? "この操作は取り消せません。"
           : "押し間違えたら、司会者モードの「取り消し」で1つ前に戻せます。"}
       </p>
@@ -45,7 +44,7 @@ export function ConfirmDialog() {
         <Button className="button plain" onPress={() => setConfirm(null)}>
           やめる
         </Button>
-        <Button className="button primary" isDisabled={busy || !live} onPress={() => action && admin(action)}>
+        <Button className="button primary" isDisabled={!canAdmin} onPress={() => action && admin(action)}>
           はい
         </Button>
       </div>

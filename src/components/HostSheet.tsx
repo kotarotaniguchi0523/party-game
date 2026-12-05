@@ -69,13 +69,12 @@ type ActProps = {
 };
 
 function Act({ action, tone, isDisabled, children }: ActProps) {
-  const busy = useAtomValue(atoms.adminBusy);
-  const live = useAtomValue(atoms.connection) === "live";
+  const canAdmin = useAtomValue(atoms.canAdmin);
   const request = useSetAtom(atoms.requestAdmin);
   return (
     <Button
       className={`button ${tone ?? "plain"}`}
-      isDisabled={busy || !live || isDisabled}
+      isDisabled={!canAdmin || isDisabled}
       onPress={() => request(action)}
     >
       {children}
@@ -91,7 +90,7 @@ function HostActions() {
   const teamCount = useAtomValue(atoms.teamIds).length;
   const played = useAtomValue(atoms.played)!;
   const request = useSetAtom(atoms.requestAdmin);
-  const busy = useAtomValue(atoms.adminBusy);
+  const canAdmin = useAtomValue(atoms.canAdmin);
 
   const more = songsLeft(played, settings);
   // デモ中にも出すもの（ロビーのチーム追加、開示の取り消し）
@@ -133,7 +132,7 @@ function HostActions() {
         <div className="actions">
           <SettingsFields
             value={settings}
-            isDisabled={busy}
+            isDisabled={!canAdmin}
             onChange={(settings) => request({ kind: "updateSettings", settings })}
           />
           {addTeam}
@@ -230,13 +229,13 @@ function HostActions() {
 function ArtistPicker() {
   const artistId = useAtomValue(atoms.artistId) ?? null;
   const datasets = useAtomValue(atoms.data);
-  const busy = useAtomValue(atoms.adminBusy);
+  const canAdmin = useAtomValue(atoms.canAdmin);
   const request = useSetAtom(atoms.requestAdmin);
   return (
     <RadioGroup
       className="picker"
       value={artistId}
-      isDisabled={busy}
+      isDisabled={!canAdmin}
       onChange={(artistId) => request({ kind: "changeArtist", artistId })}
     >
       <Label>{artistId ? "歌手を変える" : "歌手を選ぶ"}</Label>
@@ -263,7 +262,7 @@ function Songs({ dataset, kind, label }: { dataset: Dataset; kind: "showTitle" |
   const played = new Set(playedSongIds);
   if (songs.every((song) => played.has(song.id)))
     return <p className="sheet-note">この歌手の曲はすべて流しました。歌手を変えるか、終了してください。</p>;
-  const chosen = songId !== null && !played.has(songId) && songs.some((song) => song.id === songId);
+  const chosen = songId !== null && !played.has(songId);
   return (
     <>
       <RadioGroup className="picker songs" value={songId} onChange={setSongId}>

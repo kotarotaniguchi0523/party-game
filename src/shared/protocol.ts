@@ -65,6 +65,8 @@ export type ServerMessage =
   | { type: "room.snapshot"; serverNow: number; view: RoomView }
   | { type: "bet.applied"; op: BetOp; teamId: string; coins: number; demo: boolean }
   | { type: "bet.rejected"; opId: string; reason: BetRejectReason }
+  /** 司会者の操作を受け付けた。結果は全員への局面で届くので、送った人にだけ「待たなくてよい」と知らせる。 */
+  | { type: "admin.accepted" }
   | { type: "admin.rejected"; version: number; reason: AdminRejectReason };
 
 const IdSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(64));

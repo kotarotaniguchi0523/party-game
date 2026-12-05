@@ -77,6 +77,11 @@ export class RoomCore {
     return this.room.value;
   }
 
+  /** ルームを作ったときのデータセット。 */
+  get datasets(): readonly Dataset[] {
+    return this.deps.datasets;
+  }
+
   static create(deps: RoomCoreDeps, init: { code: string; settings: Settings }): RoomCore {
     return new RoomCore(deps, (machine) => initialTransition(machine, init)[0]);
   }
@@ -252,7 +257,8 @@ export class RoomCore {
         if (this.room.value !== before.value || this.room.context.artistId !== before.context.artistId) this.version++;
       }
     }
-    return this.broadcast();
+    // 送った人が次の操作を送れるよう、結果の局面のあとに受け付けたことを返す
+    return [...this.broadcast(), { to: { memberId }, message: { type: "admin.accepted" } }];
   }
 
   /** 本番の機械にイベントを通す。どの遷移も受け付けなければ何も変えずに false。 */

@@ -63,7 +63,7 @@ export function Lobby() {
   );
 }
 
-/** チームとニックネームの変更。ロビーと、ロビーから開いたデモで出す。 */
+/** チームとニックネームの変更。ロビーと、ロビーから開いたデモで出す。切れているあいだの変更は届かないので押せない。 */
 export function MemberButtons() {
   return (
     <>
@@ -77,9 +77,12 @@ function ChangeTeam() {
   const view = useAtomValue(atoms.snapshot)!;
   const me = useAtomValue(atoms.me);
   const update = useSetAtom(atoms.updateMember);
+  const live = useAtomValue(atoms.connection) === "live";
   return (
     <DialogTrigger>
-      <Button className="button plain">チームを変更</Button>
+      <Button className="button plain" isDisabled={!live}>
+        チームを変更
+      </Button>
       <CenteredDialog>
         {({ close }) => (
           <>
@@ -88,6 +91,7 @@ function ChangeTeam() {
               className="picker"
               aria-label="チーム"
               value={me?.teamId ?? null}
+              isDisabled={!live}
               onChange={(teamId) => {
                 update({ teamId });
                 close();
@@ -108,9 +112,12 @@ function ChangeTeam() {
 }
 
 function ChangeNickname() {
+  const live = useAtomValue(atoms.connection) === "live";
   return (
     <DialogTrigger>
-      <Button className="button plain">ニックネーム変更</Button>
+      <Button className="button plain" isDisabled={!live}>
+        ニックネーム変更
+      </Button>
       <CenteredDialog>{({ close }) => <NicknameForm close={close} />}</CenteredDialog>
     </DialogTrigger>
   );
@@ -120,12 +127,13 @@ function NicknameForm({ close }: { close: () => void }) {
   const me = useAtomValue(atoms.me);
   const update = useSetAtom(atoms.updateMember);
   const [nickname, setNickname] = useState(me?.nickname ?? "");
-  const valid = v.is(NicknameSchema, nickname);
+  const live = useAtomValue(atoms.connection) === "live";
+  const ready = v.is(NicknameSchema, nickname) && live;
   return (
     <Form
       onSubmit={(event) => {
         event.preventDefault();
-        if (valid) update({ nickname });
+        if (ready) update({ nickname });
         close();
       }}
     >
@@ -135,7 +143,7 @@ function NicknameForm({ close }: { close: () => void }) {
         <Button className="button plain" slot="close">
           やめる
         </Button>
-        <Button className="button primary" type="submit" isDisabled={!valid}>
+        <Button className="button primary" type="submit" isDisabled={!ready}>
           変更する
         </Button>
       </div>

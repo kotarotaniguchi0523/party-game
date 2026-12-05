@@ -43,7 +43,7 @@ export const pendingOps = atom<readonly PendingOp[]>([]);
 export const hostMode = atom(false);
 /** 確認ダイアログを開いている操作。 */
 export const confirm = atom<AdminAction | null>(null);
-/** 司会者の操作を送って、返事を待っているあいだ true。 */
+/** 司会者の操作を送って、受け付けたか断ったかの返事を待っているあいだ true。 */
 export const adminBusy = atom(false);
 /** 画面の上に短く出す知らせ。同じ文でも出し直せるよう番号を付ける。 */
 export const notice = atom<{ id: number; text: string } | null>(null);
@@ -158,6 +158,8 @@ export const spendable = atom((get) => {
 });
 
 export const canBet = atom((get) => get(connection) === "live" && get(table).open && get(me) !== null);
+/** 司会者の操作をいま送れるか。前の操作の返事を待っているあいだと、つながっていないあいだは送れない。 */
+export const canAdmin = atom((get) => get(connection) === "live" && !get(adminBusy));
 
 /** 取り消しを送って、返事を待っているチップ。 */
 const undoing = atom((get) => new Set(get(pendingOps).flatMap((op) => (op.kind === "undo" ? [op.target] : []))));
@@ -173,7 +175,15 @@ const chips = atom((get): StackChip[] => {
 });
 
 /** カードごとに分けたチップ。 */
-const chipsByWord = atom((get) => Map.groupBy(get(chips), (chip) => chip.wordId));
+const chipsByWord = atom((get) => {
+  const byWord = new Map<string, StackChip[]>();
+  for (const chip of get(chips)) {
+    const stack = byWord.get(chip.wordId);
+    if (stack) stack.push(chip);
+    else byWord.set(chip.wordId, [chip]);
+  }
+  return byWord;
+});
 
 const NO_CHIPS: StackChip[] = [];
 const sameChips = (a: StackChip[], b: StackChip[]) =>
@@ -292,7 +302,11 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
       break;
     case "room.snapshot": {
       // つないだ直後の局面が正。入っていない返事待ちは届いていないので、手元へ戻す。
-      if (get(connection) !== "live") set(pendingOps, []);
+      // 司会者の操作の返事も、切れたあいだに失われたので待たない
+      if (get(connection) !== "live") {
+        set(pendingOps, []);
+        set(adminBusy, false);
+      }
       const before = get(snapshot);
       if (before?.version !== message.view.version) set(confirm, null);
       // 開示の演出は、その曲の開示を初めて受けたときに始める。デモから戻ったときや読み込み直しでは繰り返さず、
@@ -303,7 +317,6 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
       set(rejection, null);
       set(snapshot, message.view);
       set(clockOffset, message.serverNow - Date.now());
-      set(adminBusy, false);
       set(connection, "live");
       break;
     }
@@ -320,6 +333,9 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
       set(notify, BET_REJECTED[message.reason]);
       break;
     }
+    case "admin.accepted":
+      set(adminBusy, false);
+      break;
     case "admin.rejected":
       set(adminBusy, false);
       set(notify, message.reason === "stale" ? "ほかの人が先に進めました" : "いまはその操作ができません");
@@ -359,7 +375,7 @@ export const updateMember = atom(null, (get, _set, change: { nickname?: string; 
 /** 司会者の操作を送る。版番号を付けるので、2人が同時に押しても片方だけが通る。 */
 export const admin = atom(null, (get, set, action: AdminAction) => {
   const expectedVersion = get(version);
-  if (expectedVersion === undefined || get(adminBusy) || get(connection) !== "live") return;
+  if (expectedVersion === undefined || !get(canAdmin)) return;
   set(confirm, null);
   set(adminBusy, true);
   get(outbox).post({ type: "admin", expectedVersion, action });
@@ -373,6 +389,8 @@ export const CONFIRM_QUESTION: Partial<Record<AdminAction["kind"], string>> = {
   playAgain: "いまの結果を消して、同じメンバーでもう一度遊びますか？",
   close: "ルームを閉じますか？",
 };
+/** 確認する操作のうち、司会者モードの「取り消し」で戻せないもの。 */
+export const NO_UNDO: ReadonlySet<AdminAction["kind"]> = new Set(["playAgain", "close"]);
 
 /** 大事な操作は確認ダイアログを挟み、ほかはそのまま送る。 */
 export const requestAdmin = atom(null, (_get, set, action: AdminAction) =>

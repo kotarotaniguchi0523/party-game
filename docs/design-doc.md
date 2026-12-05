@@ -390,7 +390,7 @@ atom はすべて `src/client/atoms.ts` の1つのファイルに置き、ほか
 | `atoms.pendingOps` | 元の値 | 送ったがまだ返事が来ていない操作（楽観表示） |
 | `atoms.hostMode` | 元の値 | 司会者モードのオンオフ（この端末だけ、6.5） |
 | `atoms.confirm` | 元の値 | 確認ダイアログを開いている司会者の操作 |
-| `atoms.adminBusy` | 元の値 | 司会者の操作を送って返事を待っているあいだ true |
+| `atoms.adminBusy` | 元の値 | 司会者の操作を送って、受け付けたか断ったかの返事（`admin.accepted` か `admin.rejected`）を待っているあいだ true |
 | `atoms.notice`、`atoms.rejection` | 元の値 | 画面の上に短く出す知らせと、却下されたチップを置こうとしたカード（揺らす） |
 | `atoms.outbox` | 元の値 | サーバーへの送り口（つないだときに差し替える） |
 | `atoms.phase`、`atoms.version`、`atoms.deadline` など | 作る値（`selectAtom`） | 局面の1項目。賭けだけが変わったときは描き直さない |
@@ -399,6 +399,7 @@ atom はすべて `src/client/atoms.ts` の1つのファイルに置き、ほか
 | `atoms.cardStack(wordId)` | 作る値（`atomFamily`） | そのカードに積むチップ。全チームの確定分と自分の返事待ちの分を合わせる |
 | `atoms.spendable` | 作る値 | 自チームの残高から、返事待ちの分を引いた額 |
 | `atoms.canBet` | 作る値 | チップを置けるか（live で、受付中で、メンバーである） |
+| `atoms.canAdmin` | 作る値 | 司会者の操作を送れるか（live で、前の操作の返事を待っていない） |
 | `atoms.lastChip` | 作る値 | 取り消しで外すチップ。賭けの中から、この端末が最後に置いた1枚を探す |
 | `atoms.ranking` | 作る値 | 全チームの順位 |
 | `atoms.myWin` | 作る値 | 開示した曲で自チームが増やしたコインと演出の段階 |
@@ -421,13 +422,13 @@ atom はすべて `src/client/atoms.ts` の1つのファイルに置き、ほか
 6. **取り消し:** その端末が最後に置いたチップを1枚ずつ外す（要件定義書の F22、案）。サーバーは外すチップの操作番号を受け、置いたメンバー本人のものだけを外す（ほかの人のものは `notYours` で却下）。締め切り後は押せない。
 7. **締め切り:** BETスタートを受けた時刻に制限時間を足した時刻が締切時刻。サーバーは締切時刻から3秒の猶予まで受け付ける。猶予は画面に出さず、端末の残り時間は締切時刻で0になり、そこからタップを受け付けない。受け付けるかどうかは、サーバーに届いた時刻だけで決める。
 8. **時計のずれ:** サーバーは `room.snapshot` に `serverNow` を入れる。端末はずれを `atoms.clockOffset` に持ち、残り時間をそれで直す。
-9. **つなぎ直し:** 切れて戻ったら `room.snapshot` を受け取り、返事待ちの操作を消す。届いていた操作はスナップショットの賭けに入っているので積まれたまま見え、届いていなかった操作のチップは手元へ戻る。スリープから戻ったスマホは、切れたことに気づかないまま「つながっている」と見せることがあるので、5秒より長く裏に回っていたときと、ネットワークが戻ったときは、自分からつなぎ直す。
+9. **つなぎ直し:** 切れて戻ったら `room.snapshot` を受け取り、返事待ちの操作を消す。届いていた操作はスナップショットの賭けに入っているので積まれたまま見え、届いていなかった操作のチップは手元へ戻る。スリープから戻ったスマホは、切れたことに気づかないまま「つながっている」と見せることがあるので、5秒より長く裏に回っていたときと、ネットワークが戻ったときは、自分からつなぎ直す。画面が出たまま通信だけが切れても知らせは来ないので、画面を見ているあいだは15秒ごとに `ping` を送り、`ping` か操作の返事を待っているのに4秒何も届かなければ、つなぎ直す（6.3）。
 
 **通信量:** 5チーム×4人が20秒で1人10回タップしても、1曲でサーバーが受け取るメッセージは約200通。無料枠では受信20通を1リクエストと数えるので約10リクエストで、1日10万の枠に十分収まる。
 
 ## 5. シーケンス図
 
-登場するのは、スマホ（React と Jotai）、PartySocket、Worker（`routeParty` と TanStack Start のサーバー関数）、ルームの Durable Object（中の RoomCore）、R2。Worker が Durable Object へ渡すところは省き、必要なときだけ書く。サーバーから端末へは、つないだときのデータセット（`room.data`）、賭けの結果（`bet.applied`、`bet.rejected`）と `admin.rejected` のほかは、すべて `room.snapshot` で届く（8章）。
+登場するのは、スマホ（React と Jotai）、PartySocket、Worker（`routeParty` と TanStack Start のサーバー関数）、ルームの Durable Object（中の RoomCore）、R2。Worker が Durable Object へ渡すところは省き、必要なときだけ書く。サーバーから端末へは、つないだときのデータセット（`room.data`）、賭けの結果（`bet.applied`、`bet.rejected`）と司会者への返事（`admin.accepted`、`admin.rejected`）のほかは、すべて `room.snapshot` で届く（8章）。
 
 ### 5.1 ルームを作って参加する
 
@@ -473,6 +474,7 @@ sequenceDiagram
     R->>R: titleShown へ、版番号 13
     R-->>H: room.snapshot（歌手、曲、版番号 13）
     R-->>P: room.snapshot（同じもの）
+    R-->>H: admin.accepted（次の操作を送れる）
   else 版番号が古い（ほかの司会者が先に押した）
     R-->>H: admin.rejected（いまの版番号）
   end
@@ -601,6 +603,7 @@ sequenceDiagram
   R->>R: 先に届いた方で次の曲へ、版番号 21
   R-->>H1: room.snapshot（版番号 21）
   R-->>H2: room.snapshot（版番号 21）
+  R-->>H1: admin.accepted
   R-->>H2: admin.rejected（版番号が古い）
   H2->>H2: 何もしない（画面はすでに次の曲）
 ```
@@ -694,7 +697,7 @@ stateDiagram-v2
   syncing --> live: room.snapshot を受け取った
   live --> reconnecting: close
   syncing --> reconnecting: close（局面を受け取ったことがある）
-  live --> reconnecting: スリープから戻った、ネットワークが戻った（自分でつなぎ直す）
+  live --> reconnecting: スリープから戻った、ネットワークが戻った、返事が来ない（自分でつなぎ直す）
   reconnecting --> syncing: open（PartySocket が自動で）
   syncing --> refused: close 4001（参加証が合わない）
   live --> refused: close 4001（同じ部屋番号でルームが作り直された）
@@ -706,6 +709,8 @@ stateDiagram-v2
 - チップを押せるのは live のときだけ。reconnecting では画面の上に「つなぎ直しています」と出す。
 - live でないときに受け取ったスナップショットで、`atoms.pendingOps` を空にする（4章の9）。
 - 5秒より長く裏に回っていた端末が戻ったとき（`visibilitychange`）と、ネットワークが戻ったとき（`online`）は、refused でなければ reconnecting にして `socket.reconnect()` を呼ぶ。届いたスナップショットで返事待ちの操作と `atoms.adminBusy` が戻る。
+- 画面が出たまま通信だけが切れると close が来ない。画面を見ているあいだはつながっていれば15秒ごとに文字列の `ping` を送り、`ping`、返事待ちの操作、`atoms.adminBusy` のどれかがあるのに4秒何も届かなければ、同じようにつなぎ直す。時計は1つで、サーバーから何か届くたびに掛け直す。ルームは `pong` を休止から起きずに返す（8章）。
+- 最初の局面を受け取る前は自分からつなぎ直さない（つなぎ直しも失敗に数え、3回で unreachable になってしまうため）。最初の接続は PartySocket に任せる。
 
 ### 6.4 チップ1枚の一生
 
@@ -739,12 +744,12 @@ stateDiagram-v2
     confirming --> ready: やめる
     confirming --> sending: はい
     ready --> sending: ほかの操作
-    sending --> ready: room.snapshot か admin.rejected が届いた
+    sending --> ready: admin.accepted か admin.rejected、つなぎ直して最初の room.snapshot
   }
 ```
 
 - オンオフは端末の中だけで、サーバーには伝えない。サーバーは `admin` のメッセージを参加証を持つ誰からでも受け付け、版番号で二重を防ぐ。
-- sending のあいだ（`atoms.adminBusy`）は司会者の操作を送れなくする。`admin.rejected` なら「ほかの人が先に進めました」（版番号が古い）か「いまはその操作ができません」と短く出す。
+- sending のあいだ（`atoms.adminBusy`）は司会者の操作を送れなくする（`atoms.canAdmin`）。ほかの人の参加などで届いた `room.snapshot` は返事ではないので、sending のまま。つなぎ直したときは返事が失われているので、最初の `room.snapshot` で ready に戻る。`admin.rejected` なら「ほかの人が先に進めました」（版番号が古い）か「いまはその操作ができません」と短く出す。
 - オフにしても賭けやチップの状態には触れない。
 
 ### 6.6 局面から画面を決める（`atoms.screen`）
@@ -752,7 +757,7 @@ stateDiagram-v2
 | ルームの局面 | つながり | 出す画面 | 重ねるもの |
 | --- | --- | --- | --- |
 | （参加証なし） | （つないでいない） | S1 トップ、ルームを作る人は S2 設定、部屋番号から来た人は参加の画面 | なし |
-| （参加不可） | （つないでいない）か refused | 参加の画面に「ゲームが始まっているので参加できません」 | なし |
+| （参加不可） | （つないでいない）か refused | 参加の画面に「ゲームが始まっているので参加できません」（閉じたルームは「ルームが見つかりません」） | なし |
 | lobby | live | S3 ロビー | 司会者モードなら S5（設定、デモ、ゲームを開始） |
 | waiting | live | S4 盤面（曲を待つ表示） | S5（歌手を変える、曲名を表示、デモ、終了） |
 | titleShown | live | S4 盤面（曲名、チップは押せない） | S5（BETスタート、取り消し） |
@@ -801,15 +806,17 @@ stateDiagram-v2
 | `room.snapshot` | サーバー → 全員（接続直後はつないだ端末へ） | `serverNow` と `view`（部屋番号、版番号、局面、設定、チームと残高、メンバー、歌手、曲、開示した曲の数、流した曲、締切時刻、いまの曲の賭け、開示した曲の正解ワードの ID（`answers`、revealed のときだけ。ほかは null）、最終結果、デモ）。払い戻しと増減は載せず、端末が賭けと正解ワードと `room.data` のオッズから同じ計算（`settleRound`）で出す。賭け以外が変わるたびに、同じものを全員へ |
 | `bet.applied` | サーバー → 全員 | 受け付けた操作（置いたチップか、取り消しの操作番号と外したチップの操作番号）、そのチームの新しい残高、デモかどうか。もう置かれたチップと同じ操作番号の `bet.place` には、送った端末にだけ同じものを返す |
 | `bet.rejected` | サーバー → 送った端末 | 却下した操作番号と理由（`insufficient`、`closed`、`notYours`、`invalid`） |
+| `admin.accepted` | サーバー → 送った端末（全員への `room.snapshot` のあと） | 司会者の操作を受け付けた。端末は次の操作を送れるようになる |
 | `admin.rejected` | サーバー → 送った端末 | いまの版番号と理由（`stale` は版番号が古い、`invalid` はいまはできない） |
 | `bet.place` | 端末 → サーバー | 操作番号（端末で作る UUID）、ワードのID、チップの額 |
 | `bet.undo` | 端末 → サーバー | 操作番号と、外すチップの操作番号（`target`） |
 | `member.update` | 端末 → サーバー | ロビーでのニックネームやチームの変更。受け付けなければ、送った端末にだけ `room.snapshot` を返して表示を戻させる |
+| `ping` | 端末 → サーバー | JSON でない文字列。つながっているかの確かめ。ルームは `setWebSocketAutoResponse` で休止から起きずに `pong` を返す |
 | `admin` | 司会者モードの端末 → サーバー | `expectedVersion` と `action`（`updateSettings`（変えた項目だけ）、`addTeam`、`startGame`、`changeArtist`、`showTitle`、`betStart`、`abort`、`reveal`、`undo`、`nextSong`、`final`、`end`、`playAgain`、`close`、`demoStart`、`demoReveal`、`demoRetry`、`demoEnd`） |
 
 - **スナップショット方式:** 曲名の表示、BETスタート、締め切り、開示などの局面ごとのメッセージは作らない。参加、設定、局面の切り替え、締め切り、開示、デモなど、賭け以外が変わるたびに、同じ `room.snapshot` を全員に配る。端末は届いたものをまるごと `atoms.snapshot` に入れ、画面はそこから作る。賭けだけは数が多いので、差分の `bet.applied` で配る。
 - **参加証はクエリで送る:** `joinRoom` が返す参加証の `memberId` と `token` を、WebSocket の URL のクエリ（`?memberId=&token=`）に付けてつなぐ。ルームは `onConnect` で確かめ、合わなければ 4001 で閉じる（端末はつなぎ直さず、参加証を消して参加の画面に戻る）。URL のクエリは Workers のログに残さない（`redactQueryString`）。
-- **メッセージのたびに確かめ直す:** 通った接続には参加証を持たせ、メッセージが届くたびにルームの記録と照らし直す。同じ部屋番号でルームを作り直す前の接続から、遅れて届いたものを捨てるため。接続にはメンバーの ID の札を付け、送った端末にだけ返すときに使う。
+- **メッセージのたびに確かめ直す:** 通った接続には参加証を持たせ、メッセージが届くたびにルームの記録と照らし直す。同じ部屋番号でルームを作り直す前の接続から、遅れて届いたものを捨てるため。送った端末にだけ返すときは、接続に持たせた（確かめた）参加証のメンバーの ID で送り先を選ぶ。接続の ID（`_pk`）と札は端末が決められるので、送り先を選ぶのに使わない。
 - **届いたメッセージの検査:** JSON の文字列を `ClientMessageSchema` で確かめ、合わなければ黙って捨てる。
 
 ### データセットのJSON

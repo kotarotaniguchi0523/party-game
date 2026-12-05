@@ -66,8 +66,12 @@ describe("参加と開始", () => {
     expect(core.authenticate("toString", "id2")).toBe(false);
     expect(JSON.stringify(core.view())).not.toContain("id2");
 
+    // 受け付けた操作は、全員への局面のあとに送った人へ受け付けたことを返す
     const out = core.handle("id1", admin(core, { kind: "startGame" }));
-    expect(types(out)).toEqual(["room.snapshot"]);
+    expect(out).toEqual([
+      { to: "all", message: expect.objectContaining({ type: "room.snapshot" }) },
+      { to: { memberId: "id1" }, message: { type: "admin.accepted" } },
+    ]);
     expect(core.view()).toMatchObject({ phase: "waiting", version: 1 });
     expect(core.view().teams.every((t) => t.coins === DEFAULT_SETTINGS.initialCoins)).toBe(true);
   });
@@ -142,7 +146,7 @@ describe("参加と開始", () => {
     for (let i = 0; i < 6; i++) core.handle(host, admin(core, { kind: "addTeam" }));
     expect(core.view()).toMatchObject({ settings, version: 0 });
     expect(core.view().teams.map((t) => t.id)).toEqual(["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8"]);
-    expect(core.handle(host, admin(core, { kind: "startGame" }))).toHaveLength(1);
+    expect(types(core.handle(host, admin(core, { kind: "startGame" })))).toEqual(["room.snapshot", "admin.accepted"]);
     expect(core.view().teams.every((t) => t.coins === 1500)).toBe(true);
   });
 
@@ -174,6 +178,7 @@ describe("1曲の流れ", () => {
     const { core, clock, alice, bob, go } = startedRoom();
     expect(go({ kind: "showTitle", songId: "a1" })).toEqual([
       { to: "all", message: expect.objectContaining({ type: "room.snapshot" }) },
+      { to: { memberId: alice }, message: { type: "admin.accepted" } },
     ]);
     expect(core.view()).toMatchObject({ phase: "titleShown", songId: "a1", played: 0, deadline: null });
     expect(types(core.handle(alice, place("x:1", "a-summer", 100)))).toEqual(["bet.rejected"]);
@@ -400,7 +405,7 @@ describe("1曲の流れ", () => {
     const room = startedRoom();
     const { core, alice, bob } = room;
     const message = admin(core, { kind: "showTitle", songId: "a1" });
-    expect(types(core.handle(alice, message))).toEqual(["room.snapshot"]);
+    expect(types(core.handle(alice, message))).toEqual(["room.snapshot", "admin.accepted"]);
     expect(core.handle(bob, message)).toEqual([
       { to: { memberId: bob }, message: { type: "admin.rejected", version: core.view().version, reason: "stale" } },
     ]);
@@ -678,11 +683,11 @@ describe("保存と復元", () => {
     const other = RoomCore.restore(room.deps, saved);
     expect(types(other.handle(room.bob, place("b:1", "a-bike", 10)))).toEqual(["room.snapshot", "bet.rejected"]);
 
-    // 司会者の操作が通れば、その結果の全員へのスナップショット1つだけを返す。断られたら締めた分も添える
+    // 司会者の操作が通れば、その結果の全員へのスナップショット1つと受け付けの知らせだけを返す。断られたら締めた分も添える
     const host = RoomCore.restore(room.deps, saved);
     const go = hostGo(host, room.alice);
     expect(types(go({ kind: "betStart" }))).toEqual(["room.snapshot", "admin.rejected"]);
-    expect(types(go({ kind: "reveal" }))).toEqual(["room.snapshot"]);
+    expect(types(go({ kind: "reveal" }))).toEqual(["room.snapshot", "admin.accepted"]);
     expect(host.phase).toBe("revealed");
   });
 

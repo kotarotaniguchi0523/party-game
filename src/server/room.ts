@@ -3,7 +3,7 @@ import { type Connection, type ConnectionContext, getServerByName, Server, type 
 import * as v from "valibot";
 import { dataVersion, datasets } from "virtual:datasets";
 import type { Dataset } from "../shared/dataset";
-import { ClientMessageSchema, CLOSE_REFUSED, PassSchema, type JoinRoomResult, type RoomPeek } from "../shared/protocol";
+import { ClientMessageSchema, CLOSE_REFUSED, type JoinRoomResult, type RoomPeek } from "../shared/protocol";
 import type { Settings } from "../shared/rules";
 import { makeLog, requestIdOf } from "./log";
 import { type Outgoing, RoomCore, type RoomCoreDeps, type SavedRoom } from "./room-core";
@@ -21,8 +21,13 @@ const depsFor = (datasets: readonly Dataset[]): RoomCoreDeps => ({
   now: Date.now,
   newId: () => crypto.randomUUID(),
 });
-/** 接続に付ける札。参加証のメンバーの ID の形（64 文字まで）でなければ付けない（札は 256 文字まで）。 */
-const memberTag = (memberId: string) => `member:${memberId}`;
+/** 端末に送る `room.data` の文字列。データセットは変わらないので、データセットの組ごとに1回だけ作る。 */
+const dataTexts = new WeakMap<readonly Dataset[], string>();
+function dataTextOf(core: RoomCore): string {
+  let text = dataTexts.get(core.datasets);
+  if (text === undefined) dataTexts.set(core.datasets, (text = JSON.stringify(core.data())));
+  return text;
+}
 
 /**
  * ルームの Durable Object（部屋番号ごとに1つ）。ルールは RoomCore が持ち、ここは橋渡しだけをする:
@@ -34,13 +39,13 @@ export class Room extends Server<Env> {
 
   #core: RoomCore | null = null;
   #touchedAt = 0;
-  /** 端末に送る `room.data` の文字列。ルームのデータは変わらないので、1回だけ作る。 */
-  #dataText: string | undefined;
   /** いま入れてあるアラームの時刻。起きた直後は分からないので undefined にし、最初の保存で1回入れ直す。 */
   #alarmAt: number | null | undefined;
 
   // 休止から起きるたびに呼ばれる。締切時刻を過ぎていれば RoomCore が締め切り、次の配信に載せる
   onStart(): void {
+    // 端末の生存確認（ping）には、休止から起こさずに pong を返す
+    this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     const stored = this.ctx.storage.kv.get<Stored>("room");
     const data = this.ctx.storage.kv.get<StoredData>("data");
     // データを一緒に置いていないルーム（置くようにする前に作ったもの）は続けない
@@ -49,12 +54,6 @@ export class Room extends Server<Env> {
     const own = data.version === dataVersion ? datasets : data.datasets;
     this.#core = RoomCore.restore(depsFor(own), stored.saved);
     this.#touchedAt = stored.touchedAt;
-  }
-
-  /** 送った人にだけ返せるよう、接続にメンバーの ID を付ける。確かめるのは onConnect。 */
-  getConnectionTags(_connection: Connection, ctx: ConnectionContext): string[] {
-    const memberId = new URL(ctx.request.url).searchParams.get("memberId");
-    return v.is(PassSchema.entries.memberId, memberId) ? [memberTag(memberId)] : [];
   }
 
   onConnect(connection: Connection<Who>, ctx: ConnectionContext): void {
@@ -70,7 +69,7 @@ export class Room extends Server<Env> {
     }
     connection.setState(who);
     // 盤面を描くデータを局面より先に送る
-    connection.send((this.#dataText ??= JSON.stringify(this.#core.data())));
+    connection.send(dataTextOf(this.#core));
     connection.send(JSON.stringify(this.#core.snapshot()));
   }
 
@@ -101,7 +100,6 @@ export class Room extends Server<Env> {
     // いま入っているデータセットをこのルームのものとして置く（保存は操作のたびだが、データは作るときだけ）
     this.ctx.storage.kv.put<StoredData>("data", { version: dataVersion, datasets });
     this.#core = RoomCore.create(depsFor(datasets), { code: this.name, settings });
-    this.#dataText = undefined;
     this.#commit([]);
     return true;
   }
@@ -126,7 +124,12 @@ export class Room extends Server<Env> {
     for (const { to, message } of out) {
       const text = JSON.stringify(message);
       if (to === "all") this.broadcast(text);
-      else for (const connection of this.getConnections(memberTag(to.memberId))) connection.send(text);
+      else {
+        // 接続の ID や札は端末が決められるので使わず、onConnect で確かめた参加証で送り先を選ぶ
+        for (const connection of this.getConnections<Who>()) {
+          if (connection.state?.memberId === to.memberId) connection.send(text);
+        }
+      }
     }
     const alarmAt = core.alarmAt();
     if (alarmAt === this.#alarmAt) return;
