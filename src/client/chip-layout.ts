@@ -208,7 +208,7 @@ export function layoutPile(chips: readonly PileChip[], teamIds: readonly string[
   const edge = CARD_BUDGET.width / 2 - (MAX_SIZE / 2 + JITTER_X) * scale - 0.002;
   const xOf = (j: number) => (n > 1 ? -edge + (2 * edge * j) / (n - 1) : -edge);
   const order = stacks.map((_, j) => j);
-  if (zigzag) order.sort((a, b) => (a % 2) - (b % 2) || a - b);
+  if (zigzag) order.sort((a, b) => (a % 2) - (b % 2));
 
   const placed: PlacedChip[] = [];
   const columns: PileColumn[] = [];

@@ -109,9 +109,8 @@ export function layoutHoard(seed: string, level: number): Hoard {
     }
   }
 
-  // 奥から描く。同じ奥行きなら置いた順（チップは下から）
-  const order = items.map((item, i) => ({ item, i }));
-  order.sort((p, q) => q.item.z - p.item.z || p.i - q.i);
+  // 奥から描く。同じ奥行きなら置いた順（チップは下から）。並べ替えは順を保つ
+  const sorted = items.toSorted((p, q) => q.z - p.z);
   const height = Math.max(...items.map((item) => item.y + (item.kind === "pillar" ? pillarHeight(item.n) : 1)));
-  return { items: order.map(({ item }) => item), height: round(height) };
+  return { items: sorted, height: round(height) };
 }
