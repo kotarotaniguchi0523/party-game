@@ -165,3 +165,7 @@ vite.config.ts.timestamp-*
 
 # TanStack Start / Router
 .tanstack/
+
+# Playwright（見た目の回帰テストの結果）
+test-results/
+playwright-report/
