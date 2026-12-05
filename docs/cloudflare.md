@@ -1,6 +1,6 @@
 # Cloudflare Workers 設定と運用（無料プラン）
 
-Workers Free プランの範囲だけで動かす前提の設定です。操作には Cloudflare CLI（`cf`）を使い、設定は `cloudflare.config.ts` に書きます（`wrangler.jsonc` は使いません）。数値は 2026-12-04 時点の公式ドキュメントによります（Durable Objects の保存の行数は 2026-12-05 に [Durable Objects の料金](https://developers.cloudflare.com/durable-objects/platform/pricing/) で確かめた）。
+Workers Free プランの範囲だけで動かす前提の設定です。操作には Cloudflare CLI（`cf`）を使い、設定は `cloudflare.config.ts` に書きます（`wrangler.jsonc` は使いません）。数値は 2026-12-04 時点の公式ドキュメントによります（Durable Objects の保存の行数は 2026-12-05 に [Durable Objects の料金](https://developers.cloudflare.com/durable-objects/platform/pricing/) で、Workers KV の数値は 2026-12-05 に [KV の上限](https://developers.cloudflare.com/kv/platform/limits/) と [KV の料金](https://developers.cloudflare.com/kv/platform/pricing/) で確かめた）。
 
 ## 構成
 
@@ -122,6 +122,74 @@ Durable Objects の保存の枠はアカウント全体で数えます（本番�
 - 機密でない値は `cloudflare.config.ts` の `env` に `bindings.text()` で書きます。環境ごとの違いは同じファイルの `modes` にまとめています。
 - 機密値は `cf workers secrets` のコマンドで Worker に登録します（引数は `npx cf workers secrets update --help` で確認）。ローカルは `.dev.vars`（`.dev.vars.example` をコピー、コミットしない）。
 - 機密値と同じ名前を `env` に書くと上書きされるので、名前を重ねないでください。
+
+## データセットの置き場所（Workers KV）
+
+歌手ごとのデータセットの JSON は Workers KV に置きます。キーは `datasets/{歌手のID}.json` で、値はその JSON 1 つです。R2 は無料枠の中で使うだけでも支払いの登録（課金のサブスクリプション）が要るので使いません（2026-12-05 決定。経緯は `docs/design-doc.md` の 8 章）。
+
+- 読むのはビルドの前の `pull-data`（`scripts/pull-data.ts`）だけです。Worker は動いているあいだ KV を読まないので、`cloudflare.config.ts` に KV のバインディングはありません。
+- `pull-data` は環境変数 `DATASETS_KV` の名前空間から `datasets/` のキーをすべて（一覧はページに分かれるので最後まで）取ってきて、`src/data/` の JSON を置き換えます。全部取れてから置き換えるので、途中で失敗してもいまのファイルが残ります。`datasets/` に 1 つもなければ止まります。
+- 名前空間は `cf kv namespaces create --title <名前>` で作り、返ってきた ID を `--namespace-id` と `DATASETS_KV` に使います。本番のアカウントには名前空間 `party-game-datasets`（ID `d573d176ef234e98b7e4572e4fd0ddcd`）を作り、テスト用の `datasets/sample-a.json` と `datasets/sample-b.json` を置いてあります（12/5）。
+- キーの `/` はそのまま書きます。cf が URL に入れるときに `%2F` に直すので、自分で直すと別のキーになって見つかりません。
+- KV は結果整合です。書いた値はほかの場所から見えるまで 60 秒かそれ以上かかることがあります（[How KV works](https://developers.cloudflare.com/kv/concepts/how-kv-works/)）。上げてすぐにビルドを始めず、少し待ってください。
+- 同じキーへの書き込みは 1 秒に 1 回までです。
+
+無料枠（Workers Free、アカウント全体。UTC 0 時にリセット。超えるとその種類の操作がエラーになり、課金はされない）:
+
+| 対象       | 無料枠        |
+| ---------- | ------------- |
+| 読み取り   | 10 万キー/日  |
+| 書き込み   | 1,000 キー/日 |
+| 削除       | 1,000 キー/日 |
+| 一覧       | 1,000 回/日   |
+| 保存       | 1 GB          |
+| 値の大きさ | 1 つ 25 MiB   |
+| キーの長さ | 512 バイト    |
+| 名前空間   | 1,000         |
+
+cf CLI とダッシュボードからの操作も数えます。まとめて消す（`bulk-delete`）ときも、消したキーの数だけ数えます。1 回のビルドで使うのは、一覧 1 回（キーが多ければページの数だけ）と歌手の数だけの読み取りです。
+
+### 上げる、見る、消す
+
+```sh
+vp run check-data datasets/artist-a.json   # 上げる前の検査
+cf kv keys put datasets/artist-a.json --namespace-id <名前空間の ID> --file datasets/artist-a.json
+cf kv keys list --namespace-id <名前空間の ID> --prefix datasets/
+cf kv keys get datasets/artist-a.json --namespace-id <名前空間の ID>
+cf kv keys delete datasets/artist-a.json --namespace-id <名前空間の ID> --force
+DATASETS_KV=<名前空間の ID> vp run pull-data   # KV の中身で src/data を置き換える（ビルドの前）
+```
+
+`delete` と `bulk-delete` は確かめを求めるので、`--force` を付けないと止まります。どのコマンドも `--dry-run` で、送るリクエストだけを見られます。
+
+### 試しのデータセット
+
+試しのデータセットは、歌手の ID を `sample-` で始めます（キーは `datasets/sample-*.json`）。リポジトリの `src/data/` にある架空のサンプル 2 つをそのまま上げられます。
+
+```sh
+cf kv keys put datasets/sample-a.json --namespace-id <名前空間の ID> --file src/data/sample-a.json
+cf kv keys put datasets/sample-b.json --namespace-id <名前空間の ID> --file src/data/sample-b.json
+```
+
+試しのデータセットだけを消すときは、まず `sample-` で絞って消すキーを確かめ、そのキーを消します。
+
+```sh
+cf kv keys list --namespace-id <名前空間の ID> --prefix datasets/sample-
+cf kv keys bulk-delete --namespace-id <名前空間の ID> --body '["datasets/sample-a.json","datasets/sample-b.json"]' --force
+```
+
+`bulk-delete` には消すキーの名前の JSON の配列を渡します（1 回 1 万キーまで）。結果の `successful_key_count` が消せた数で、`unsuccessful_keys` に残ったキーはもう一度消します。1 つずつなら `cf kv keys delete datasets/sample-a.json --namespace-id <名前空間の ID> --force` です。
+
+注意: `datasets/` が空になると `pull-data` が止まり、ビルドできません。試しのデータセットは、本物のデータセットを上げてから消してください。
+
+### 手元で試す
+
+KV のコマンドは `--local` を付けると、Cloudflare に送らずに手元の模擬（`.cloudflare/state`、コミットしない）を使います。名前空間をどこかに書いておく必要はなく、`--namespace-id` に好きな名前を渡せば使えます。`pull-data` も、後ろに付けた引数をそのまま cf に渡します。
+
+```sh
+cf kv keys put datasets/sample-a.json --namespace-id datasets-local --file src/data/sample-a.json --local
+DATASETS_KV=datasets-local node scripts/pull-data.ts --local
+```
 
 ## デプロイ
 
