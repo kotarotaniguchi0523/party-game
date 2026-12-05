@@ -109,6 +109,7 @@ describe("atoms", () => {
     store.set(atoms.placeBet, "w2");
     const opId = opIdOf(sent[0]);
     receive({ type: "bet.rejected", opId, reason: "closed" });
+    expect(store.get(atoms.returned)?.chips).toEqual([{ kind: "place", opId, wordId: "w2", amount: 10 }]);
     expect(store.get(atoms.cardStack("w2"))).toEqual([]);
     expect(store.get(atoms.spendable)).toBe(1000);
     expect(store.get(atoms.notice)?.text).toBe("受付は終わりました");
@@ -201,6 +202,8 @@ describe("atoms", () => {
     expect(store.get(atoms.pendingOps)).toEqual([]);
     expect(store.get(atoms.cardStack("w1"))).toMatchObject([{ opId: kept, pending: false }]);
     expect(store.get(atoms.cardStack("w2"))).toEqual([]);
+    // 届いていなかった1枚だけを、手元へ飛ばして戻す
+    expect(store.get(atoms.returned)?.chips).toMatchObject([{ opId: opIdOf(sent[1]), wordId: "w2" }]);
     expect(store.get(atoms.spendable)).toBe(990);
   });
 
@@ -209,6 +212,7 @@ describe("atoms", () => {
     store.set(atoms.placeBet, "w1");
     snapshot({ ...base, members: [...base.members, { id: "m3", nickname: "じろう", teamId: "t2" }] });
     expect(store.get(atoms.pendingOps)).toHaveLength(1);
+    expect(store.get(atoms.returned)).toBeNull();
   });
 
   it("デモ中は練習用の台帳と残高を使い、本番の残高は変わらない", () => {
@@ -313,12 +317,22 @@ describe("atoms", () => {
     // 結果は端末が賭けと、開示の局面に載った正解ワードから出す
     const revealed = (bets: Bet[], answers: string[]) =>
       setup({ ...base, phase: "revealed", played: 1, songId: "s2", deadline: null, bets, answers });
-    expect(revealed([bet("a", "m1", "w1", 100)], ["w3"]).store.get(atoms.myWin)).toEqual({ coins: 0, tier: "none" });
-    expect(revealed([bet("a", "m1", "w1", 100)], ["w1"]).store.get(atoms.myWin)).toEqual({ coins: 100, tier: "small" });
+    expect(revealed([bet("a", "m1", "w1", 100)], ["w3"]).store.get(atoms.myWin)).toEqual({
+      coins: 0,
+      paid: 0,
+      tier: "none",
+    });
+    // 残高に足されるのは、賭けた分を含めた額
+    expect(revealed([bet("a", "m1", "w1", 100)], ["w1"]).store.get(atoms.myWin)).toEqual({
+      coins: 100,
+      paid: 200,
+      tier: "small",
+    });
     expect(revealed([bet("a", "m1", "w2", 200)], ["w2"]).store.get(atoms.myWin)?.tier).toBe("medium");
     expect(revealed([bet("a", "m1", "w2", 500)], ["w2"]).store.get(atoms.myWin)?.tier).toBe("large");
     expect(revealed([bet("a", "m1", "w3", 10)], ["w3"]).store.get(atoms.myWin)).toEqual({
       coins: 130,
+      paid: 140,
       tier: "jackpot",
     });
     expect(revealed([bet("a", "m2", "w3", 10)], ["w3"]).store.get(atoms.myWin)?.tier).toBe("none");
@@ -391,5 +405,26 @@ describe("atoms", () => {
     expect(store.get(atoms.fanfare)).toBe(false);
     snap({ phase: "titleShown", played: 1 });
     expect(store.get(atoms.fanfare)).toBe(false);
+  });
+
+  it("最終結果の演出は、最終結果に進んだのを受けたときだけ出し、閉じても出し直さない", () => {
+    const snap = (store: ReturnType<typeof setup>["store"], phase: RoomView["phase"]) =>
+      store.set(atoms.receive, {
+        type: "room.snapshot",
+        serverNow: Date.now(),
+        view: { ...base, deadline: null, phase },
+      });
+    // 読み込み直しで最終結果から入ったときは出さない
+    expect(setup({ ...base, phase: "finished", deadline: null }).store.get(atoms.finale)).toBe(false);
+    const { store } = setup({ ...base, phase: "revealed", deadline: null });
+    snap(store, "finished");
+    expect(store.get(atoms.finale)).toBe(true);
+    snap(store, "closed");
+    expect(store.get(atoms.finale)).toBe(true);
+    // 取り消しで結果に戻ったら下ろす
+    const again = setup({ ...base, phase: "revealed", deadline: null }).store;
+    snap(again, "finished");
+    snap(again, "revealed");
+    expect(again.get(atoms.finale)).toBe(false);
   });
 });

@@ -1,4 +1,5 @@
 import { useAtomValue } from "jotai/react";
+import { ViewTransition } from "react";
 import * as atoms from "../client/atoms";
 import { CardGrid } from "./Board";
 import { CoinRain } from "./CoinRain";
@@ -21,7 +22,9 @@ export function RoundResult() {
     <main className="screen result">
       <header className="result-head">
         <p className="result-round">ラウンド {round} の結果</p>
-        <h1 className="song-title">{table.song?.title}</h1>
+        <ViewTransition name="song-title">
+          <h1 className="song-title">{table.song?.title}</h1>
+        </ViewTransition>
         <p className="song-artist">{table.dataset?.artist.name}</p>
         {win && win.tier !== "none" && (
           <p className="my-win" data-tier={win.tier}>
@@ -39,7 +42,7 @@ export function RoundResult() {
       </ul>
       <RankingTable deltas={result?.deltas} />
       <CardGrid answers={answers} live={false} />
-      {win && fanfare && <CoinRain tier={win.tier} />}
+      {win && fanfare && <CoinRain tier={win.tier} paid={win.paid} />}
     </main>
   );
 }

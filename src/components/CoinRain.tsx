@@ -1,56 +1,61 @@
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import type { WinTier } from "../client/atoms";
-import type { CoinRain as Rain } from "../client/effects/coins";
 import { centerOf, prefersReducedMotion } from "../client/effects/flight";
-import { playCoin, playJingle } from "../client/effects/sound";
+import { bindEffect, runEffect } from "../client/effects/runner";
+import { playClink, playCoin, playJingle } from "../client/effects/sound";
 
-/**
- * 段階ごとの演出。画面に降らせる枚数と長さ（秒）、ジャラジャラの長さ（秒）と1秒あたりのコインの音の数。
- * 実際の枚数には比例させない（要件の「演出の仕様」）。
- */
-const EFFECT: Record<Exclude<WinTier, "none">, { count: number; seconds: number; jingle: [number, number] }> = {
-  small: { count: 40, seconds: 1.8, jingle: [1.2, 14] },
-  medium: { count: 150, seconds: 2.8, jingle: [2.6, 24] },
-  large: { count: 420, seconds: 4, jingle: [4, 40] },
-  jackpot: { count: 420, seconds: 4.5, jingle: [4.5, 44] },
+/** 段階ごとのジャラジャラの長さ（秒）と、1秒あたりのコインの音の数。噴き出して積もるあいだ鳴らす。 */
+const JINGLE: Record<Exclude<WinTier, "none">, [number, number]> = {
+  small: [1.2, 14],
+  medium: [1.8, 24],
+  large: [2.4, 40],
+  jackpot: [2.8, 44],
 };
 
+const NUMBER = new Intl.NumberFormat();
+
 /**
- * 結果発表のコインの演出。PixiJS は初めて要るときに読み込む。
- * canvas はタップを通すので、下の文字やボタンを押せる。どこかをタップしたら早送りする。
+ * 結果発表のコインの演出。当たったカードから噴き出し、画面の下に積もってから、上の帯の自チームの残高へ流れ込む。
+ * 残高は開示の前の額から、コインが着くたびに数え上げる（数字は DOM に直接書き、描き直しを起こさない）。
+ * PixiJS は初めて要るときに読み込む。canvas はタップを通すので、下の文字やボタンを押せる。どこかをタップしたら早送りする。
+ * 読み込めない、描けない、画面を離れた、のどれでも、残高は増えたあとの額で終わる。
  */
-export function CoinRain({ tier }: { tier: WinTier }) {
+export function CoinRain({ tier, paid }: { tier: WinTier; paid: number }) {
   const host = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  // 開示の前の額を見せてから数え上げるので、描いた直後（画面に出る前）に始める
+  useLayoutEffect(() => {
     if (tier === "none") {
       playCoin();
       return;
     }
-    const stopSound = playJingle(...EFFECT[tier].jingle);
-    if (prefersReducedMotion()) return stopSound;
-
-    let rain: Rain | undefined;
-    let gone = false;
-    const origins = [...document.querySelectorAll('[data-hit="true"]')].map(centerOf);
-    import("../client/effects/coins")
-      .then(({ rainCoins }) => (gone ? undefined : rainCoins(host.current!, tier, EFFECT[tier], origins)))
-      .then((started) => {
-        if (gone) started?.destroy();
-        else rain = started;
-      })
-      // WebGL が使えない端末では演出なしで続ける
-      .catch(() => {});
-    const skip = () => {
-      rain?.skip();
-      stopSound();
+    const stopSound = playJingle(...JINGLE[tier]);
+    const badge = document.querySelector<HTMLElement>(".standing[data-mine] .standing-coins");
+    if (prefersReducedMotion() || !badge) return stopSound;
+    // 終わりの形はいつも、いま描かれている残高（data-coins）
+    const credit = (fraction: number) => {
+      const now = Number(badge.dataset.coins);
+      badge.textContent = NUMBER.format(fraction >= 1 ? now : Math.round(now - paid * (1 - fraction)));
     };
-    addEventListener("pointerdown", skip, { capture: true });
+    credit(0);
+    // 読み込みが済む前に画面を離れても、用意した canvas を片付けられるよう、置き場所は先に取っておく
+    const layer = host.current!;
+    const target = {
+      origins: [...document.querySelectorAll('[data-hit="true"]')].map(centerOf),
+      ceiling: document.querySelector(".result-head, .song")?.getBoundingClientRect().bottom ?? 0,
+      hand: centerOf(badge),
+      credit,
+      clink: playClink,
+    };
+    const effect = runEffect(
+      `hit-${tier}`,
+      () => import("../client/effects/hit").then(({ hitScene }) => hitScene(layer, tier, target)),
+      () => credit(1),
+    );
+    const unbind = bindEffect(effect, stopSound);
     return () => {
-      gone = true;
-      rain?.destroy();
+      unbind();
       stopSound();
-      removeEventListener("pointerdown", skip, { capture: true });
     };
-  }, [tier]);
+  }, [tier, paid]);
   return <div className="coin-layer" ref={host} aria-hidden data-tier={tier} />;
 }

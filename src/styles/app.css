@@ -63,6 +63,11 @@
   --dur-press: 80ms;
   --dur-chip-in: 180ms;
   --dur-chip-flight: 300ms;
+  /* 大きな額で何枚も飛ばすときの間隔と、最後の1枚が着いて山のチップが弾む長さ */
+  --dur-chip-stagger: 70ms;
+  --dur-chip-settle: 260ms;
+  /* 画面の切り替え（View Transitions）。経路の移動と、ルームの中の局面の移り変わり */
+  --dur-screen: 260ms;
   --dur-pile-move: 250ms;
   --dur-shake: 300ms;
   --dur-hit: 500ms;
@@ -173,6 +178,12 @@ button {
 .button[data-disabled] {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+/* 押したあと、済むまで待っている（useTransition の isPending） */
+.button[data-pending] {
+  opacity: 0.75;
+  cursor: progress;
 }
 
 .button.primary {
@@ -1454,10 +1465,11 @@ button {
   padding-top: 30px;
 }
 
+/* 結果発表と最終結果の演出の canvas。コインが上の帯の残高へ流れ込むので、帯（.top）より上に出す */
 .coin-layer {
   position: fixed;
   inset: 0;
-  z-index: 25;
+  z-index: 35;
   pointer-events: none;
 }
 
@@ -1522,6 +1534,48 @@ button {
   text-decoration: underline 6px var(--team);
   text-underline-offset: 6px;
   animation: pop 0.6s ease-out both;
+}
+
+/* 最終結果に進んだときの演出: 王冠が上から落ちて弾み、月桂冠が開いてチーム名が出る（光と紙吹雪は effects/winner.ts） */
+.winner[data-celebrate]::before {
+  animation: crown-drop 0.8s var(--ease-settle) both;
+}
+
+.winner[data-celebrate] .winner-name {
+  animation: laurel-open 0.8s var(--ease-settle) 0.45s both;
+}
+
+@keyframes crown-drop {
+  0% {
+    opacity: 0;
+    translate: 0 -140px;
+    rotate: -14deg;
+  }
+  60% {
+    opacity: 1;
+    translate: 0 6px;
+    rotate: 4deg;
+  }
+  100% {
+    translate: 0 0;
+    rotate: 0deg;
+  }
+}
+
+@keyframes laurel-open {
+  0% {
+    opacity: 0;
+    scale: 0.6;
+    background-size: auto 10%;
+  }
+  60% {
+    opacity: 1;
+    scale: 1.06;
+  }
+  100% {
+    scale: 1;
+    background-size: auto 100%;
+  }
 }
 
 .winner-coins {
@@ -1700,6 +1754,12 @@ button {
   animation: fade 0.2s;
 }
 
+/* 閉じるときも、開くときの逆に動かしてから消す（React Aria は data-exiting の動きが終わるまで残す） */
+.sheet-overlay[data-exiting],
+.confirm-overlay[data-exiting] {
+  animation: fade 0.15s reverse ease-in;
+}
+
 .sheet {
   width: 100%;
   max-width: 560px;
@@ -1715,6 +1775,10 @@ button {
 
 .sheet[data-entering] {
   animation: slide-up 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.sheet[data-exiting] {
+  animation: slide-up 0.2s reverse ease-in;
 }
 
 @keyframes slide-up {
@@ -1917,6 +1981,130 @@ button {
   transform: translateX(22px);
 }
 
+/* ---- 画面の切り替え（View Transitions） ---- */
+
+/*
+ * 経路の移動（src/router.tsx の forward / back / enter-room）と、ルームの中の局面の移り変わり
+ * （src/client/transition.ts の stage-forward / stage-back / reveal / final）。対応していないブラウザではそのまま切り替わる。
+ * 上の帯、曲名、盤面、自チームの残高は名前を付けてあり、画面が変わっても重ねて入れ替えずに形と位置を移す（Room.tsx ほか）。
+ * 重なっている絵はタップを受けない。切り替えのあいだも、下の画面をそのまま押せる。
+ */
+::view-transition {
+  pointer-events: none;
+}
+
+::view-transition-group(*) {
+  animation-duration: var(--dur-screen);
+  animation-timing-function: var(--ease-settle);
+}
+
+html:active-view-transition-type(forward)::view-transition-old(root),
+html:active-view-transition-type(stage-forward)::view-transition-old(.stage):only-child {
+  animation-name: screen-out-left;
+}
+
+html:active-view-transition-type(forward)::view-transition-new(root),
+html:active-view-transition-type(stage-forward)::view-transition-new(.stage):only-child {
+  animation-name: screen-in-right;
+}
+
+html:active-view-transition-type(back)::view-transition-old(root),
+html:active-view-transition-type(stage-back)::view-transition-old(.stage):only-child {
+  animation-name: screen-out-right;
+}
+
+html:active-view-transition-type(back)::view-transition-new(root),
+html:active-view-transition-type(stage-back)::view-transition-new(.stage):only-child {
+  animation-name: screen-in-left;
+}
+
+/* ルームに入るときと、結果と最終結果は、下からせり上がる */
+html:active-view-transition-type(enter-room)::view-transition-new(root),
+html:active-view-transition-type(reveal, final)::view-transition-new(.stage):only-child {
+  animation-name: screen-rise;
+}
+
+@keyframes screen-in-right {
+  from {
+    opacity: 0;
+    translate: 24% 0;
+  }
+}
+
+@keyframes screen-in-left {
+  from {
+    opacity: 0;
+    translate: -24% 0;
+  }
+}
+
+@keyframes screen-out-left {
+  to {
+    opacity: 0;
+    translate: -24% 0;
+  }
+}
+
+@keyframes screen-out-right {
+  to {
+    opacity: 0;
+    translate: 24% 0;
+  }
+}
+
+@keyframes screen-rise {
+  from {
+    opacity: 0;
+    translate: 0 48px;
+  }
+}
+
+/* ---- 計測の表示（?perf=1、src/client/perf.ts） ---- */
+
+.perf {
+  position: fixed;
+  bottom: calc(120px + env(safe-area-inset-bottom));
+  left: 4px;
+  z-index: 95;
+  display: grid;
+  gap: 4px;
+  width: min(360px, calc(100vw - 8px));
+  padding: 6px;
+  border-radius: var(--radius-s);
+  background: rgb(0 0 0 / 0.75);
+  color: #9f9;
+  font:
+    11px/1.35 ui-monospace,
+    monospace;
+}
+
+.perf-runs {
+  max-height: 8.2em;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.perf-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.perf button {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid #9f9;
+  border-radius: 6px;
+  background: transparent;
+  color: #9f9;
+}
+
+.perf-text {
+  width: 100%;
+  font: inherit;
+}
+
 /* ---- 動きを減らす設定 ---- */
 
 @media (prefers-reduced-motion: reduce) {
@@ -1928,7 +2116,18 @@ button {
   .my-win,
   .my-win::after,
   .winner-name,
-  .sheet[data-entering] {
+  .winner[data-celebrate] .winner-name,
+  .winner[data-celebrate]::before,
+  .sheet[data-entering],
+  .sheet[data-exiting],
+  .sheet-overlay[data-exiting],
+  .confirm-overlay[data-exiting] {
+    animation: none;
+  }
+
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
     animation: none;
   }
 

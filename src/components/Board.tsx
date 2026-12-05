@@ -1,5 +1,5 @@
 import { useAtomValue } from "jotai/react";
-import type { ReactNode } from "react";
+import { ViewTransition, type ReactNode } from "react";
 import * as atoms from "../client/atoms";
 import type { DemoView, Phase } from "../shared/protocol";
 import { ChipTray } from "./ChipTray";
@@ -75,7 +75,9 @@ function SongHeading({
 }) {
   return (
     <header className="song">
-      <h1 className="song-title">{title}</h1>
+      <ViewTransition name="song-title">
+        <h1 className="song-title">{title}</h1>
+      </ViewTransition>
       {!demo && <p className="song-artist">{artist}</p>}
       {children && <p className="song-note">{children}</p>}
     </header>
@@ -84,18 +86,21 @@ function SongHeading({
 
 export function CardGrid({ answers, live }: { answers?: string[]; live: boolean }) {
   const board = useAtomValue(atoms.board);
+  // 受付中、受付終了、結果で同じ盤面を見せる。画面が変わっても盤面は名前でつなぎ、入れ替えずに位置を移す
   return (
-    <div className="grid">
-      {board.map((word) => (
-        <WordCard
-          key={word.id}
-          word={word}
-          live={live}
-          hit={answers?.includes(word.id)}
-          order={answers?.indexOf(word.id)}
-        />
-      ))}
-    </div>
+    <ViewTransition name="board">
+      <div className="grid">
+        {board.map((word) => (
+          <WordCard
+            key={word.id}
+            word={word}
+            live={live}
+            hit={answers?.includes(word.id)}
+            order={answers?.indexOf(word.id)}
+          />
+        ))}
+      </div>
+    </ViewTransition>
   );
 }
 
@@ -104,7 +109,7 @@ function DemoResult({ deltas }: { deltas: Record<string, number> }) {
   return (
     <section className="demo-result">
       <RankingTable deltas={deltas} />
-      {win && <CoinRain tier={win.tier} />}
+      {win && <CoinRain tier={win.tier} paid={win.paid} />}
     </section>
   );
 }

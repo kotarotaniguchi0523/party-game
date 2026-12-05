@@ -27,7 +27,7 @@ flowchart LR
   subgraph Phone["スマホ（各参加者）"]
     UI["React 19 + React Aria"]
     Store["Jotai store（ルームごと）"]
-    Pixi["PixiJS（コインの雨、遅れて読む）"]
+    Pixi["PixiJS（結果発表と最終結果の演出、遅れて読む）"]
     Sound["Web Audio（効果音）"]
     Sock["PartySocket"]
     UI --- Store
@@ -333,7 +333,7 @@ Hono をやめたあと、PR #1 と前の案の仕組みをどこに置くかを
 | 端末の状態 | Jotai 3.1 と jotai-family 1.1、PartySocket | サーバーから届いた局面を入れ、そこから画面に要る値を作る（3章） |
 | 進行のルール | XState 6.0.0-beta.8、サーバーのルームの中だけ | 6章の状態遷移図をそのままコードにする |
 | メッセージの確認 | Valibot | API と WebSocket のメッセージの形を、端末とサーバーで同じ定義で確かめる |
-| 演出 | PixiJS 8（コインの雨だけ、遅れて読む）、Web Audio API、CSS と Web Animations API | 大量のコイン、その場で作る効果音、チップが飛んで積もる小さな動き |
+| 演出 | PixiJS 8（結果発表のコインと最終結果の演出だけ、遅れて読む）、Web Audio API、CSS と Web Animations API、View Transitions（React の `<ViewTransition>` と TanStack Router） | 大量のコインと紙吹雪、その場で作る効果音、チップが飛んで積もる小さな動き、画面の切り替え（「演出と画面の切り替え」） |
 | 端末への保存 | ブラウザ標準の HTTP キャッシュ、localStorage | 画面のファイル、参加証。PWA は作らない |
 | API | TanStack Start のサーバー関数（画面からの POST） | データセットは API を通さず、Worker のビルドに埋め込み、端末へはルームが WebSocket で渡す。ルームを作る、のぞく、参加するは画面から関数として呼ぶ |
 | 同期 | Durable Objects（SQLite）、WebSocket Hibernation API、PartyServer、PartySocket | ルームごとの局面、賭け、点数 |
@@ -365,9 +365,35 @@ Hono をやめたあと、PR #1 と前の案の仕組みをどこに置くかを
 | 同期 | PartyServer 0.5、PartySocket 1.3 | 4KB | ルーム単位の WebSocket と休止。切れたら自動でつなぎ直す。`routePartykitRequest` で入口から直接つなげる | `maxEnqueuedMessages: 0` で、切れている間の送信をためない |
 | API の呼び出し | TanStack Start のサーバー関数（`createServerFn`） | 0KB（Start に含まれる） | 画面のコードから関数として呼べ、引数と戻り値に型が付く | 既定は GET なので POST を明示する |
 | メッセージの確認 | Valibot 1.6 | 約1KB〜 | 使う関数だけが入る。Standard Schema で TanStack Start のサーバー関数と XState の両方に渡せる | エラーの文言は自前で日本語にする |
-| コインの大量演出 | PixiJS 8.23 | 169KB | WebGL で大量のコインを描ける。1枚の canvas を命令で動かす | `@pixi/react` は使わない。コインの雨を出すときに `import()` で遅れて読み込む（`src/client/effects/coins.ts`） |
+| コインの大量演出 | PixiJS 8.23 | 169KB | WebGL で大量のコインを描ける。1枚の canvas を命令で動かす | `@pixi/react` は使わない。結果発表と最終結果の演出を出すときに `import()` で遅れて読み込む（`src/client/effects/stage.ts`） |
 | 音 | Web Audio API（ブラウザ標準） | 0KB | 音源のファイルを持たず、その場で作る（`src/client/effects/sound.ts`）。音源の入手先が未決のため | iPhone は最初のタップまで鳴らず、画面のロックやほかのアプリから戻ると止まる（interrupted）ので、参加ボタンとクリックのたびに、止まっていれば戻す |
 | 動きの手触り | CSS と Web Animations API | 0KB | チップが飛んで積もる動きは数が少なく、ブラウザで足りる | 物足りなければ Motion の軽い版を足す |
+
+12/5 の実測: 演出と画面の切り替えを足したあと、`/` で最初に読む JavaScript は gzip で 137.9KB（足す前は 137.4KB）。PixiJS は演出を出すときに読む（`stage` 87KB、WebGL の描き方 20KB、ほか 11KB。演出ごとの `hit` と `winner` は各 1.5KB 以下）。計測の表示（`perf`、1.3KB）は `?perf=1` のときだけ読む。
+
+### 演出と画面の切り替え（12/5）
+
+- **チップが飛ぶ（`effects/flight.ts`）:** 1回のタップで、額に応じた枚数（10 は1枚、50 は2枚、100 は3枚、500 は5枚）を少しずつずらして飛ばす。カードの山のチップは、最初の1枚が着いたときに現れて弾む。着くたびに音を鳴らす（続けて鳴るときは間引く）。却下されたチップ、つなぎ直したときに届いていなかったチップ（`atoms.returned`）、取り消したチップは、同じ枚数でカードから手元のトレイへ戻る。
+- **結果発表のコイン（`effects/hit.ts`、PixiJS）:** 当たったカードからコインを噴き上げ、落ちて画面の下に積もり、上の帯の自チームの札へ流れ込む。札の残高は、コインが着くたびに開示の前の額から数え上がる。数は演出の段階（`atoms.myWin` の tier。small 24、medium 60、large 130、jackpot 180 枚）で決め、額には比例させない。外れたチームの端末には降らせない。噴き上げは結果の見出しより下で止め、見出しを長く隠さない。
+- **最終結果（`effects/winner.ts`、PixiJS と CSS）:** 最終結果に進んだのを受けたときに1回だけ流す（`atoms.finale`）。王冠が落ちて月桂冠が開く（CSS）のに合わせて、優勝チームのメンバーには光とコインと紙吹雪、ほかのメンバーには少しの紙吹雪を降らせる。音はファンファーレ。
+- **進み方（`effects/runner.ts`）:** PixiJS の演出は下の4つの状態だけで動かす。どこかをタップしたら早送り（仕上げ）、もう一度で終わり。画面を隠したら、止まっていた分をまとめて動かさずに終わりの形にする。読み込めない、WebGL がない、再生中に描けなくなった（`webglcontextlost`）、どこかで投げたときは、演出なしで終わりの形にする。どの終わり方でも、片付けと終わりの形（上の帯の残高をサーバーの値に戻す）は1回だけ。canvas は自前の requestAnimationFrame で回し（`effects/stage.ts`）、20コマの平均が 24ms を超えたら、まだ出していない粒を半分にする。
+- **音（`effects/sound.ts`）:** チップ、コイン、結果のジングル、最終結果のファンファーレを Web Audio でその場で作る。
+- **経路の切り替え（`router.tsx`）:** TanStack Router の `defaultViewTransition` に種類を返す関数を渡す。トップへ戻るのは `back`、ルームへ入るのは `enter-room`、ほかは `forward`。同じ経路の読み込み直し（`router.invalidate()`）と、動きを減らす設定のときは切り替えない。
+- **ルームの中の切り替え（`transition.ts`）:** 届いた局面が前と違うときだけ、`startTransition` の中で `addTransitionType` で種類（`stage-forward`、`stage-back`、`reveal`、`final`）を付けて store に入れる。画面の側は React の `<ViewTransition>` で動く範囲と名前（上の帯 `topbar`、自チームの札 `my-badge`、曲名 `song-title`、盤面 `board`、画面全体）を決め、動き方は CSS の `:active-view-transition-type()` で決める。賭けと残高だけが変わったとき、つないだ直後、画面を隠しているときは切り替えにしない。切り替えのあいだも画面はタップを受け（`::view-transition` に `pointer-events: none`）、急ぎの更新は待たせない。
+- **待っている表示:** ルームを作る、参加する、部屋番号で参加する、もう一度試すは、`useTransition` の `isPending` でボタンを「待っている」にする。
+- **動きを減らす設定（`prefers-reduced-motion`）:** 飛ぶ、粒、画面の切り替え、王冠と月桂冠をやめ、すぐに終わりの形にする。音は鳴らす。
+- **重さ:** 目標と測り方は `docs/performance.md`。
+
+```mermaid
+stateDiagram-v2
+  [*] --> loading
+  loading --> playing: 用意が済んだ
+  loading --> done: 早送り、片付け、読み込めない
+  playing --> finishing: 早送り
+  playing --> done: 終わった、片付け、描けなくなった
+  finishing --> done: 仕上げが終わった、もう一度の早送り、片付け
+  done --> [*]
+```
 
 ## 3. 端末の状態管理（Jotai を入れる、12/4）
 
@@ -392,6 +418,8 @@ atom はすべて `src/client/atoms.ts` の1つのファイルに置き、ほか
 | `atoms.adminRequest` | 元の値 | 司会者の操作の流れ（6.5）。`idle`、確認ダイアログで聞いている `confirming`、送って返事（`admin.accepted` か `admin.rejected`）を待っている `sending` のどれか。後の2つは操作を持つ |
 | `atoms.fanfareRound` | 元の値 | 開示の演出を出す曲（その曲の開示を初めて受けたときの、開示まで済んだ曲の数） |
 | `atoms.notice`、`atoms.rejection` | 元の値 | 画面の上に短く出す知らせと、却下されたチップを置こうとしたカード（揺らす） |
+| `atoms.returned` | 元の値 | 却下されたか、つなぎ直したときに届いていなかった自分のチップ。カードから手元へ飛ばして戻す |
+| `atoms.finale` | 元の値 | 最終結果の演出を出すか。最終結果に進んだのを受けたときに立て、最終結果の画面を離れたら下ろす（読み込み直しでは出さない） |
 | `atoms.outbox` | 元の値 | サーバーへの送り口（つないだときに差し替える） |
 | `atoms.phase`、`atoms.version`、`atoms.deadline` など | 作る値（`selectAtom`） | 局面の1項目。賭けだけが変わったときは描き直さない |
 | `atoms.table`、`atoms.board` | 作る値 | いま賭ける曲と盤面のワード（デモ中は練習の盤面） |
@@ -404,7 +432,7 @@ atom はすべて `src/client/atoms.ts` の1つのファイルに置き、ほか
 | `atoms.fanfare` | 作る値 | 開示の演出を出すか。結果発表で、デモを開いておらず、開示まで済んだ曲の数が `atoms.fanfareRound` と同じとき |
 | `atoms.lastChip` | 作る値 | 取り消しで外すチップ。賭けの中から、この端末が最後に置いた1枚を探す |
 | `atoms.ranking` | 作る値 | 全チームの順位 |
-| `atoms.myWin` | 作る値 | 開示した曲で自チームが増やしたコインと演出の段階 |
+| `atoms.myWin` | 作る値 | 開示した曲で自チームが増やしたコイン、開示で残高に足された額（上の帯の残高をここから数え上げる）、演出の段階 |
 | `atoms.screen` | 作る値 | 出す画面（6.6 の表） |
 | `atoms.receive`、`atoms.placeBet`、`atoms.undoLast`、`atoms.updateMember`、`atoms.requestAdmin`、`atoms.admin`、`atoms.cancelAdmin` | 操作（書き込みだけの atom） | 届いたメッセージを入れる。画面からの操作を送る |
 
@@ -565,7 +593,8 @@ sequenceDiagram
   R->>R: 払い戻しを計算し、残高に足す
   R-->>E: room.snapshot（revealed、正解ワードの ID、払い戻しを足した残高）
   E->>E: 賭けと正解ワードから結果を出す（settleRound）
-  E->>E: PixiJS を読み込み、コインの雨と効果音、順位を更新
+  E->>E: 局面の切り替え（reveal）で盤面が結果に変わる
+  E->>E: 当たったチームの端末は PixiJS を読み込み、コインを噴き上げて上の帯の残高へ流し、効果音
 ```
 
 ### 5.7 つなぎ直す
@@ -980,7 +1009,7 @@ AI は学習した古い書き方（XState v5 など）で書きがちなので�
 | React Aria Components | 公式の llms.txt と、各ページの Markdown 版 | 公式の MCP サーバー（`@react-aria/mcp`）と Agent Skill | 通知（Toast）は試験段階 |
 | TanStack Start、TanStack Router | パッケージに同梱の Skill、公式の llms.txt | `@tanstack/intent` で同梱の Skill の読み方を AGENTS.md に書く | 以前の作り（Vinxi のころ）や Next.js の書き方と混ざりやすい。同梱の Skill を正とする |
 | Valibot | 公式の llms.txt | 公式の Skill（`open-circle/agent-skills`）と MCP サーバー | なし |
-| PixiJS | 公式の llms.txt（v8.23） | 公式の Skill（`pixijs/pixijs-skills`） | コインの雨だけに使う |
+| PixiJS | 公式の llms.txt（v8.23） | 公式の Skill（`pixijs/pixijs-skills`） | 結果発表のコインと最終結果の演出だけに使う |
 | PartyServer、PartySocket | 各パッケージの README | 専用の Skill はない | API が小さいので README で足りる |
 | Cloudflare（Workers、Durable Objects、R2） | 公式の TanStack Start の手引きと Durable Objects の資料 | 公式の Skill 集（`cloudflare/skills`） | 手引きと TanStack の同梱の Skill が食い違ったら TanStack 側を正とする |
 | Vite+、mutator、react-doctor | 各パッケージの README | なし | 新しい道具なので、使う前に README で今の版のコマンドを確かめる |
@@ -1022,12 +1051,15 @@ src/
   datasets.d.ts        virtual:datasets の型（読むのは Worker だけ）
   vite-env.d.ts
   routes/              画面（__root.tsx、index.tsx、new.tsx、room.$code.tsx）
-  components/          画面の部品（盤面、ワードのカード、チップ、司会者のシート、確認ダイアログ、結果、コインの雨など）
+  components/          画面の部品（盤面、ワードのカード、チップ、司会者のシート、確認ダイアログ、結果、コインの演出など）
   client/
     atoms.ts           Jotai の atom をすべて
     session.ts         PartySocket でつなぎ、ルームごとの store を作る
     pass.ts            参加証を localStorage に置く
-    effects/           演出（coins.ts は PixiJS のコインの雨、flight.ts はチップが飛ぶ動き、sound.ts は Web Audio の効果音）
+    transition.ts      ルームの中の画面の切り替え（局面の移り変わりの種類を付けて Transition で入れる）
+    perf.ts            計測の表示（?perf=1 のときだけ遅れて読む。docs/performance.md）
+    effects/           演出（runner.ts は PixiJS の演出の進み方、stage.ts は canvas と毎コマの回し方、hit.ts は結果発表のコイン、
+                       winner.ts は最終結果、flight.ts はチップが飛ぶ動き、sound.ts は Web Audio の効果音）
   server/
     party.server.ts    /parties/* を routePartykitRequest でルームへつなぐ
     common.server.ts   見出し、大きさと連打の制限、1行のログ

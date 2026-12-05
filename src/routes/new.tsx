@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { Button } from "react-aria-components";
 import { SettingsFields } from "../components/SettingsFields";
 import { createRoom } from "../server/rooms.functions";
@@ -17,7 +17,7 @@ function NewRoom() {
   const create = useServerFn(createRoom);
   const navigate = useNavigate();
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
-  const [busy, setBusy] = useState(false);
+  const [creating, startCreating] = useTransition();
   const [error, setError] = useState<string | null>(null);
   return (
     <main className="page">
@@ -25,7 +25,7 @@ function NewRoom() {
       <SettingsFields
         value={settings}
         onChange={(change) => setSettings((now) => ({ ...now, ...change }))}
-        isDisabled={busy}
+        isDisabled={creating}
       />
       <p className="page-note">設定はロビーでも司会者モードから変えられます。歌手はゲームの中で選びます。</p>
       {error && (
@@ -37,22 +37,23 @@ function NewRoom() {
         <Link to="/" className="button plain">
           戻る
         </Link>
+        {/* ルームを作ってから、そのルームの画面が出るまで押せない */}
         <Button
           className="button primary big"
-          isDisabled={busy}
-          onPress={async () => {
-            setBusy(true);
-            setError(null);
-            try {
-              const { code } = await create({ data: settings });
-              await navigate({ to: "/room/$code", params: { code } });
-            } catch {
-              setError("ルームを作れませんでした。もう一度押してください");
-              setBusy(false);
-            }
-          }}
+          isPending={creating}
+          onPress={() =>
+            startCreating(async () => {
+              setError(null);
+              try {
+                const { code } = await create({ data: settings });
+                await navigate({ to: "/room/$code", params: { code } });
+              } catch {
+                setError("ルームを作れませんでした。もう一度押してください");
+              }
+            })
+          }
         >
-          {busy ? "作っています…" : "ルームを作る"}
+          {creating ? "作っています…" : "ルームを作る"}
         </Button>
       </div>
     </main>

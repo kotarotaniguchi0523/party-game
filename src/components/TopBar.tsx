@@ -1,4 +1,5 @@
 import { useAtom, useAtomValue } from "jotai/react";
+import { ViewTransition } from "react";
 import { Button, Dialog, DialogTrigger, Popover, Switch } from "react-aria-components";
 import * as atoms from "../client/atoms";
 import type { Phase } from "../shared/protocol";
@@ -70,12 +71,18 @@ function Standings({ demo }: { demo: boolean }) {
   const myTeam = useAtomValue(atoms.myTeam);
   return (
     <ol className="standings" aria-label={demo ? "練習のコイン" : "順位"}>
+      {/* 順位が入れ替わったら、局面の切り替えにあわせて札が動く。自チームの札は名前を付け、どの画面でも同じものとして動かす */}
       {ranking.map(({ team, rank, color }) => (
-        <li key={team.id} className="standing" style={teamStyle(color)} data-mine={team.id === myTeam?.id || undefined}>
-          <span className="standing-rank">{rank}</span>
-          <span className="standing-name">{team.name}</span>
-          <span className="standing-coins">{team.coins.toLocaleString()}</span>
-        </li>
+        <ViewTransition key={team.id} name={team.id === myTeam?.id ? "my-badge" : undefined}>
+          <li className="standing" style={teamStyle(color)} data-mine={team.id === myTeam?.id || undefined}>
+            <span className="standing-rank">{rank}</span>
+            <span className="standing-name">{team.name}</span>
+            {/* data-coins は結果発表の演出が数え上げる先の額。演出は数字を直接書き換え、終わりにこの額に戻す */}
+            <span className="standing-coins" data-coins={team.coins}>
+              {team.coins.toLocaleString()}
+            </span>
+          </li>
+        </ViewTransition>
       ))}
     </ol>
   );

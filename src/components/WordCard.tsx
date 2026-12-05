@@ -2,8 +2,7 @@ import { useAtomValue, useSetAtom, useStore } from "jotai/react";
 import { memo, useEffect, useRef, type CSSProperties } from "react";
 import { Button } from "react-aria-components";
 import * as atoms from "../client/atoms";
-import { flyChip } from "../client/effects/flight";
-import { playChip } from "../client/effects/sound";
+import { flyBet } from "../client/effects/flight";
 import { duration } from "../client/tokens";
 import type { Word } from "../shared/dataset";
 import { ChipPile } from "./ChipPile";
@@ -57,12 +56,9 @@ export const WordCard = memo(function WordCard({ word, live, hit, order = 0 }: P
       onPress={() => {
         const amount = store.get(atoms.selectedChip);
         if (!placeBet(word.id)) return;
-        // 自チームの山の、次のチップが積まれる場所へ飛ばす。まだ山がなければカードの上の辺へ
-        const from = document.querySelector(".chip[data-selected]");
-        const pile = card.current?.querySelector(".pile");
-        const to = pile?.querySelector(`[data-pile-team="${store.get(atoms.me)?.teamId}"]`) ?? pile;
-        if (from && to) flyChip(from, to, amount);
-        playChip();
+        // 自チームの山の、次のチップが積まれる場所へ飛ばす。山のチップは飛んだチップが着いてから現れる
+        const placed = store.get(atoms.pendingOps).at(-1)!;
+        flyBet(card.current!, store.get(atoms.me)!.teamId, placed.opId, amount);
         if ("vibrate" in navigator) navigator.vibrate(10);
       }}
     >

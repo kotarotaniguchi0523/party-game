@@ -2,6 +2,7 @@ import { createStore } from "jotai/vanilla";
 import { PartySocket } from "partysocket";
 import { CLOSE_REFUSED, type ClientMessage, type Pass, type ServerMessage } from "../shared/protocol";
 import * as atoms from "./atoms";
+import { showChange, stageChange } from "./transition";
 
 /** これより長く裏に回っていたら、戻ったときにつなぎ直す。 */
 const SLEEP_MS = 5000;
@@ -38,7 +39,15 @@ export function openRoom(pass: Pass) {
     pinged = false;
     clearTimeout(overdue);
     overdue = undefined;
-    if (event.data !== "pong") store.set(atoms.receive, JSON.parse(String(event.data)) as ServerMessage);
+    if (event.data !== "pong") {
+      const message = JSON.parse(String(event.data)) as ServerMessage;
+      // 局面が変わったときだけ、画面の切り替えにする
+      const change =
+        message.type === "room.snapshot"
+          ? stageChange(store.get(atoms.stage), message.view.demo?.phase ?? message.view.phase)
+          : null;
+      showChange(change, () => store.set(atoms.receive, message));
+    }
     watch();
   });
   socket.addEventListener("close", (event) => {

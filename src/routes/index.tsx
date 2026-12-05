@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { Button, Disclosure, DisclosurePanel, Form, Heading, Input, Label, TextField } from "react-aria-components";
 import * as v from "valibot";
 import { CHIPS, RoomCodeSchema } from "../shared/rules";
@@ -13,6 +13,8 @@ export const Route = createFileRoute("/")({
 function Home() {
   const navigate = useNavigate();
   const [code, setCode] = useState("");
+  // 部屋番号のルームをのぞいて（/room/$code の loader）画面が出るまで、参加するボタンを待たせる
+  const [entering, startEntering] = useTransition();
   const valid = v.is(RoomCodeSchema, code);
   return (
     <main className="page">
@@ -37,7 +39,7 @@ function Home() {
         className="join-code"
         onSubmit={(event) => {
           event.preventDefault();
-          if (valid) void navigate({ to: "/room/$code", params: { code } });
+          if (valid) startEntering(() => navigate({ to: "/room/$code", params: { code } }));
         }}
       >
         <TextField
@@ -48,8 +50,8 @@ function Home() {
           <Label>部屋番号で参加</Label>
           <Input inputMode="numeric" autoComplete="off" placeholder="4桁の番号" />
         </TextField>
-        <Button type="submit" className="button plain" isDisabled={!valid}>
-          参加する
+        <Button type="submit" className="button plain" isDisabled={!valid} isPending={entering}>
+          {entering ? "確かめています…" : "参加する"}
         </Button>
       </Form>
       <Disclosure className="rules">

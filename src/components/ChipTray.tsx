@@ -1,8 +1,8 @@
 import { useAtomValue, useSetAtom } from "jotai/react";
+import { useEffect } from "react";
 import { Button, ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import * as atoms from "../client/atoms";
-import { flyChip } from "../client/effects/flight";
-import { playChip } from "../client/effects/sound";
+import { flyBack } from "../client/effects/flight";
 import { CHIPS } from "../shared/rules";
 
 /** 画面の下（親指の届くところ）。チップの選択、取り消し、このラウンドで賭けた額。 */
@@ -13,6 +13,12 @@ export function ChipTray({ live }: { live: boolean }) {
   const stake = useAtomValue(atoms.myStake);
   const lastChip = useAtomValue(atoms.lastChip);
   const undo = useSetAtom(atoms.undoLast);
+  const returned = useAtomValue(atoms.returned);
+  const teamId = useAtomValue(atoms.me)?.teamId;
+  // 却下されたチップと、つなぎ直しで届いていなかったチップは、カードから手元へ飛ばして戻す
+  useEffect(() => {
+    if (returned && teamId) for (const chip of returned.chips) flyBack({ ...chip, teamId });
+  }, [returned, teamId]);
   return (
     <footer className="tray">
       <p className="tray-info">
@@ -51,11 +57,8 @@ export function ChipTray({ live }: { live: boolean }) {
           isDisabled={!live || !lastChip}
           onPress={() => {
             if (!lastChip) return;
-            const pile = document.querySelector(`[data-word="${lastChip.wordId}"] .pile`);
-            const hand = document.querySelector(".chip[data-selected]");
-            if (pile && hand) flyChip(pile, hand, lastChip.amount);
+            flyBack(lastChip);
             undo();
-            playChip(0.4);
           }}
         >
           取り消し

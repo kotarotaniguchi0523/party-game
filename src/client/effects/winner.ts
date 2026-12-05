@@ -1,0 +1,137 @@
+/**
+ * 最終結果の演出（PixiJS）。FinalResult.tsx が `import()` で遅れて読み込む。
+ * 優勝チームのメンバーには、王冠の後ろから差す光と、紙吹雪とコインの雨。ほかのメンバーには、紙吹雪だけを少なく、ゆっくり降らせる。
+ * 王冠が落ちてくる動きと月桂冠が開く動きは CSS（app.css の .winner[data-celebrate]）で、ここでは描かない。
+ */
+import { Container, Graphics, Particle, ParticleContainer, Texture } from "pixi.js";
+import { ASSETS } from "../assets";
+import type { Scene } from "./runner";
+import { openStage } from "./stage";
+
+type Point = { x: number; y: number };
+
+const CONFETTI_TINTS = [0xf2c94c, 0xfff3b0, 0xe69f00, 0x56b4e9, 0xcc79a7, 0xffffff, 0xd55e00];
+/** 優勝チームと、ほかのチーム。降らせる数、降らせ続ける長さ、全体の長さ（ミリ秒）。 */
+const SHOW = {
+  won: { coins: 60, confetti: 110, spawn: 2000, total: 3400 },
+  lost: { coins: 0, confetti: 40, spawn: 1800, total: 2800 },
+};
+const RAYS = 14;
+const FADE_MS = 400;
+const RUSH_MS = 300;
+const GRAVITY = 0.0012;
+
+type Bit = { p: Particle; vx: number; vy: number; sway: number; spin: number; turn: number; at: number; size: number };
+
+export async function winnerScene(host: HTMLElement, { won, crown }: { won: boolean; crown: Point }): Promise<Scene> {
+  const stage = await openStage(host, ASSETS.coin.url);
+  const { app, texture } = stage;
+  const { width, height } = app.screen;
+  const show = won ? SHOW.won : SHOW.lost;
+
+  // 王冠の後ろから差す光。図形は一度だけ作り、回すだけにする
+  const rays = new Container({ x: crown.x, y: crown.y, alpha: 0, visible: won });
+  const reach = Math.hypot(width, height);
+  const wedges = new Graphics();
+  for (let i = 0; i < RAYS; i++) {
+    const a = (i / RAYS) * Math.PI * 2;
+    const w = Math.PI / RAYS / 2;
+    wedges.moveTo(0, 0).lineTo(Math.cos(a - w) * reach, Math.sin(a - w) * reach);
+    wedges.lineTo(Math.cos(a + w) * reach, Math.sin(a + w) * reach).closePath();
+  }
+  wedges.fill({ color: 0xfff1a8, alpha: 0.16 });
+  wedges.blendMode = "add";
+  rays.addChild(wedges);
+  app.stage.addChild(rays);
+
+  const bitsOf = (n: number, tex: Texture, make: (i: number) => Omit<Bit, "p" | "at">) => {
+    const layer = new ParticleContainer<Particle>({
+      texture: tex,
+      dynamicProperties: { position: true, rotation: true, vertex: true, color: true },
+    });
+    const bits = Array.from({ length: n }, (_, i): Bit => {
+      const bit = make(i);
+      const p = new Particle({
+        texture: tex,
+        anchorX: 0.5,
+        anchorY: 0.5,
+        x: Math.random() * width,
+        y: -20 - Math.random() * 40,
+        scaleX: bit.size,
+        scaleY: bit.size,
+        tint: tex === texture ? 0xffffff : CONFETTI_TINTS[i % CONFETTI_TINTS.length],
+      });
+      return { ...bit, p, at: Math.random() * show.spawn };
+    });
+    layer.addParticle(...bits.map((bit) => bit.p));
+    app.stage.addChild(layer);
+    return { layer, bits };
+  };
+  const confetti = bitsOf(show.confetti, Texture.WHITE, () => ({
+    vx: 0,
+    vy: won ? 0.12 + Math.random() * 0.1 : 0.07 + Math.random() * 0.05,
+    sway: Math.random() * Math.PI * 2,
+    spin: Math.random() * Math.PI,
+    turn: 0.006 + Math.random() * 0.01,
+    size: 0.5 + Math.random() * 0.4,
+  }));
+  const coins = bitsOf(show.coins, texture, () => ({
+    vx: (Math.random() - 0.5) * 0.1,
+    vy: 0.1 + Math.random() * 0.2,
+    sway: 0,
+    spin: Math.random() * Math.PI,
+    turn: 0.01 + Math.random() * 0.012,
+    size: (22 + Math.random() * 10) / texture.width,
+  }));
+  const groups = [confetti, coins];
+  const total = show.confetti + show.coins;
+
+  let elapsed = 0;
+  let end = show.total;
+  const step = (ms: number, slow: boolean) => {
+    elapsed += ms;
+    const fade = Math.min(1, Math.max(0, (end - elapsed) / FADE_MS));
+    rays.alpha = Math.min(1, elapsed / FADE_MS) * fade;
+    rays.rotation += 0.00012 * ms;
+    for (const group of groups) {
+      // 重い端末では、まだ降り始めていない粒を半分にする
+      if (slow && group.bits.length > 20) {
+        const half = Math.floor(group.bits.length / 2);
+        group.layer.removeParticles(half);
+        group.bits.length = half;
+      }
+      for (const bit of group.bits) {
+        const { p } = bit;
+        if (elapsed < bit.at) {
+          p.alpha = 0;
+          continue;
+        }
+        if (group === coins) bit.vy += GRAVITY * ms;
+        bit.sway += 0.004 * ms;
+        p.x += bit.vx * ms + (group === confetti ? Math.sin(bit.sway) * 0.6 : 0);
+        p.y += bit.vy * ms;
+        bit.spin += bit.turn * ms;
+        // 紙吹雪は細長く、ひらひら裏返る。コインは横に縮めて回る
+        p.scaleX = bit.size * Math.cos(bit.spin) * (group === confetti ? 6 : 1);
+        p.scaleY = bit.size * (group === confetti ? 12 : 1);
+        p.rotation = group === confetti ? Math.sin(bit.sway) * 0.6 : 0;
+        p.alpha = fade;
+      }
+    }
+    return elapsed < end;
+  };
+
+  const info = { particles: total, kept: total, renderer: stage.renderer };
+  return {
+    info,
+    play: (done) => stage.run(step, done),
+    // 早送り: すぐに薄くして消す
+    finish: () => {
+      end = Math.min(end, elapsed + RUSH_MS);
+    },
+    destroy: () => {
+      info.kept = confetti.bits.length + coins.bits.length;
+      stage.destroy();
+    },
+  };
+}

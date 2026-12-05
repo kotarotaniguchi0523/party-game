@@ -8,6 +8,7 @@ const place = (x: number, y: number) => ({ "--x": x, "--y": y }) as CSSPropertie
  * カードの上に積むチップの山。置き場所は chip-layout.ts の layoutPile で決め、ここでは絵を並べるだけ。
  * 置き場所は描くたびに計算し、atom には持たない（atom はカードに置かれたチップをそのまま渡す）。
  * チームごとに、次のチップが積まれる場所（最後の列のいちばん上）に `data-pile-team` の目印を置く。チップを飛ばす演出の行き先。
+ * チップの `data-key`（置いたときの opId）は、飛んだチップが着くまで山のチップを隠すのに使う（effects/flight.ts）。
  */
 export const ChipPile = memo(function ChipPile({
   chips,
@@ -30,6 +31,7 @@ export const ChipPile = memo(function ChipPile({
         <i
           key={chip.key}
           className={`pile-chip chip-${chip.denom}`}
+          data-key={chip.key}
           data-pending={chip.pending || undefined}
           style={
             {

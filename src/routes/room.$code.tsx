@@ -1,9 +1,8 @@
 import { createFileRoute, Link, notFound, useRouter } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import { Button } from "react-aria-components";
 import * as v from "valibot";
 import { clearPass, loadPass, savePass } from "../client/pass";
-import { JoinForm, Stop } from "../components/JoinForm";
+import { JoinForm, Retry, Stop } from "../components/JoinForm";
 import { Room } from "../components/Room";
 import { peekRoom } from "../server/rooms.functions";
 import type { Pass } from "../shared/protocol";
@@ -51,7 +50,7 @@ function RoomPage() {
   // 参加証を置くか消すかしてから loader を流し直し、ルームの画面と参加の画面を切り替える
   const joined = (pass: Pass) => {
     savePass(pass);
-    void router.invalidate();
+    return router.invalidate();
   };
   // 参加証が断られたら消して、参加の画面（ゲームが始まっていれば、参加できない知らせ）に戻す
   const refuse = () => {
@@ -83,9 +82,7 @@ function RoomError() {
   return (
     <Entrance>
       <Stop text="つながりませんでした">
-        <Button className="button plain" onPress={() => router.invalidate()}>
-          もう一度確かめる
-        </Button>
+        <Retry onRetry={() => router.invalidate()}>もう一度確かめる</Retry>
         <Link to="/" className="button plain">
           トップへ戻る
         </Link>

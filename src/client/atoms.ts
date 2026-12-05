@@ -52,8 +52,12 @@ export const adminRequest = atom<AdminRequest>({ status: "idle" });
 export const notice = atom<{ id: number; text: string } | null>(null);
 /** 却下されたチップを置こうとしたカード。カードを揺らすのに使う。 */
 export const rejection = atom<{ id: number; wordId: string } | null>(null);
+/** 却下されたか、つなぎ直しで届いていなかった自分のチップ。カードから手元へ飛ばして戻す。 */
+export const returned = atom<{ id: number; chips: { opId: string; wordId: string; amount: Chip }[] } | null>(null);
 /** 開示の演出（コインと音）を出す曲。その曲の開示を初めて受けたときの、開示まで済んだ曲の数。 */
 export const fanfareRound = atom<number | null>(null);
+/** 最終結果の演出を出す。最終結果に進んだのを受けたときに立て、最終結果の画面を離れたら下ろす。 */
+export const finale = atom(false);
 /** サーバーへの送り口。つないだときに差し替える。 */
 export const outbox = atom<{ post: (message: ClientMessage) => void }>({ post: () => {} });
 
@@ -223,8 +227,11 @@ export const myStake = atom((get) => {
   return sum;
 });
 
-/** 開示した曲で自チームが増やしたコイン（賭けた分を引いた差し引き）と、演出の段階。増えていなければ演出はしない。大穴は盤面でいちばん高いオッズのワードを当てたとき。 */
-export const myWin = atom((get): { coins: number; tier: WinTier } | null => {
+/**
+ * 開示した曲で自チームが増やしたコイン（賭けた分を引いた差し引き）と、演出の段階。増えていなければ演出はしない。大穴は盤面でいちばん高いオッズのワードを当てたとき。
+ * `paid` は開示で残高に足された額（賭けた分を含む）。上の帯の残高をここから数え上げる。
+ */
+export const myWin = atom((get): { coins: number; paid: number; tier: WinTier } | null => {
   const settled = get(result);
   const words = get(board);
   const teamId = get(me)?.teamId;
@@ -237,7 +244,7 @@ export const myWin = atom((get): { coins: number; tier: WinTier } | null => {
     coins > 0 &&
     get(bets).some((bet) => bet.teamId === teamId && tops.has(bet.wordId) && settled.answers.includes(bet.wordId));
   const tier = jackpot ? "jackpot" : coins >= 1000 ? "large" : coins >= 300 ? "medium" : coins > 0 ? "small" : "none";
-  return { coins, tier };
+  return { coins, paid: settled.payouts[teamId] ?? 0, tier };
 });
 
 /** 取り消しボタンで外すチップ。この端末が最後に置いた1枚。 */
@@ -319,7 +326,11 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
     case "room.snapshot": {
       // つないだ直後の局面が正。入っていない返事待ちは届いていないので、手元へ戻す。
       // 司会者の操作の返事も、切れたあいだに失われたので待たない
+      const { view } = message;
       if (get(connection) !== "live") {
+        const kept = new Set([...view.bets, ...(view.demo?.bets ?? [])].map((bet) => bet.opId));
+        const lost = get(pendingOps).flatMap((op) => (op.kind === "place" && !kept.has(op.opId) ? [op] : []));
+        if (lost.length > 0) set(returned, { id: ++serial, chips: lost });
         set(pendingOps, []);
         if (get(adminBusy)) set(adminRequest, { status: "idle" });
       }
@@ -328,9 +339,11 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
       if (before?.version !== message.view.version && get(confirm)) set(adminRequest, { status: "idle" });
       // 開示の演出は、その曲の開示を初めて受けたときに始める。デモから戻ったときや読み込み直しでは繰り返さず、
       // 結果の画面のあいだにつなぎ直しても止めない
-      const { view } = message;
       if (view.phase !== "revealed" || view.demo) set(fanfareRound, null);
       else if (before && (before.phase !== "revealed" || before.played !== view.played)) set(fanfareRound, view.played);
+      // 最終結果の演出も同じ。閉じたとき（finished から closed）には出し直さない
+      if (view.phase === "finished" && before && before.phase !== "finished") set(finale, true);
+      else if (view.phase !== "finished" && view.phase !== "closed") set(finale, false);
       set(rejection, null);
       set(snapshot, message.view);
       set(clockOffset, message.serverNow - Date.now());
@@ -345,7 +358,10 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
     }
     case "bet.rejected": {
       const op = get(pendingOps).find((each) => each.opId === message.opId);
-      if (op?.kind === "place") set(rejection, { id: ++serial, wordId: op.wordId });
+      if (op?.kind === "place") {
+        set(rejection, { id: ++serial, wordId: op.wordId });
+        set(returned, { id: serial, chips: [op] });
+      }
       settle(message.opId);
       set(notify, BET_REJECTED[message.reason]);
       break;
