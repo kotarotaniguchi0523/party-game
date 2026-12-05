@@ -14,10 +14,13 @@ const MAX_STEP_MS = 50;
 const SLOW_FRAMES = 20;
 const SLOW_FRAME_MS = 24;
 
-/** 画面いっぱいの透明な canvas を `host` に置く。描けない端末では例外になる（呼ぶ側は演出なしで続ける）。 */
-export async function openStage(host: HTMLElement, url: string) {
+/**
+ * `urls` の絵を読み込んでから、画面いっぱいの透明な canvas を `host` に置く。絵を読めない、描けない端末では例外になる
+ * （呼ぶ側は演出なしで続ける）。絵を先に読むので、読めなかったときに canvas と WebGL の context が残らない。
+ */
+export async function openStage(host: HTMLElement, urls: readonly string[]) {
   // 絵は Assets が持ち続け、次の演出でも使い回す
-  const texture = await Assets.load<Texture>(url);
+  const textures = await Promise.all(urls.map((url) => Assets.load<Texture>(url)));
   const app = new Application();
   await app.init({
     resizeTo: window,
@@ -75,8 +78,9 @@ export async function openStage(host: HTMLElement, url: string) {
 
   return {
     app,
-    texture,
-    /** 粒の層を足す（あとから足した層ほど手前）。1つの層の粒は、どれも `texture` の絵を使う。 */
+    /** `urls` の順の絵。 */
+    textures,
+    /** 粒の層を足す（あとから足した層ほど手前）。1つの層の粒は、どれも `layerTexture` の絵を使う。 */
     particles: (layerTexture: Texture) =>
       app.stage.addChild(
         new ParticleContainer<Particle>({

@@ -2,7 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState, useTransition } from "react";
 import { Button, Disclosure, DisclosurePanel, Form, Heading, Input, Label, TextField } from "react-aria-components";
 import * as v from "valibot";
-import { EDGE_HOARD, SmallHoard, Sparkles, StageDressing, TOP_HOARD } from "../components/Dressing";
+import { EDGE_HOARD, Hoard, Sparkles, StageDressing, TOP_HOARD } from "../components/Dressing";
 import { CHIPS, RoomCodeSchema } from "../shared/rules";
 
 // ビルド時に事前生成する（tanstackStart の prerender）
@@ -24,7 +24,7 @@ function Home() {
         <Sparkles />
         {/* 題字の札。王冠、月桂冠、マイクは styles の絵で、文字は HTML */}
         <div className="logo">
-          <h1 className="hero-title">
+          <h1 className="hero-title gold-text">
             歌詞ワード
             <br />
             ベッティング
@@ -32,16 +32,16 @@ function Home() {
           <i className="logo-mic" aria-hidden />
         </div>
         <p className="hero-kicker">チームで当てる、サビの歌詞</p>
-        <SmallHoard items={TOP_HOARD} height={2.2} className="hero-hoard">
+        <Hoard sides={[TOP_HOARD, TOP_HOARD]} height={2.2} className="hero-hoard">
           <div className="hero-chips" aria-hidden>
             {CHIPS.map((amount) => (
               <i key={amount} className={`chip-face chip-${amount}`} />
             ))}
           </div>
-        </SmallHoard>
+        </Hoard>
       </header>
       {/* 作る（赤）と入る（青）の札。両脇から金貨の山がのぞく */}
-      <SmallHoard items={EDGE_HOARD} height={1} className="home-actions">
+      <Hoard sides={[EDGE_HOARD, EDGE_HOARD]} height={1} className="home-actions">
         <Link to="/new" className="button big glossy red">
           ルームを作成
         </Link>
@@ -64,7 +64,7 @@ function Home() {
             {entering ? "確かめています…" : "参加する"}
           </Button>
         </Form>
-      </SmallHoard>
+      </Hoard>
       <Disclosure className="rules">
         <Heading>
           <Button slot="trigger" className="rules-toggle">

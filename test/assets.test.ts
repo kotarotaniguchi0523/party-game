@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
-import { CHIP_SHAPE, DENOMS, FACE_RATIO } from "../src/client/chip-layout";
+import { chipHeight, CHIP_SHAPE, DENOMS } from "../src/client/chip-layout";
 import { COIN_VIEW } from "../src/client/coin-layout";
 
 /** WebP の幅と高さ（VP8X、VP8L、VP8 の見出しから）。 */
@@ -18,14 +18,12 @@ function webpSize(file: string) {
 
 /** 斜めのチップの絵は幅 96px。高さは縁の厚みで決まる（chip-layout.ts の CHIP_SHAPE）。 */
 const SIDE_WIDTH = 96;
-const sideHeight = (denom: (typeof DENOMS)[number]) => {
-  const { size, edge } = CHIP_SHAPE[denom];
-  return Math.round((SIDE_WIDTH * (size * FACE_RATIO + edge)) / size);
-};
+const sideHeight = (denom: (typeof DENOMS)[number]) =>
+  Math.round((SIDE_WIDTH * chipHeight(denom)) / CHIP_SHAPE[denom].size);
 
 /**
  * src/assets の絵と、そのピクセルの大きさ。絵を描き直したら、ここと元の SVG（assets-src）を合わせる。
- * チップは真上から見た面（トレイ、飛ぶチップ）、斜めの形（山）、斜めの形のうちチームの色を乗せるところ（CSS の mask）。
+ * チップは真上から見た面（トレイ、飛ぶチップ）と、斜めの形（山。チームの色の地に重ねる）。
  * 金貨は真上から、斜めから、柱の1段（縦に繰り返す）。
  */
 const SIZES: Record<string, [width: number, height: number]> = {
@@ -33,7 +31,6 @@ const SIZES: Record<string, [width: number, height: number]> = {
     DENOMS.flatMap((denom) => [
       [`chip-${denom}`, [192, 192]],
       [`chip-${denom}-side`, [SIDE_WIDTH, sideHeight(denom)]],
-      [`chip-${denom}-tint`, [SIDE_WIDTH, sideHeight(denom)]],
     ]),
   ),
   coin: [COIN_VIEW.width, COIN_VIEW.width],
@@ -71,12 +68,11 @@ describe("絵", () => {
         .match(/viewBox="([^"]+)"/)![1]!
         .split(" ")
         .map(Number);
-      const { size, edge } = CHIP_SHAPE[denom];
-      expect(height! / width!).toBeCloseTo((size * FACE_RATIO + edge) / size, 3);
+      expect(height! / width!).toBeCloseTo(chipHeight(denom) / CHIP_SHAPE[denom].size, 3);
     }
   });
 
-  it("金貨の柱: 上の面の楕円の高さの半分が厚みのちょうど2枚分で、styles の --coin-face と --coin-thickness が同じ", () => {
+  it("金貨: 柱の上の面の楕円の高さの半分が厚みのちょうど2枚分で、styles の --coin-face、--coin-thickness、1枚の比が同じ", () => {
     expect(COIN_VIEW.face / 2).toBe(2 * COIN_VIEW.thickness);
     const css = readFileSync("src/styles/app.css", "utf8");
     const ratio = (name: string) =>
@@ -86,5 +82,8 @@ describe("絵", () => {
         .map(Number);
     expect(ratio("--coin-face")).toEqual([COIN_VIEW.face, COIN_VIEW.width]);
     expect(ratio("--coin-thickness")).toEqual([COIN_VIEW.thickness, COIN_VIEW.width]);
+    // 斜めから見た金貨1枚（.pile-coin と .hoard-coin）の縦横の比は coin-tilt の絵の比
+    const [, w, h] = css.match(/\.hoard-coin \{\s*aspect-ratio: (\d+) \/ (\d+);/)!.map(Number);
+    expect([w, h]).toEqual([COIN_VIEW.width, COIN_VIEW.face + COIN_VIEW.thickness]);
   });
 });

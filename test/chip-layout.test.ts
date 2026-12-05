@@ -177,6 +177,46 @@ describe("layoutPile", () => {
     expect(units(big)).toEqual([5000, 5000]);
   });
 
+  it("4列からは奥の列を先に描く（手前の列が奥の列の上に重なる）", () => {
+    const check = (layout: PileLayout) => {
+      const { chips, columns } = layout;
+      if (columns.length <= 3) return;
+      // 奥の列（床より上に置いた列）がすべて、手前の列より先に並ぶ
+      const back = columns.map((column) => column.y > 0);
+      expect(back.indexOf(false)).toBe(back.lastIndexOf(true) + 1);
+      // チップも列の順に並ぶ（列の名前は、その列の最初の絵の名前から作る）
+      const firsts = columns.map((column) => chips.findIndex((each) => column.key.endsWith(`:${each.key}`)));
+      expect(firsts).toEqual(firsts.toSorted((a, b) => a - b));
+    };
+    // 2チームが 500 と 100 を1枚ずつ（4列）
+    const two = layoutPile([chip("t1", 500), chip("t1", 100), chip("t2", 500), chip("t2", 100)], TEAMS);
+    expect(two.columns).toHaveLength(4);
+    check(two);
+    fc.assert(fc.property(ChipsArb, (list) => check(layoutPile(withIds(list), TEAMS))));
+  });
+
+  it("いちばん多く賭けたチームの色の番号。賭けがないか、並んだら -1", () => {
+    expect(layoutPile([], TEAMS).lead).toBe(-1);
+    expect(layoutPile([chip("t2", 100), chip("t3", 50)], TEAMS).lead).toBe(1);
+    expect(layoutPile([chip("t2", 100), chip("t3", 100)], TEAMS).lead).toBe(-1);
+    expect(layoutPile([chip("t9", 500)], TEAMS).lead).toBe(-1);
+  });
+
+  it("飛んでくるチップの行き先は、山があれば最後の列のいちばん上、なければ最初のチップが立つ列の足もと", () => {
+    fc.assert(
+      fc.property(ChipsArb, fc.constantFrom(...TEAMS), fc.constantFrom(...CHIPS), (list, teamId, amount) => {
+        const chips = withIds(list);
+        const { columns, landing } = layoutPile(chips, TEAMS, teamId);
+        const last = columns.find((column) => column.teamId === teamId && column.last);
+        // 山がなければ、チップを置いたあとの山で、そのチームの列が立つ場所
+        const after = layoutPile([...chips, { opId: "new", teamId, amount, pending: true }], TEAMS);
+        const column = after.columns.find((each) => each.teamId === teamId)!;
+        expect(landing).toEqual(last ? { x: last.x, y: last.top } : { x: column.x, y: column.y });
+      }),
+    );
+    expect(layoutPile([chip("t1", 10)], TEAMS).landing).toBeUndefined();
+  });
+
   it("返事待ちのチップは両替しない", () => {
     const crowd = TEAMS.slice(1).map((teamId) => chip(teamId, 10));
     const pending = Array.from({ length: 10 }, () => chip("t1", 10, true));

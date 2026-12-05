@@ -1,6 +1,19 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { runEffect, type Scene } from "../src/client/effects/runner";
+import { openStage } from "../src/client/effects/stage";
 import { stageChange } from "../src/client/transition";
+
+// PixiJS の代わり。絵の読み込みと、canvas（Application）を作ったかだけを見る
+const pixi = vi.hoisted(() => ({ load: vi.fn(), created: vi.fn() }));
+vi.mock("pixi.js", () => ({
+  Assets: { load: pixi.load },
+  Application: class {
+    constructor() {
+      pixi.created();
+    }
+  },
+  ParticleContainer: class {},
+}));
 
 /** 演出の代わり。`play` で受け取った `done` を持っておき、テストから終わらせる。 */
 function fakeScene() {
@@ -142,6 +155,17 @@ describe("演出の進み方（effects/runner.ts）", () => {
     lost.scene.done!();
     expect(lost.effect.state).toBe("done");
     expect(lost.settle).toHaveBeenCalledOnce();
+  });
+});
+
+describe("演出の canvas（effects/stage.ts）", () => {
+  it("絵を読み込めなければ、canvas を作らずに失敗する（WebGL の context を残さない）", async () => {
+    pixi.load.mockImplementation((url: string) =>
+      url === "coin-tilt.webp" ? Promise.reject(new Error("404")) : Promise.resolve({}),
+    );
+    await expect(openStage({} as HTMLElement, ["coin.webp", "coin-tilt.webp"])).rejects.toThrow("404");
+    expect(pixi.load).toHaveBeenCalledTimes(2);
+    expect(pixi.created).not.toHaveBeenCalled();
   });
 });
 

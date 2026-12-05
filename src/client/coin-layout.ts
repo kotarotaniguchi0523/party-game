@@ -9,7 +9,7 @@
  *
  * 長さの単位は金貨の直径。x は端から内へ（金貨の真ん中）、y は山の足もとから上へ。
  */
-import { CHIP_SHAPE, FACE_RATIO, noise } from "./chip-layout";
+import { CHIP_SHAPE, chipHeight, noise, round, type Denom } from "./chip-layout";
 
 /**
  * 金貨の絵の形（px）。幅、斜めから見た上の面の楕円の高さ、1枚の厚み。coin-tilt は高さ face + thickness、
@@ -21,22 +21,21 @@ export const COIN_VIEW = { width: 96, face: 40, thickness: 10 } as const;
 /** 山の大きさの上限。 */
 export const HOARD_MAX = 5;
 
-/** 置くもの。`z` が大きいものほど奥で、先に描く。 */
-export type HoardItem = { key: string; x: number; y: number; z: number; rotation: number } & (
+/** 置くもの。金貨の柱（n 枚）、寝た金貨か立てかけた金貨（face）、チームの色のチップ（幅 w、高さ h）。 */
+export type HoardItem = { key: string; x: number; y: number; rotation: number } & (
   | { kind: "pillar"; n: number }
-  | { kind: "coin"; face: boolean }
-  | { kind: "chip"; denom: 100 | 500; w: number; h: number }
+  | { kind: "coin"; face?: boolean }
+  | { kind: "chip"; denom: Denom; w: number; h: number }
 );
-export type Hoard = { items: HoardItem[]; height: number; width: number };
-
-const round = (value: number) => Math.round(value * 1000) / 1000;
+/** 片側の山。`z` が大きいものほど奥で、先に描く（items はその順）。 */
+export type Hoard = { items: (HoardItem & { z: number })[]; height: number };
 /** n 枚の柱の高さ（金貨の直径が単位）。 */
 export const pillarHeight = (n: number) => (COIN_VIEW.face + n * COIN_VIEW.thickness) / COIN_VIEW.width;
 
 /** 片側の山。`level` は 1〜HOARD_MAX（0 なら何も置かない）。 */
 export function layoutHoard(seed: string, level: number): Hoard {
-  const items: HoardItem[] = [];
-  if (level <= 0) return { items, height: 0, width: 0 };
+  const items: Hoard["items"] = [];
+  if (level <= 0) return { items, height: 0 };
   const size = Math.min(HOARD_MAX, level);
   const rnd = (key: string) => noise(`${seed}:${key}`);
 
@@ -89,6 +88,7 @@ export function layoutHoard(seed: string, level: number): Hoard {
   // 3. 手前のチップの山（チームの色）。大きい山は、柱の間にもう1つ積む
   const denom = size >= 4 ? 500 : 100;
   const { size: w, edge } = CHIP_SHAPE[denom];
+  const h = round(chipHeight(denom));
   const stacks = size >= 4 ? 2 : size >= 2 ? 1 : 0;
   for (let k = 0; k < stacks; k++) {
     const [a] = rnd(`chips${k}`);
@@ -100,7 +100,7 @@ export function layoutHoard(seed: string, level: number): Hoard {
         kind: "chip",
         denom,
         w,
-        h: round(w * FACE_RATIO + edge),
+        h,
         x: round(x + (turn - 0.5) * 0.08),
         y: round(-0.1 + k * 0.05 + i * edge),
         z: -0.2 + k * 0.05,
@@ -113,6 +113,5 @@ export function layoutHoard(seed: string, level: number): Hoard {
   const order = items.map((item, i) => ({ item, i }));
   order.sort((p, q) => q.item.z - p.item.z || p.i - q.i);
   const height = Math.max(...items.map((item) => item.y + (item.kind === "pillar" ? pillarHeight(item.n) : 1)));
-  const width = Math.max(...items.map((item) => item.x + 0.5));
-  return { items: order.map(({ item }) => item), height: round(height), width: round(width) };
+  return { items: order.map(({ item }) => item), height: round(height) };
 }

@@ -1,7 +1,8 @@
 import { useAtomValue, useSetAtom } from "jotai/react";
-import { memo, useEffect, useRef, type CSSProperties } from "react";
+import { memo, useEffect, useMemo, useRef, type CSSProperties } from "react";
 import { Button } from "react-aria-components";
 import * as atoms from "../client/atoms";
+import { layoutPile } from "../client/chip-layout";
 import { flyBet } from "../client/effects/flight";
 import { duration } from "../client/tokens";
 import type { Word } from "../shared/dataset";
@@ -21,6 +22,8 @@ const heatOf = (odds: number) => Math.min(4, Math.floor(Math.log2(odds)));
 
 type Props = {
   word: Word;
+  /** 自チーム。山に、自チームの次のチップが積まれる場所の目印を置く。 */
+  myTeamId?: string;
   /** タップで賭けられる。 */
   live: boolean;
   /** 開示のあと、当たりなら true、外れなら false。開示の前は undefined。 */
@@ -29,8 +32,11 @@ type Props = {
   order?: number;
 };
 
-/** 盤面のワードのカード1枚。自分のカードに積まれたチップだけを読むので、ほかのカードが変わっても描き直さない。 */
-export const WordCard = memo(function WordCard({ word, live, hit, order = 0 }: Props) {
+/**
+ * 盤面のワードのカード1枚。自分のカードに積まれたチップだけを読むので、ほかのカードが変わっても描き直さない。
+ * チップの置き場所（chip-layout.ts の layoutPile）は描くたびに計算し、atom には持たない。
+ */
+export const WordCard = memo(function WordCard({ word, myTeamId, live, hit, order = 0 }: Props) {
   const stack = useAtomValue(atoms.cardStack(word.id));
   const teamIds = useAtomValue(atoms.teamIds);
   const shakeId = useAtomValue(atoms.cardRejection(word.id));
@@ -41,16 +47,9 @@ export const WordCard = memo(function WordCard({ word, live, hit, order = 0 }: P
     if (shakeId !== null) card.current?.animate(SHAKE, { duration: duration("--dur-shake") });
   }, [shakeId]);
 
-  // 賭けの合計と、チームごとの額。カードの縁は、1チームだけならそのチームの色、いちばん多いチームが並べば金に光らせる
-  let total = 0;
-  const stakes = new Map<string, number>();
-  for (const chip of stack) {
-    total += chip.amount;
-    stakes.set(chip.teamId, (stakes.get(chip.teamId) ?? 0) + chip.amount);
-  }
-  const top = Math.max(0, ...stakes.values());
-  const leaders = [...stakes].filter(([, stake]) => stake === top);
-  const lead = leaders.length === 1 ? teamIds.indexOf(leaders[0]![0]) : -1;
+  // カードの縁は、いちばん多く賭けたチームの色で光らせる。いちばん多いチームが並べば金
+  const layout = useMemo(() => layoutPile(stack, teamIds, myTeamId), [stack, teamIds, myTeamId]);
+  const { total, lead } = layout;
 
   return (
     <Button
@@ -74,7 +73,7 @@ export const WordCard = memo(function WordCard({ word, live, hit, order = 0 }: P
       <span className="card-word">{word.text}</span>
       <span className="card-odds">×{word.odds}</span>
       {/* チップは文字の下の帯に、左下と右下の角から積む（文字には重ねない） */}
-      <ChipPile chips={stack} teamIds={teamIds} />
+      <ChipPile layout={layout} teamId={myTeamId} />
       {total > 0 && <span className="card-total">{formatCoins(total)}</span>}
     </Button>
   );

@@ -9,11 +9,11 @@ import { playChip } from "./sound";
  * 間を空けて続けて飛ばし、1枚ずつ積まれていくように見せる。いちばん大きい 500 の6枚でも、最後の1枚が 0.7 秒ほどで着く。
  */
 const flightChips = (amount: number) => SHOWN[amount as Denom] ?? 1;
-/** 山のチップが着いたときの弾み。山の子は styles で translate: -50% 0 に置いてあるので、それに重ねる。 */
+/** 山のチップが着いたときの弾み。山の子の置き場所は styles の translate なので、transform で重ねる。 */
 const SETTLE: Keyframe[] = [
-  { opacity: 0, translate: "-50% -6px", scale: "1.15 0.8" },
-  { opacity: 1, translate: "-50% 1px", scale: "0.92 1.08", offset: 0.55 },
-  { opacity: 1, translate: "-50% 0", scale: "1" },
+  { opacity: 0, transform: "translateY(-6px) scale(1.15, 0.8)" },
+  { opacity: 1, transform: "translateY(1px) scale(0.92, 1.08)", offset: 0.55 },
+  { opacity: 1, transform: "none" },
 ];
 
 /** 賭けたチップの飛び終わり。却下されたチップは、飛び終わってから手元へ戻す。 */
@@ -66,9 +66,8 @@ function fly(from: Element, to: Element, amount: number, volume: number) {
   return { firstAt: time, stagger, count, landed: Promise.all(flights).then(() => {}) };
 }
 
-/** カードの山の、そのチームの次のチップが積まれる場所。まだ山がなければ山の床の真ん中。 */
-const landingOf = (card: Element, teamId: string) =>
-  card.querySelector(`.pile [data-pile-team="${teamId}"]`) ?? card.querySelector(".pile-land");
+/** カードの山の、そのチームの次のチップが積まれる場所（まだ山がなければ、最初のチップが立つ列の足もと。ChipPile）。 */
+const landingOf = (card: Element, teamId: string) => card.querySelector(`.pile [data-pile-team="${teamId}"]`);
 
 /**
  * 置いたチップ（`opId`）をトレイから自チームの山へ飛ばす。山に積む絵は、飛んだチップが1枚着くたびに1枚ずつ弾んで現れる。

@@ -8,7 +8,7 @@
  *
  * 枚数と長さは演出の段階（WinTier）で決め、実際の額には比例させない（要件の「演出の仕様」）。
  */
-import { Assets, Particle, type ParticleContainer, type Texture } from "pixi.js";
+import { Particle, type ParticleContainer, type Texture } from "pixi.js";
 import coinUrl from "../../assets/coin.webp";
 import coinTiltUrl from "../../assets/coin-tilt.webp";
 import type { WinTier } from "../atoms";
@@ -76,10 +76,10 @@ type Coin = {
 };
 
 export async function hitScene(host: HTMLElement, tier: Exclude<WinTier, "none">, target: HitTarget): Promise<Scene> {
-  const stage = await openStage(host, coinUrl);
-  const { app, texture } = stage;
-  // 1つの層の粒は同じ絵しか使えないので、寝た金貨は別の層に移す
-  const tilted = await Assets.load<Texture>(coinTiltUrl);
+  const stage = await openStage(host, [coinUrl, coinTiltUrl]);
+  const { app } = stage;
+  // 1つの層の粒は同じ絵しか使えないので、寝た金貨は別の層（斜めから見た絵）に移す
+  const [texture, tilted] = stage.textures as [Texture, Texture];
   const { count, burst, flow } = TIER[tier];
   const heapLayer = stage.particles(tilted);
   const layer = stage.particles(texture);
@@ -184,9 +184,9 @@ export async function hitScene(host: HTMLElement, tier: Exclude<WinTier, "none">
     const from = (coin.from ??= { x: p.x, y: p.y });
     const t = Math.min(1, (elapsed - coin.departAt) / coin.fly);
     const e = t * t;
-    // 曲がり方を決める点は、出た所の真上、残高との高さの中ほど
+    // 2次ベジェ曲線。曲がり方を決める点は、出た所の真上、残高との高さの中ほど（横は出た所のままなので、式が縮む）
     const midY = (from.y + target.hand.y) / 2;
-    p.x = (1 - e) ** 2 * from.x + 2 * (1 - e) * e * from.x + e * e * target.hand.x;
+    p.x = from.x + (target.hand.x - from.x) * e * e;
     p.y = (1 - e) ** 2 * from.y + 2 * (1 - e) * e * midY + e * e * target.hand.y;
     p.scaleX = p.scaleY = coin.size * (1 - 0.4 * e);
     p.rotation = 0;

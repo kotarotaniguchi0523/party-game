@@ -24,8 +24,9 @@ const GRAVITY = 0.0012;
 type Bit = { p: Particle; vx: number; vy: number; sway: number; spin: number; turn: number; at: number; size: number };
 
 export async function winnerScene(host: HTMLElement, { won, crown }: { won: boolean; crown: Point }): Promise<Scene> {
-  const stage = await openStage(host, coinUrl);
-  const { app, texture } = stage;
+  const stage = await openStage(host, [coinUrl]);
+  const { app } = stage;
+  const [texture] = stage.textures as [Texture];
   const { width, height } = app.screen;
   const show = won ? SHOW.won : SHOW.lost;
 

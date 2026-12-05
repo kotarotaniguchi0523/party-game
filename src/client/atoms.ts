@@ -292,8 +292,13 @@ const pastDeadline = (get: Getter) => {
   return typeof at === "number" && serverNow(get(clockOffset)) >= at;
 };
 
-/** 返事待ちのチップから、手元へ戻すチップ（チームは呼ぶ側で足す）。 */
-const returnOf = ({ opId, wordId, amount }: Extract<PendingOp, { kind: "place" }>) => ({ opId, wordId, amount });
+/** 返事待ちのチップから、手元へ戻すチップ。チームは自分のチーム。 */
+const returnOf = (get: Getter, { opId, wordId, amount }: Extract<PendingOp, { kind: "place" }>): ReturnedChip => ({
+  opId,
+  wordId,
+  amount,
+  teamId: get(me)?.teamId ?? "",
+});
 
 /**
  * つなぎ直す前と同じ曲（デモなら同じ練習）の賭けの途中か。デモは練習の最中のまま、本番は同じ曲で受付中か締め切ったあと。
@@ -352,9 +357,8 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
       if (get(connection) !== "live") {
         if (before && sameTable(before, view)) {
           const kept = new Set([...view.bets, ...(view.demo?.bets ?? [])].map((bet) => bet.opId));
-          const teamId = get(me)?.teamId ?? "";
           const lost = get(pendingOps).flatMap((op) =>
-            op.kind === "place" && !kept.has(op.opId) ? [{ ...returnOf(op), teamId }] : [],
+            op.kind === "place" && !kept.has(op.opId) ? [returnOf(get, op)] : [],
           );
           if (lost.length > 0) set(returned, (chips) => [...chips, ...lost]);
         }
@@ -386,7 +390,7 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
       const op = get(pendingOps).find((each) => each.opId === message.opId);
       if (op?.kind === "place") {
         set(rejection, { id: ++serial, wordId: op.wordId });
-        set(returned, (chips) => [...chips, { ...returnOf(op), teamId: get(me)?.teamId ?? "" }]);
+        set(returned, (chips) => [...chips, returnOf(get, op)]);
       }
       settle(message.opId);
       set(notify, BET_REJECTED[message.reason]);

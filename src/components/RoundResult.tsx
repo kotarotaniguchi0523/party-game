@@ -6,7 +6,7 @@ import { CoinHoard } from "./CoinHoard";
 import { CoinRain } from "./CoinRain";
 import { Sparkles } from "./Dressing";
 import { CountUp } from "./RankingTable";
-import { formatDelta, teamStyle } from "./team";
+import { formatCoins, formatDelta, teamStyle } from "./team";
 
 const TIER_TEXT = { small: "当たり！", medium: "大当たり！", large: "超大当たり！", jackpot: "大穴！！" } as const;
 /** 金貨の山の大きさ。自チームの当たりが大きいほど、柱が高い。 */
@@ -87,11 +87,16 @@ function ResultPlates({ deltas }: { deltas: Record<string, number> }) {
           >
             <span className="plate-rank">{rank}位</span>
             <span className="plate-name">{team.name}</span>
-            <span className="plate-delta" data-sign={Math.sign(delta)}>
+            {/* --len（文字数）で、札の幅に収まるよう文字を縮める */}
+            <span
+              className="plate-delta"
+              data-sign={Math.sign(delta)}
+              style={{ "--len": formatDelta(delta).length } as CSSProperties}
+            >
               {formatDelta(delta)}
               <small>枚</small>
             </span>
-            <span className="plate-coins">
+            <span className="plate-coins" style={{ "--len": formatCoins(team.coins).length } as CSSProperties}>
               <CountUp from={team.coins - delta} to={team.coins} />
               <small>枚</small>
             </span>

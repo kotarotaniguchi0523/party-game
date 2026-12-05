@@ -1,6 +1,8 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
-import { HOARD_MAX, layoutHoard, pillarHeight } from "../src/client/coin-layout";
+import { chipHeight, CHIP_SHAPE, round } from "../src/client/chip-layout";
+import { HOARD_MAX, layoutHoard, pillarHeight, type Hoard } from "../src/client/coin-layout";
+import { EDGE_HOARD, FOOT_HOARD, LOBBY_HOARD, TOP_HOARD } from "../src/components/Dressing";
 
 const tallest = (seed: string, level: number) =>
   Math.max(...layoutHoard(seed, level).items.map((item) => (item.kind === "pillar" ? pillarHeight(item.n) : 0)));
@@ -11,7 +13,7 @@ describe("layoutHoard", () => {
   });
 
   it("大きさが 0 なら何も置かない", () => {
-    expect(layoutHoard("x", 0)).toEqual({ items: [], height: 0, width: 0 });
+    expect(layoutHoard("x", 0)).toEqual({ items: [], height: 0 });
   });
 
   it("大きいほど、柱が高く、置くものが多い", () => {
@@ -26,12 +28,20 @@ describe("layoutHoard", () => {
   it("どの大きさでも、端から金貨 6 枚分の幅、5 枚分の高さに収まる（360px の画面で両側に置いても横にはみ出さない）", () => {
     fc.assert(
       fc.property(fc.string(), fc.integer({ min: 1, max: HOARD_MAX + 2 }), (seed, level) => {
-        const hoard = layoutHoard(seed, level);
-        expect(hoard.width).toBeLessThanOrEqual(6);
+        const hoard: Hoard = layoutHoard(seed, level);
+        expect(Math.max(...hoard.items.map((item) => item.x + 0.5))).toBeLessThanOrEqual(6);
         expect(hoard.height).toBeLessThanOrEqual(5);
         for (const item of hoard.items) expect(item.x).toBeGreaterThanOrEqual(0);
       }),
     );
+  });
+
+  it("チップの形は置き方の計算（CHIP_SHAPE）と同じ。決まった形の山（Dressing.tsx）も", () => {
+    const fixed = [TOP_HOARD, EDGE_HOARD, FOOT_HOARD, LOBBY_HOARD].flat();
+    for (const item of [...layoutHoard("chips", HOARD_MAX).items, ...fixed]) {
+      if (item.kind !== "chip") continue;
+      expect([item.w, item.h]).toEqual([CHIP_SHAPE[item.denom].size, round(chipHeight(item.denom))]);
+    }
   });
 
   it("奥のものから描く", () => {

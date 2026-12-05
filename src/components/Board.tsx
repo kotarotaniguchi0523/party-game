@@ -6,7 +6,7 @@ import { ChipTray } from "./ChipTray";
 import { MemberButtons } from "./Lobby";
 import { useTimeUp } from "./clock";
 import { CoinRain } from "./CoinRain";
-import { FOOT_HOARD, SmallHoard } from "./Dressing";
+import { FOOT_HOARD, Hoard } from "./Dressing";
 import { RankingTable } from "./RankingTable";
 import { WordCard } from "./WordCard";
 
@@ -89,6 +89,8 @@ function SongHeading({
 
 export function CardGrid({ answers, live }: { answers?: string[]; live: boolean }) {
   const board = useAtomValue(atoms.board);
+  // 自チーム（チップが飛んでいく先の山）は、カードごとに読まずにここで1回だけ読んで渡す
+  const myTeamId = useAtomValue(atoms.me)?.teamId;
   // 受付中、受付終了、結果で同じ盤面を見せる。画面が変わっても盤面は名前でつなぎ、入れ替えずに位置を移す
   return (
     <ViewTransition name="board">
@@ -97,6 +99,7 @@ export function CardGrid({ answers, live }: { answers?: string[]; live: boolean 
           <WordCard
             key={word.id}
             word={word}
+            myTeamId={myTeamId}
             live={live}
             hit={answers?.includes(word.id)}
             order={answers?.indexOf(word.id)}
@@ -112,7 +115,9 @@ function BoardFoot() {
   const me = useAtomValue(atoms.me);
   const teamIds = useAtomValue(atoms.teamIds);
   const team = me ? teamIds.indexOf(me.teamId) : -1;
-  return <SmallHoard items={FOOT_HOARD} height={1.6} className="board-foot" team={team < 0 ? undefined : team} />;
+  return (
+    <Hoard sides={[FOOT_HOARD, FOOT_HOARD]} height={1.6} className="board-foot" team={team < 0 ? undefined : team} />
+  );
 }
 
 function DemoResult({ deltas }: { deltas: Record<string, number> }) {

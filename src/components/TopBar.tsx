@@ -1,5 +1,5 @@
 import { useAtom, useAtomValue } from "jotai/react";
-import { ViewTransition } from "react";
+import { ViewTransition, type CSSProperties } from "react";
 import { Button, Dialog, DialogTrigger, Popover, Switch } from "react-aria-components";
 import * as atoms from "../client/atoms";
 import type { Phase } from "../shared/protocol";
@@ -82,8 +82,13 @@ function Standings({ demo }: { demo: boolean }) {
           <li className="standing" style={teamStyle(color)} data-mine={team.id === myTeam?.id || undefined}>
             <span className="standing-rank">{rank}</span>
             <span className="standing-name">{team.name}</span>
-            {/* data-coins は結果発表の演出が数え上げる先の額。演出は数字を直接書き換え、終わりにこの額に戻す */}
-            <span className="standing-coins" data-coins={team.coins}>
+            {/* data-coins は結果発表の演出が数え上げる先の額。演出は数字を直接書き換え、終わりにこの額に戻す。
+                --len（文字数）で、大きな札の幅に収まるよう文字を縮める */}
+            <span
+              className="standing-coins"
+              data-coins={team.coins}
+              style={{ "--len": formatCoins(team.coins).length } as CSSProperties}
+            >
               {formatCoins(team.coins)}
             </span>
             <small className="standing-unit">枚</small>
