@@ -16,22 +16,12 @@ function fakeScene() {
   return scene satisfies Scene;
 }
 
-/** 読み込みを外から済ませる（または失敗させる）。 */
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((ok, ng) => {
-    resolve = ok;
-    reject = ng;
-  });
-  return { promise, resolve, reject };
-}
-
 const flush = () => new Promise((resolve) => setTimeout(resolve));
 
 function setup() {
   const scene = fakeScene();
-  const load = deferred<Scene>();
+  // 読み込みを外から済ませる（または失敗させる）
+  const load = Promise.withResolvers<Scene>();
   const settle = vi.fn();
   const effect = runEffect("test", () => load.promise, settle);
   return { scene, load, settle, effect };

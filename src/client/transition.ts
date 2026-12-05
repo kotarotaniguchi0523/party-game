@@ -8,7 +8,7 @@
  */
 import { addTransitionType, startTransition } from "react";
 import type { DemoView, Phase } from "../shared/protocol";
-import { prefersReducedMotion } from "./effects/flight";
+import { prefersReducedMotion } from "./dom";
 
 type Stage = Phase | DemoView["phase"];
 export type StageChange = "stage-forward" | "stage-back" | "reveal" | "final";

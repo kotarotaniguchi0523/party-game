@@ -4,7 +4,7 @@
  *
  * 1. 端（画面の左か右の辺）に、金貨を高く積んだ柱を2〜3本立てる。奥の柱ほど高い。
  * 2. 柱の内側に、崩れて傾いた低い山と、寝た金貨、立てかけた金貨を散らす。
- * 3. 山が大きいときは、手前にチームの色のチップを積む。
+ * 3. 山が大きいときは、手前にチームの色のチップを積む（いちばん大きい山は2つ）。
  * 4. 大きさ（level）が大きいほど、柱が高く、散らばりが広い。
  *
  * 長さの単位は金貨の直径。x は端から内へ（金貨の真ん中）、y は山の足もとから上へ。
@@ -71,7 +71,7 @@ export function layoutHoard(seed: string, level: number): Hoard {
     });
   }
   const spread = inner + size * 0.42 + 0.5;
-  for (let i = 0; i < 2 + size * 2; i++) {
+  for (let i = 0; i < 2 + size * 3; i++) {
     const [a, b] = rnd(`c${i}`);
     const face = i % 4 === 3;
     const y = round(face ? 0.02 : -0.06 + 0.14 * b);
@@ -86,23 +86,24 @@ export function layoutHoard(seed: string, level: number): Hoard {
     });
   }
 
-  // 3. 手前のチップの山（チームの色）
-  if (size >= 2) {
-    const denom = size >= 4 ? 500 : 100;
-    const { size: w, edge } = CHIP_SHAPE[denom];
-    const [a] = rnd("chips");
-    const x = round(0.45 + a * 0.3);
-    for (let i = 0; i < size + 1; i++) {
-      const [, turn] = rnd(`k${i}`);
+  // 3. 手前のチップの山（チームの色）。大きい山は、柱の間にもう1つ積む
+  const denom = size >= 4 ? 500 : 100;
+  const { size: w, edge } = CHIP_SHAPE[denom];
+  const stacks = size >= 4 ? 2 : size >= 2 ? 1 : 0;
+  for (let k = 0; k < stacks; k++) {
+    const [a] = rnd(`chips${k}`);
+    const x = round(k === 0 ? 0.45 + a * 0.3 : inner - 0.2 + a * 0.3);
+    for (let i = 0; i < size + 1 - k * 2; i++) {
+      const [, turn] = rnd(`k${k}:${i}`);
       items.push({
-        key: `k${i}`,
+        key: `k${k}:${i}`,
         kind: "chip",
         denom,
         w,
         h: round(w * FACE_RATIO + edge),
         x: round(x + (turn - 0.5) * 0.08),
-        y: round(-0.1 + i * edge),
-        z: -0.2,
+        y: round(-0.1 + k * 0.05 + i * edge),
+        z: -0.2 + k * 0.05,
         rotation: round((turn - 0.5) * 8),
       });
     }

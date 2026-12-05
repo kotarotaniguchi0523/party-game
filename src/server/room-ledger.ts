@@ -41,6 +41,10 @@ export function undoBet(ledger: Ledger, event: UndoEvent): Ledger | BetRefusal {
   };
 }
 
+/** 台帳を次の context にするか、理由を付けて断る。本番とデモの機械の bet.place と bet.undo で使う。 */
+export const ledgerOr = <R>(next: Ledger | BetRefusal, reject: (rejections: [{ type: BetRefusal }]) => R) =>
+  typeof next === "string" ? reject([{ type: next }]) : { context: next };
+
 /** どのチームにも同じ額を配った残高。 */
 export const coinsFor = (teamIds: readonly string[], amount: number): Record<string, number> =>
   Object.fromEntries(teamIds.map((id) => [id, amount]));

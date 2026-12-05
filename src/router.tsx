@@ -1,4 +1,5 @@
 import { createRouter, Link, useRouter } from "@tanstack/react-router";
+import { prefersReducedMotion } from "./client/dom";
 import { Retry, Stop } from "./components/JoinForm";
 import { routeTree } from "./routeTree.gen";
 
@@ -27,7 +28,7 @@ export function getRouter() {
  * 最初の表示、同じ経路のまま（loader の流し直し）、動きを減らす設定のときは切り替えの動きを付けない。
  */
 function routeTransition({ fromLocation, toLocation, pathChanged }: RouteChange) {
-  if (!fromLocation || !pathChanged || matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
+  if (!fromLocation || !pathChanged || prefersReducedMotion()) return false;
   if (toLocation.pathname.startsWith("/room/")) return ["enter-room"];
   return [toLocation.pathname === "/" ? "back" : "forward"];
 }

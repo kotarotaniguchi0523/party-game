@@ -8,8 +8,9 @@
  *
  * 枚数と長さは演出の段階（WinTier）で決め、実際の額には比例させない（要件の「演出の仕様」）。
  */
-import { Assets, Particle, ParticleContainer, type Texture } from "pixi.js";
-import { ASSETS } from "../assets";
+import { Assets, Particle, type ParticleContainer, type Texture } from "pixi.js";
+import coinUrl from "../../assets/coin.webp";
+import coinTiltUrl from "../../assets/coin-tilt.webp";
 import type { WinTier } from "../atoms";
 import type { Scene } from "./runner";
 import { openStage } from "./stage";
@@ -75,20 +76,13 @@ type Coin = {
 };
 
 export async function hitScene(host: HTMLElement, tier: Exclude<WinTier, "none">, target: HitTarget): Promise<Scene> {
-  const stage = await openStage(host, ASSETS.coin.url);
+  const stage = await openStage(host, coinUrl);
   const { app, texture } = stage;
   // 1つの層の粒は同じ絵しか使えないので、寝た金貨は別の層に移す
-  const tilted = await Assets.load<Texture>(ASSETS.coinTilt.url);
+  const tilted = await Assets.load<Texture>(coinTiltUrl);
   const { count, burst, flow } = TIER[tier];
-  const layerOf = (tex: Texture) =>
-    app.stage.addChild(
-      new ParticleContainer<Particle>({
-        texture: tex,
-        dynamicProperties: { position: true, rotation: true, vertex: true, color: true },
-      }),
-    );
-  const heapLayer = layerOf(tilted);
-  const layer = layerOf(texture);
+  const heapLayer = stage.particles(tilted);
+  const layer = stage.particles(texture);
 
   const { width, height } = app.screen;
   const floor = height - 10;
@@ -187,13 +181,13 @@ export async function hitScene(host: HTMLElement, tier: Exclude<WinTier, "none">
 
   const flyIn = (coin: Coin) => {
     const { p } = coin;
-    coin.from ??= { x: p.x, y: p.y };
+    const from = (coin.from ??= { x: p.x, y: p.y });
     const t = Math.min(1, (elapsed - coin.departAt) / coin.fly);
     const e = t * t;
-    const { from } = coin;
-    const control = { x: from.x, y: (from.y + target.hand.y) / 2 };
-    p.x = (1 - e) ** 2 * from.x + 2 * (1 - e) * e * control.x + e * e * target.hand.x;
-    p.y = (1 - e) ** 2 * from.y + 2 * (1 - e) * e * control.y + e * e * target.hand.y;
+    // 曲がり方を決める点は、出た所の真上、残高との高さの中ほど
+    const midY = (from.y + target.hand.y) / 2;
+    p.x = (1 - e) ** 2 * from.x + 2 * (1 - e) * e * from.x + e * e * target.hand.x;
+    p.y = (1 - e) ** 2 * from.y + 2 * (1 - e) * e * midY + e * e * target.hand.y;
     p.scaleX = p.scaleY = coin.size * (1 - 0.4 * e);
     p.rotation = 0;
     if (t < 1) return;
@@ -233,19 +227,15 @@ export async function hitScene(host: HTMLElement, tier: Exclude<WinTier, "none">
     return arrived < coins.length;
   };
 
-  const info = { particles: count, kept: count, renderer: stage.renderer };
-  return {
-    info,
-    play: (done) => stage.run(step, done),
+  return stage.scene({
+    particles: count,
+    step,
     finish: () => {
       // 早送り: 残りを一度に流れ込ませる
       flowing = true;
       for (const coin of coins) coin.at = Math.min(coin.at, elapsed);
       depart(elapsed, RUSH_SPREAD_MS, RUSH_FLY_MS);
     },
-    destroy: () => {
-      info.kept = coins.length;
-      stage.destroy();
-    },
-  };
+    kept: () => coins.length,
+  });
 }

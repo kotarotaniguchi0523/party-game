@@ -4,4 +4,7 @@ import type { CSSProperties } from "react";
 export const teamStyle = (index: number) =>
   ({ "--team": `var(--team-${index + 1})`, "--team-ink": `var(--team-${index + 1}-ink)` }) as CSSProperties;
 
+const NUMBER = new Intl.NumberFormat();
+/** コインの枚数（3桁ごとの区切り）。 */
+export const formatCoins = (coins: number) => NUMBER.format(coins);
 export const formatDelta = (delta: number) => delta.toLocaleString(undefined, { signDisplay: "exceptZero" });

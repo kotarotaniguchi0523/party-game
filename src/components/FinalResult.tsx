@@ -1,15 +1,16 @@
 import { useAtomValue } from "jotai/react";
 import { useEffect, useRef } from "react";
 import * as atoms from "../client/atoms";
-import { prefersReducedMotion } from "../client/effects/flight";
+import { centerOf, prefersReducedMotion } from "../client/dom";
 import { HOARD_MAX } from "../client/coin-layout";
 import { bindEffect, runEffect } from "../client/effects/runner";
 import { playFanfare } from "../client/effects/sound";
+import { length } from "../client/tokens";
 import { datasetOf } from "../shared/dataset";
 import { CoinHoard } from "./CoinHoard";
 import { Sparkles, StageDressing } from "./Dressing";
 import { RankingTable } from "./RankingTable";
-import { formatDelta, teamStyle } from "./team";
+import { formatCoins, formatDelta, teamStyle } from "./team";
 
 /** S7 最終結果。優勝チームを大きく出し、順位と最終コイン、最高配当ワード、1ラウンドでいちばん増えたチームを添える。 */
 export function FinalResult() {
@@ -34,14 +35,20 @@ export function FinalResult() {
         <section className="winner" data-celebrate={celebrate || undefined}>
           <Sparkles />
           <p className="winner-label">{winners.length > 1 ? "優勝（同点）" : "優勝"}</p>
-          {winners.map(({ team, color }) => (
-            <h1 key={team.id} className="winner-name" style={teamStyle(color)}>
-              {team.name}
-            </h1>
-          ))}
-          <p className="winner-coins">
-            <strong>{winners[0]?.team.coins.toLocaleString()}</strong>枚
-          </p>
+          {/* チームの色の楕円の札を月桂冠で囲み、後ろに赤いリボンを渡す */}
+          <div className="winner-plaque" style={teamStyle(winners[0]?.color ?? 0)}>
+            {winners.map(({ team }) => (
+              <h1 key={team.id} className="winner-name">
+                {team.name}
+              </h1>
+            ))}
+            <p className="winner-coins">
+              <small>最終コイン</small>
+              <span>
+                <strong>{formatCoins(winners[0]?.team.coins ?? 0)}</strong>枚
+              </span>
+            </p>
+          </div>
         </section>
       </CoinHoard>
       <RankingTable />
@@ -50,7 +57,8 @@ export function FinalResult() {
           <h2>最高配当ワード</h2>
           {bestHit ? (
             <p>
-              <strong>{hitWord?.text ?? bestHit.wordId}</strong> ×{bestHit.odds}
+              <strong>{hitWord?.text ?? bestHit.wordId}</strong>
+              <em>×{bestHit.odds}</em>
               <span>{teamName(bestHit.teamId)}</span>
             </p>
           ) : (
@@ -61,7 +69,8 @@ export function FinalResult() {
           <h2>1ラウンドでいちばん増えたチーム</h2>
           {bestRound ? (
             <p>
-              <strong>{teamName(bestRound.teamId)}</strong> {formatDelta(bestRound.delta)}枚
+              <strong>{teamName(bestRound.teamId)}</strong>
+              <em>{formatDelta(bestRound.delta)}枚</em>
               <span>ラウンド {bestRound.round}</span>
             </p>
           ) : (
@@ -87,9 +96,8 @@ function Celebration({ won }: { won: boolean }) {
     const winner = document.querySelector(".winner");
     if (prefersReducedMotion() || !winner) return;
     const layer = host.current!;
-    // 王冠（.winner::before）の真ん中
-    const rect = winner.getBoundingClientRect();
-    const crown = { x: rect.left + rect.width / 2, y: rect.top + 49 };
+    // 王冠（.winner::before、札のいちばん上）の真ん中
+    const crown = { x: centerOf(winner).x, y: winner.getBoundingClientRect().top + length("--crown-h") / 2 };
     const effect = runEffect(
       won ? "winner" : "winner-calm",
       () => import("../client/effects/winner").then(({ winnerScene }) => winnerScene(layer, { won, crown })),

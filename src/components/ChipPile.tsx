@@ -1,13 +1,14 @@
 import { memo, useMemo, type CSSProperties } from "react";
-import { CARD_BUDGET, layoutPile, type PileChip } from "../client/chip-layout";
+import { layoutPile, type PileChip } from "../client/chip-layout";
 import { teamStyle } from "./team";
 
 const place = (x: number, y: number) => ({ "--x": x, "--y": y }) as CSSProperties;
 
 /**
- * カードの上に積むチップの山。置き場所は chip-layout.ts の layoutPile で決め、ここでは絵を並べるだけ。
+ * カードの下の帯に積むチップの山。置き場所は chip-layout.ts の layoutPile で決め、ここでは絵を並べるだけ。
  * 置き場所は描くたびに計算し、atom には持たない（atom はカードに置かれたチップをそのまま渡す）。
- * チームごとに、次のチップが積まれる場所（最後の列のいちばん上）に `data-pile-team` の目印を置く。チップを飛ばす演出の行き先。
+ * 次のチップが積まれる場所に `pile-land` の目印を置く。チップを飛ばす演出の行き先で、チームごとの目印（最後の列のいちばん上）は
+ * `data-pile-team`、まだ山のないチームには、いちばん前の床の真ん中の目印。
  * チップの `data-key`（置いたときの opId）は、飛んだチップが着くまで山のチップを隠すのに使う（effects/flight.ts）。
  */
 export const ChipPile = memo(function ChipPile({
@@ -17,9 +18,10 @@ export const ChipPile = memo(function ChipPile({
   chips: readonly PileChip[];
   teamIds: readonly string[];
 }) {
-  const { chips: placed, columns } = useMemo(() => layoutPile(chips, teamIds), [chips, teamIds]);
+  const { chips: placed, columns, loose } = useMemo(() => layoutPile(chips, teamIds), [chips, teamIds]);
   return (
-    <div className="pile" style={{ "--pile-width": CARD_BUDGET.width } as CSSProperties} aria-hidden>
+    <div className="pile" aria-hidden>
+      <span className="pile-land" style={place(0, 0)} />
       {columns.map((column) => (
         <i
           key={column.key}
@@ -31,7 +33,7 @@ export const ChipPile = memo(function ChipPile({
         <i
           key={chip.key}
           className={`pile-chip chip-${chip.denom}`}
-          data-key={chip.key}
+          data-key={chip.unit}
           data-pending={chip.pending || undefined}
           style={
             {
@@ -40,6 +42,21 @@ export const ChipPile = memo(function ChipPile({
               "--w": chip.w,
               "--h": chip.h,
               "--r": `${chip.rotation}deg`,
+            } as CSSProperties
+          }
+        />
+      ))}
+      {loose.map((item) => (
+        <i
+          key={item.key}
+          className={item.kind === "chip" ? "pile-loose pile-chip chip-100" : "pile-loose pile-coin"}
+          style={
+            {
+              ...place(item.x, item.y),
+              ...teamStyle(item.team),
+              "--w": item.w,
+              "--h": item.h,
+              "--r": `${item.rotation}deg`,
             } as CSSProperties
           }
         />

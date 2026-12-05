@@ -1,7 +1,6 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
-import { ASSETS } from "../src/client/assets";
 import { CHIP_SHAPE, DENOMS, FACE_RATIO } from "../src/client/chip-layout";
 import { COIN_VIEW } from "../src/client/coin-layout";
 
@@ -17,30 +16,52 @@ function webpSize(file: string) {
   return { width: bytes.readUInt16LE(26) & 0x3fff, height: bytes.readUInt16LE(28) & 0x3fff };
 }
 
-const all = [
-  ...Object.values(ASSETS.chips).flatMap(({ face, side, tint }) => [face, side, tint]),
-  ASSETS.coin,
-  ASSETS.coinTilt,
-  ASSETS.coinEdge,
-  ASSETS.sprig,
-  ASSETS.curtain,
-  ASSETS.chandelier,
-  ASSETS.frame,
-  ASSETS.emblem,
-  ASSETS.crown,
-  ASSETS.laurel,
-  ASSETS.felt,
-];
+/** 斜めのチップの絵は幅 96px。高さは縁の厚みで決まる（chip-layout.ts の CHIP_SHAPE）。 */
+const SIDE_WIDTH = 96;
+const sideHeight = (denom: (typeof DENOMS)[number]) => {
+  const { size, edge } = CHIP_SHAPE[denom];
+  return Math.round((SIDE_WIDTH * (size * FACE_RATIO + edge)) / size);
+};
 
-describe("絵の一覧", () => {
-  it("書いてある大きさが、src/assets の実際のファイルと同じ", () => {
-    for (const { url, width, height } of all) {
-      expect({ file: basename(url), ...webpSize(`src/assets/${basename(url)}`) }).toEqual({
-        file: basename(url),
-        width,
-        height,
-      });
+/**
+ * src/assets の絵と、そのピクセルの大きさ。絵を描き直したら、ここと元の SVG（assets-src）を合わせる。
+ * チップは真上から見た面（トレイ、飛ぶチップ）、斜めの形（山）、斜めの形のうちチームの色を乗せるところ（CSS の mask）。
+ * 金貨は真上から、斜めから、柱の1段（縦に繰り返す）。
+ */
+const SIZES: Record<string, [width: number, height: number]> = {
+  ...Object.fromEntries(
+    DENOMS.flatMap((denom) => [
+      [`chip-${denom}`, [192, 192]],
+      [`chip-${denom}-side`, [SIDE_WIDTH, sideHeight(denom)]],
+      [`chip-${denom}-tint`, [SIDE_WIDTH, sideHeight(denom)]],
+    ]),
+  ),
+  coin: [COIN_VIEW.width, COIN_VIEW.width],
+  "coin-tilt": [COIN_VIEW.width, COIN_VIEW.face + COIN_VIEW.thickness],
+  "coin-edge": [COIN_VIEW.width, COIN_VIEW.thickness],
+  "frame-gold": [120, 120],
+  mic: [96, 225],
+  crown: [192, 144],
+  laurel: [480, 300],
+  sprig: [72, 113],
+  curtain: [270, 450],
+  chandelier: [240, 165],
+  felt: [192, 192],
+};
+
+describe("絵", () => {
+  it("src/assets の絵がどれも一覧にあり、大きさが書いてあるとおり", () => {
+    const files = readdirSync("src/assets").filter((file) => file.endsWith(".webp"));
+    expect(files.map((file) => basename(file, ".webp")).toSorted()).toEqual(Object.keys(SIZES).toSorted());
+    for (const [name, [width, height]] of Object.entries(SIZES)) {
+      expect({ name, ...webpSize(`src/assets/${name}.webp`) }).toEqual({ name, width, height });
     }
+  });
+
+  it("styles が指す絵が、どれも src/assets にある", () => {
+    const css = readFileSync("src/styles/app.css", "utf8");
+    for (const [, name] of css.matchAll(/url\("\.\.\/assets\/([\w-]+)\.webp"\)/g))
+      expect(SIZES).toHaveProperty([name!]);
   });
 
   it("斜めのチップの絵（元の SVG）の縦横の比が、置き方の計算（CHIP_SHAPE）と同じ", () => {
@@ -65,11 +86,5 @@ describe("絵の一覧", () => {
         .map(Number);
     expect(ratio("--coin-face")).toEqual([COIN_VIEW.face, COIN_VIEW.width]);
     expect(ratio("--coin-thickness")).toEqual([COIN_VIEW.thickness, COIN_VIEW.width]);
-  });
-
-  it("額縁の 9分割の幅が、styles の --frame-slice と同じ", () => {
-    const css = readFileSync("src/styles/app.css", "utf8");
-    const slice = Number(css.match(/--frame-slice:\s*(\d+)/)![1]);
-    expect(Object.values(ASSETS.frame.slice)).toEqual([slice, slice, slice, slice]);
   });
 });

@@ -85,9 +85,11 @@ describe("atoms", () => {
   it("タップしたチップは返事を待たずに積まれ、残高から引かれる", () => {
     const { store, sent, receive } = room;
     store.set(atoms.selectedChip, 100);
-    store.set(atoms.placeBet, "w1");
+    const placed = store.set(atoms.placeBet, "w1");
     const [message] = sent;
     expect(message).toMatchObject({ type: "bet.place", wordId: "w1", amount: 100 });
+    // 置いたチップ（飛ばす演出に渡す）を返す
+    expect(placed).toEqual({ opId: opIdOf(message), teamId: "t1", amount: 100 });
     expect(store.get(atoms.cardStack("w1"))).toMatchObject([{ teamId: "t1", amount: 100, pending: true }]);
     expect(store.get(atoms.spendable)).toBe(900);
 
@@ -109,7 +111,7 @@ describe("atoms", () => {
     store.set(atoms.placeBet, "w2");
     const opId = opIdOf(sent[0]);
     receive({ type: "bet.rejected", opId, reason: "closed" });
-    expect(store.get(atoms.returned)?.chips).toEqual([{ kind: "place", opId, wordId: "w2", amount: 10 }]);
+    expect(store.get(atoms.returned)).toEqual([{ opId, wordId: "w2", teamId: "t1", amount: 10 }]);
     expect(store.get(atoms.cardStack("w2"))).toEqual([]);
     expect(store.get(atoms.spendable)).toBe(1000);
     expect(store.get(atoms.notice)?.text).toBe("受付は終わりました");
@@ -168,7 +170,8 @@ describe("atoms", () => {
       bets: [bet("a", "m1", "w1", 10), bet("b", "m2", "w1", 10), bet("c", "m1", "w2", 50)],
     });
     expect(store.get(atoms.lastChip)?.opId).toBe("c");
-    store.set(atoms.undoLast);
+    // 外したチップ（手元へ飛ばす演出に渡す）を返す
+    expect(store.set(atoms.undoLast)).toMatchObject({ opId: "c", wordId: "w2", teamId: "t1", amount: 50 });
     expect(sent[0]).toMatchObject({ type: "bet.undo", target: "c" });
     expect(store.get(atoms.cardStack("w2"))).toMatchObject([{ opId: "c", pending: true }]);
     expect(store.get(atoms.lastChip)?.opId).toBe("a");
@@ -203,7 +206,7 @@ describe("atoms", () => {
     expect(store.get(atoms.cardStack("w1"))).toMatchObject([{ opId: kept, pending: false }]);
     expect(store.get(atoms.cardStack("w2"))).toEqual([]);
     // 届いていなかった1枚だけを、手元へ飛ばして戻す
-    expect(store.get(atoms.returned)?.chips).toMatchObject([{ opId: opIdOf(sent[1]), wordId: "w2" }]);
+    expect(store.get(atoms.returned)).toEqual([{ opId: opIdOf(sent[1]), wordId: "w2", teamId: "t1", amount: 10 }]);
     expect(store.get(atoms.spendable)).toBe(990);
   });
 
@@ -212,7 +215,48 @@ describe("atoms", () => {
     store.set(atoms.placeBet, "w1");
     snapshot({ ...base, members: [...base.members, { id: "m3", nickname: "じろう", teamId: "t2" }] });
     expect(store.get(atoms.pendingOps)).toHaveLength(1);
-    expect(store.get(atoms.returned)).toBeNull();
+    expect(store.get(atoms.returned)).toEqual([]);
+  });
+
+  it("手元へ戻すチップは1回だけの知らせで、空にしたら出し直さず、局面が変わったら捨てる", () => {
+    const { store, sent, receive, snapshot } = room;
+    store.set(atoms.placeBet, "w1");
+    store.set(atoms.placeBet, "w2");
+    // 続けて却下されたら、どちらも戻す（前の知らせを上書きしない）
+    receive({ type: "bet.rejected", opId: opIdOf(sent[0]), reason: "closed" });
+    receive({ type: "bet.rejected", opId: opIdOf(sent[1]), reason: "closed" });
+    expect(store.get(atoms.returned).map((chip) => chip.wordId)).toEqual(["w1", "w2"]);
+    // トレイが飛ばして空にしたら、同じ局面がまた届いても出し直さない
+    store.set(atoms.returned, []);
+    snapshot({ ...base, version: 4 });
+    expect(store.get(atoms.returned)).toEqual([]);
+    // 飛ばす前に局面が変わったら、もうカードの上にないので捨てる
+    store.set(atoms.placeBet, "w1");
+    receive({ type: "bet.rejected", opId: opIdOf(sent[2]), reason: "closed" });
+    snapshot({ ...base, phase: "locked", deadline: null });
+    expect(store.get(atoms.returned)).toEqual([]);
+  });
+
+  it("つなぎ直したときに曲が進んでいたら、返事待ちのチップは戻さない（届いて精算まで済んだかもしれない）", () => {
+    const { store, snapshot } = room;
+    store.set(atoms.placeBet, "w1");
+    store.set(atoms.connection, "reconnecting");
+    snapshot({ ...base, phase: "revealed", played: 1, deadline: null, answers: ["w1"] });
+    expect(store.get(atoms.pendingOps)).toEqual([]);
+    expect(store.get(atoms.returned)).toEqual([]);
+
+    // 同じ曲で締め切ったあとなら、届いていないチップを戻す
+    const other = setup();
+    other.store.set(atoms.placeBet, "w2");
+    other.store.set(atoms.connection, "reconnecting");
+    other.snapshot({ ...base, phase: "locked", deadline: null });
+    expect(other.store.get(atoms.returned)).toMatchObject([{ wordId: "w2" }]);
+    // 次の曲に進んでいたら戻さない
+    const next = setup();
+    next.store.set(atoms.placeBet, "w2");
+    next.store.set(atoms.connection, "reconnecting");
+    next.snapshot({ ...base, songId: "s2", played: 1 });
+    expect(next.store.get(atoms.returned)).toEqual([]);
   });
 
   it("デモ中は練習用の台帳と残高を使い、本番の残高は変わらない", () => {
@@ -297,15 +341,17 @@ describe("atoms", () => {
 
   it("締切時刻を過ぎたら、サーバーの締め切りが届く前でも置けない", () => {
     const { store, sent } = setup({ ...base, deadline: Date.now() - 1, bets: [bet("a", "m1", "w1", 10)] });
-    expect(store.set(atoms.placeBet, "w1")).toBe(false);
-    store.set(atoms.undoLast);
+    expect(store.set(atoms.placeBet, "w1")).toBeNull();
+    // 外せなかったことを返す（トレイはチップを飛ばさない）
+    expect(store.get(atoms.lastChip)?.opId).toBe("a");
+    expect(store.set(atoms.undoLast)).toBeNull();
     expect(sent).toEqual([]);
   });
 
   it("却下されたカードを知らせ、このラウンドで自チームが賭けた額を数える", () => {
     const { store, sent, receive } = setup({ ...base, bets: [bet("a", "m1", "w1", 10), bet("b", "m2", "w1", 50)] });
     store.set(atoms.selectedChip, 100);
-    expect(store.set(atoms.placeBet, "w2")).toBe(true);
+    expect(store.set(atoms.placeBet, "w2")).not.toBeNull();
     expect(store.get(atoms.myStake)).toBe(110);
     const opId = opIdOf(sent[0]);
     receive({ type: "bet.rejected", opId, reason: "insufficient" });

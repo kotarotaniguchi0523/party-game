@@ -22,6 +22,8 @@ type PendingOp =
   | { kind: "undo"; opId: string; target: string };
 /** カードに積んで見せるチップ1枚。`pending` は返事待ち（置いた直後か、取り消し中）。 */
 type StackChip = { opId: string; wordId: string; teamId: string; amount: number; pending: boolean };
+/** カードから手元へ飛ばして戻すチップ1枚。 */
+type ReturnedChip = { opId: string; wordId: string; teamId: string; amount: Chip };
 type Screen = "lobby" | "board" | "roundResult" | "final";
 /** 司会者の操作の流れ。確認ダイアログで聞いている（confirming）か、送って返事を待っている（sending）。 */
 type AdminRequest =
@@ -52,8 +54,11 @@ export const adminRequest = atom<AdminRequest>({ status: "idle" });
 export const notice = atom<{ id: number; text: string } | null>(null);
 /** 却下されたチップを置こうとしたカード。カードを揺らすのに使う。 */
 export const rejection = atom<{ id: number; wordId: string } | null>(null);
-/** 却下されたか、つなぎ直しで届いていなかった自分のチップ。カードから手元へ飛ばして戻す。 */
-export const returned = atom<{ id: number; chips: { opId: string; wordId: string; amount: Chip }[] } | null>(null);
+/**
+ * 却下されたか、つなぎ直しで届いていなかった自分のチップ。カードから手元へ飛ばして戻す。
+ * 1回だけの知らせで、トレイが飛ばしたら空にする。局面が変わったときも空にする（もうカードの上にない）。
+ */
+export const returned = atom<readonly ReturnedChip[]>([]);
 /** 開示の演出（コインと音）を出す曲。その曲の開示を初めて受けたときの、開示まで済んだ曲の数。 */
 export const fanfareRound = atom<number | null>(null);
 /** 最終結果の演出を出す。最終結果に進んだのを受けたときに立て、最終結果の画面を離れたら下ろす。 */
@@ -82,7 +87,8 @@ export const deadline = field("deadline");
 /** 開示した曲の正解ワード。revealed のときだけ。 */
 const answers = field("answers");
 /** いまの局面。デモを開いているあいだはデモの局面（practicing、practiceRevealed）。 */
-export const stage = selectAtom(snapshot, (view) => view?.demo?.phase ?? view?.phase);
+export const stageOf = (view: RoomView) => view.demo?.phase ?? view.phase;
+export const stage = selectAtom(snapshot, (view) => (view ? stageOf(view) : undefined));
 
 /** 画面に出すラウンドの番号（1から）。曲を待っているあいだと曲の途中は、次の曲かいまの曲を数え、設定の曲数で止める。 */
 export const round = atom((get) => {
@@ -286,6 +292,19 @@ const pastDeadline = (get: Getter) => {
   return typeof at === "number" && serverNow(get(clockOffset)) >= at;
 };
 
+/** 返事待ちのチップから、手元へ戻すチップ（チームは呼ぶ側で足す）。 */
+const returnOf = ({ opId, wordId, amount }: Extract<PendingOp, { kind: "place" }>) => ({ opId, wordId, amount });
+
+/**
+ * つなぎ直す前と同じ曲（デモなら同じ練習）の賭けの途中か。デモは練習の最中のまま、本番は同じ曲で受付中か締め切ったあと。
+ */
+const sameTable = (before: RoomView, after: RoomView) =>
+  before.demo || after.demo
+    ? before.demo?.phase === "practicing" && after.demo?.phase === "practicing"
+    : before.songId === after.songId &&
+      before.played === after.played &&
+      (after.phase === "betting" || after.phase === "locked");
+
 const BET_REJECTED = {
   insufficient: "コインが足りません",
   closed: "受付は終わりました",
@@ -324,17 +343,24 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
       set(data, message.datasets);
       break;
     case "room.snapshot": {
-      // つないだ直後の局面が正。入っていない返事待ちは届いていないので、手元へ戻す。
-      // 司会者の操作の返事も、切れたあいだに失われたので待たない
       const { view } = message;
+      const before = get(snapshot);
+      if (before && stageOf(before) !== stageOf(view)) set(returned, []);
+      // つないだ直後の局面が正。同じ曲の賭けの途中なら、入っていない返事待ちは届いていないので、手元へ戻す
+      // （曲が進んでいたら、届いて精算まで済んだかもしれないので戻さない）。
+      // 司会者の操作の返事も、切れたあいだに失われたので待たない
       if (get(connection) !== "live") {
-        const kept = new Set([...view.bets, ...(view.demo?.bets ?? [])].map((bet) => bet.opId));
-        const lost = get(pendingOps).flatMap((op) => (op.kind === "place" && !kept.has(op.opId) ? [op] : []));
-        if (lost.length > 0) set(returned, { id: ++serial, chips: lost });
+        if (before && sameTable(before, view)) {
+          const kept = new Set([...view.bets, ...(view.demo?.bets ?? [])].map((bet) => bet.opId));
+          const teamId = get(me)?.teamId ?? "";
+          const lost = get(pendingOps).flatMap((op) =>
+            op.kind === "place" && !kept.has(op.opId) ? [{ ...returnOf(op), teamId }] : [],
+          );
+          if (lost.length > 0) set(returned, (chips) => [...chips, ...lost]);
+        }
         set(pendingOps, []);
         if (get(adminBusy)) set(adminRequest, { status: "idle" });
       }
-      const before = get(snapshot);
       // 局面が進んだら、開いていた確認ダイアログを閉じる
       if (before?.version !== message.view.version && get(confirm)) set(adminRequest, { status: "idle" });
       // 開示の演出は、その曲の開示を初めて受けたときに始める。デモから戻ったときや読み込み直しでは繰り返さず、
@@ -360,7 +386,7 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
       const op = get(pendingOps).find((each) => each.opId === message.opId);
       if (op?.kind === "place") {
         set(rejection, { id: ++serial, wordId: op.wordId });
-        set(returned, { id: serial, chips: [op] });
+        set(returned, (chips) => [...chips, { ...returnOf(op), teamId: get(me)?.teamId ?? "" }]);
       }
       settle(message.opId);
       set(notify, BET_REJECTED[message.reason]);
@@ -376,28 +402,30 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
   }
 });
 
-/** 選んでいるチップを、そのワードに1枚置く。返事を待たずに積んで見せる。置いたら true。 */
-export const placeBet = atom(null, (get, set, wordId: string): boolean => {
-  if (!get(canBet) || pastDeadline(get)) return false;
+/** 選んでいるチップを、そのワードに1枚置く。返事を待たずに積んで見せる。置いたチップを返す（置けなければ null）。 */
+export const placeBet = atom(null, (get, set, wordId: string) => {
+  const teamId = get(me)?.teamId;
+  if (!teamId || !get(canBet) || pastDeadline(get)) return null;
   const amount = get(selectedChip);
   if (amount > get(spendable)) {
     set(rejection, { id: ++serial, wordId });
     set(notify, BET_REJECTED.insufficient);
-    return false;
+    return null;
   }
   const opId = crypto.randomUUID();
   set(pendingOps, (ops) => [...ops, { kind: "place", opId, wordId, amount }]);
   get(outbox).post({ type: "bet.place", opId, wordId, amount });
-  return true;
+  return { opId, teamId, amount };
 });
 
-/** この端末が最後に置いたチップを1枚外す。 */
+/** この端末が最後に置いたチップを1枚外す。外したチップを返す（外せなければ null）。 */
 export const undoLast = atom(null, (get, set) => {
-  const target = get(lastChip)?.opId;
-  if (!target || !get(canBet) || pastDeadline(get)) return;
+  const target = get(lastChip);
+  if (!target || !get(canBet) || pastDeadline(get)) return null;
   const opId = crypto.randomUUID();
-  set(pendingOps, (ops) => [...ops, { kind: "undo", opId, target }]);
-  get(outbox).post({ type: "bet.undo", opId, target });
+  set(pendingOps, (ops) => [...ops, { kind: "undo", opId, target: target.opId }]);
+  get(outbox).post({ type: "bet.undo", opId, target: target.opId });
+  return target;
 });
 
 /** ロビーでニックネームやチームを変える。 */

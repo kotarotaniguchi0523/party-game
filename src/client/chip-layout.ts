@@ -1,16 +1,18 @@
 /**
  * カードに積むチップの置き方（純粋な関数）。賭けた額を数字でなく、チップの山の高さ、列の数、広がりで見せる。
  *
- * 1. チームごとに、置いた順に下から積む。置いたチップはそのまま1枚ずつ見せる。大きい額面ほど厚く大きい。
+ * 1. チームごとに、置いた順に下から積む。1回の賭け（1枚のチップ）は、額面ごとの枚数（SHOWN）の絵を重ねて見せる。
+ *    10 は1枚、100 は3枚の低い山、500 は6枚の塔。大きい額面ほど厚く大きい。
  * 2. チームの持ち分（カードの列をチームで分けた数 × 1列の段数）を超えたら、いちばん小さい額面の古いチップから
  *    大きい額面に両替する（カジノの色替え。1000 と 5000 は見せるだけの金のチップ）。返事待ちのチップは両替しない。
  *    両替しても収まらなければ、段の間を詰めて高さに収める。
  * 3. 列は下から埋め、段数に達したら隣の列へ移る。置き足しても前のチップは動かない（両替と列が増えたときだけ動く）。
- * 4. 列はチームの並び順に左から並べる。4列からは奥と手前に互い違いに置き、5列からはチップを小さくして、
- *    8チームでもカードの幅に収める（少し重なる）。
- * 5. 位置と傾きの小さな揺らぎは opId から決める。同じ入力なら、いつも同じ置き方になる。
+ * 4. 列はチームの並び順に、カードの左下の角から右下の角まで散らして立てる（カードの横の辺から少しはみ出す）。
+ *    4列からは奥と手前に互い違いに置き、チップを小さくして、8チームでもカードの幅に収める（少し重なる）。
+ * 5. チームの賭けが 1000 以上になったら、足もとに寝かせたチップと金貨を散らす（飾り。額には数えない）。
+ * 6. 位置と傾きの小さな揺らぎは opId（散らすものはチーム）から決める。同じ入力なら、いつも同じ置き方になる。
  *
- * 長さの単位は 100 のチップの直径。x はカードの真ん中から右へ、y はカードの上の辺から上へ。
+ * 長さの単位は 100 のチップの直径。x はカードの真ん中から右へ、y は山の床（カードの下の辺より少し下）から上へ。
  */
 
 /** 見せるチップの額面。1000 と 5000 は両替で見せるだけで、トレイにはない。 */
@@ -31,6 +33,9 @@ export const CHIP_SHAPE: Record<Denom, { size: number; edge: number }> = {
 };
 export const FACE_RATIO = 0.5;
 
+/** 1枚のチップ（1回の賭け）を、何枚の絵を重ねて見せるか。飛ぶチップの数も同じ（effects/flight.ts）。 */
+export const SHOWN: Record<Denom, number> = { 10: 1, 50: 2, 100: 3, 500: 6, 1000: 8, 5000: 10 };
+
 /** 両替: この額面がこの枚数たまったら、1つ上の額面1枚にする。 */
 const COLOUR_UP: Partial<Record<Denom, { count: number; to: Denom }>> = {
   10: { count: 5, to: 50 },
@@ -41,33 +46,41 @@ const COLOUR_UP: Partial<Record<Denom, { count: number; to: Denom }>> = {
 };
 
 export type Budget = {
-  /** カードの上に並べられる列の数（全チームで）。 */
+  /** カードに並べられる列の数（全チームで）。 */
   columns: number;
   /** 1チームが広がってよい列の数。 */
   teamColumns: number;
-  /** 1列に積む枚数。 */
+  /** 1列に積む絵の枚数。 */
   levels: number;
-  /** 列を並べてよい幅と、積んでよい高さ。 */
+  /** カードの幅（チップの直径はカードの幅をこれで割った大きさ。styles の --pile-card）。 */
+  card: number;
+  /** 列を並べてよい幅（カードの幅に、左右のはみ出しを足した幅）と、床から積んでよい高さ。 */
   width: number;
   height: number;
 };
 
 /**
- * カード1枚の上の広さ。チップの直径はカードの幅をこの幅で割った大きさ（styles の .pile）。
- * 高さを変えたら、styles の .grid の行の間（山が入る高さ）も合わせる。
+ * カード1枚の山の広さ。カードの下の帯（styles の .pile）の高さは height から床の沈み（--pile-sink）を引いた分で、
+ * 文字はその上に置くので、チップは文字に重ならない。値を変えたら、styles の --pile-card と --pile-height も合わせる。
  */
-export const CARD_BUDGET: Budget = { columns: 8, teamColumns: 3, levels: 8, width: 3.6, height: 1.9 };
+export const CARD_BUDGET: Budget = { columns: 8, teamColumns: 3, levels: 8, card: 2.5, width: 3.1, height: 2.15 };
 
-/** 1列で並べるときの列の間隔と、互い違いのときの半分の間隔、奥の段の高さ、揺らぎの幅。 */
-const STEP = 1.12;
-const DEPTH = 0.32;
+/** 奥の段の高さと、揺らぎの幅。 */
+const DEPTH = 0.3;
 const JITTER_X = 0.05;
 const JITTER_DEG = 5;
 const MAX_SIZE = CHIP_SHAPE[5000].size;
+/** 足もとに散らすもの（寝かせたチップと金貨）の数を決める、チームの賭けの額。 */
+const LOOSE_AT = [1000, 2000, 5000];
+/** 散らすものを置く床からの深さの上限（手前に、床より少し下まではみ出す）。 */
+export const LOOSE_DROP = 0.2;
 
 export type PileChip = { opId: string; teamId: string; amount: number; pending: boolean };
 export type PlacedChip = {
   key: string;
+  /** 元のチップ（置いたときの opId か、両替した印）と、その何枚目の絵か。 */
+  unit: string;
+  part: number;
   denom: Denom;
   /** チームの色の番号（チームの並び順）。 */
   team: number;
@@ -93,9 +106,23 @@ export type PileColumn = {
   top: number;
   last: boolean;
 };
-export type PileLayout = { chips: PlacedChip[]; columns: PileColumn[]; total: number };
+/** 足もとに散らすもの。寝かせたチップ（chip）か金貨（coin）。 */
+export type LooseItem = {
+  key: string;
+  kind: "chip" | "coin";
+  team: number;
+  x: number;
+  y: number;
+  /** 幅と高さ（金貨の高さは絵の比で styles が決めるので、チップだけ）。 */
+  w: number;
+  h: number;
+  rotation: number;
+};
+export type PileLayout = { chips: PlacedChip[]; columns: PileColumn[]; loose: LooseItem[]; total: number };
 
 type Stacked = { key: string; denom: Denom; pending: boolean };
+/** 積んだ絵の枚数。 */
+const shownCount = (stack: readonly Stacked[]) => stack.reduce((sum, chip) => sum + SHOWN[chip.denom], 0);
 
 /** いちばん小さい額面で枚数のそろった古いチップを、1回だけ両替する。両替できなければ false。 */
 function colourUp(stack: Stacked[]): boolean {
@@ -140,38 +167,43 @@ export function layoutPile(chips: readonly PileChip[], teamIds: readonly string[
   const teams = [...byTeam.keys()].sort((a, b) => colourOf(a) - colourOf(b));
   const share = Math.max(1, Math.min(budget.teamColumns, Math.floor(budget.columns / teams.length)));
 
-  // チームごとに積んで、列に分ける
-  const stacks: { teamId: string; team: number; chips: Stacked[]; last: boolean }[] = [];
+  // チームごとに積んで、絵の1枚ずつにして、列に分ける
+  type Part = Stacked & { part: number };
+  // 絵の1枚ずつの名前。1枚目は元のチップの名前のまま（飛んできたチップの着く先を data-key で探す）
+  const partKey = (chip: Part) => (chip.part === 0 ? chip.key : `${chip.key}#${chip.part}`);
+  const stacks: { teamId: string; team: number; parts: Part[]; last: boolean }[] = [];
   for (const teamId of teams) {
     const stack: Stacked[] = [];
     for (const chip of byTeam.get(teamId)!) {
       stack.push({ key: chip.opId, denom: chip.amount as Denom, pending: chip.pending });
-      while (stack.length > share * budget.levels && colourUp(stack));
+      while (shownCount(stack) > share * budget.levels && colourUp(stack));
     }
-    const count = Math.min(share, Math.ceil(stack.length / budget.levels));
-    const perColumn = Math.max(budget.levels, Math.ceil(stack.length / count));
+    const parts = stack.flatMap((chip) => Array.from({ length: SHOWN[chip.denom] }, (_, part) => ({ ...chip, part })));
+    const count = Math.min(share, Math.ceil(parts.length / budget.levels));
+    const perColumn = Math.max(budget.levels, Math.ceil(parts.length / count));
     for (let c = 0; c < count; c++) {
-      const chips = stack.slice(c * perColumn, (c + 1) * perColumn);
-      stacks.push({ teamId, team: colourOf(teamId), chips, last: c === count - 1 });
+      const column = parts.slice(c * perColumn, (c + 1) * perColumn);
+      stacks.push({ teamId, team: colourOf(teamId), parts: column, last: c === count - 1 });
     }
   }
 
-  // 列を左から並べる。4列からは偶数番目を奥、奇数番目を手前に置き、奥から描く
+  // 列を左下の角から右下の角まで散らす。4列からは偶数番目を奥、奇数番目を手前に置き、奥から描く
   const n = stacks.length;
   const zigzag = n > 3;
-  const scale = Math.min(1, Math.max(0.75, 5 / (n + 1)));
-  const room = budget.width - (MAX_SIZE + 2 * JITTER_X) * scale;
-  const step = n > 1 ? Math.min((zigzag ? STEP / 2 : STEP) * scale, room / (n - 1)) : 0;
+  const scale = Math.min(1, Math.max(0.6, 5 / (n + 2)));
+  // 丸めの分だけ内に寄せる
+  const edge = budget.width / 2 - (MAX_SIZE / 2 + JITTER_X) * scale - 0.002;
+  const xOf = (j: number) => (n > 1 ? -edge + (2 * edge * j) / (n - 1) : -edge);
   const order = stacks.map((_, j) => j);
   if (zigzag) order.sort((a, b) => (b % 2) - (a % 2) || a - b);
 
   const placed: PlacedChip[] = [];
   const columns: PileColumn[] = [];
   for (const j of order) {
-    const { teamId, team, chips: column, last: lastColumn } = stacks[j]!;
-    const x = (j - (n - 1) / 2) * step;
+    const { teamId, team, parts, last: lastColumn } = stacks[j]!;
+    const x = xOf(j);
     const base = zigzag && j % 2 === 0 ? DEPTH * scale : 0;
-    const shapes = column.map((chip) => ({
+    const shapes = parts.map((chip) => ({
       size: CHIP_SHAPE[chip.denom].size * scale,
       edge: CHIP_SHAPE[chip.denom].edge * scale,
     }));
@@ -181,11 +213,14 @@ export function layoutPile(chips: readonly PileChip[], teamIds: readonly string[
     const edges = shapes.slice(0, -1).reduce((sum, shape) => sum + shape.edge, 0);
     const squeeze = edges > 0 ? Math.min(1, (budget.height - base - lastHeight) / edges) : 1;
     let y = base;
-    column.forEach((chip, level) => {
+    parts.forEach((chip, level) => {
       const shape = shapes[level]!;
-      const [dx, turn] = noise(chip.key);
+      const key = partKey(chip);
+      const [dx, turn] = noise(key);
       placed.push({
-        key: chip.key,
+        key,
+        unit: chip.key,
+        part: chip.part,
         denom: chip.denom,
         team,
         level,
@@ -200,15 +235,40 @@ export function layoutPile(chips: readonly PileChip[], teamIds: readonly string[
     });
     const top = round(y - last.edge * squeeze + lastHeight);
     columns.push({
-      key: `${teamId}:${column[0]!.key}`,
+      // 1枚のチップの絵が2列に分かれることがあるので、列の名前は列の最初の絵の名前から作る
+      key: `${teamId}:${partKey(parts[0]!)}`,
       teamId,
       team,
       x: round(x),
       y: round(base),
-      w: round(STEP * scale),
+      w: round(MAX_SIZE * scale),
       top,
       last: lastColumn,
     });
   }
-  return { chips: placed, columns, total };
+
+  // 足もとに散らすもの。チームの最初の列の前に、額に応じて寝かせたチップと金貨を置く
+  const loose: LooseItem[] = [];
+  for (const teamId of teams) {
+    const stake = byTeam.get(teamId)!.reduce((sum, chip) => sum + chip.amount, 0);
+    const count = LOOSE_AT.filter((at) => stake >= at).length;
+    const home = xOf(stacks.findIndex((stack) => stack.teamId === teamId));
+    for (let i = 0; i < count * 2; i++) {
+      const [a, b] = noise(`${teamId}:loose${i}`);
+      const chip = i % 2 === 0;
+      const size = (chip ? CHIP_SHAPE[100].size : 0.9) * scale;
+      const reach = budget.width / 2 - size / 2 - 0.002;
+      loose.push({
+        key: `${teamId}:loose${i}`,
+        kind: chip ? "chip" : "coin",
+        team: colourOf(teamId),
+        x: round(Math.max(-reach, Math.min(reach, home + (i % 4 < 2 ? 1 : -1) * (0.35 + 0.3 * a) * scale))),
+        y: round(-LOOSE_DROP * b),
+        w: round(size),
+        h: round(chip ? size * FACE_RATIO + CHIP_SHAPE[100].edge * scale : 0),
+        rotation: round((a - 0.5) * 40),
+      });
+    }
+  }
+  return { chips: placed, columns, loose, total };
 }

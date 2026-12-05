@@ -45,7 +45,7 @@ export function Lobby() {
           })}
         </section>
         <section className="lobby-settings">
-          <h2>いまの設定</h2>
+          <h2 className="ribbon">いまの設定</h2>
           <dl>
             <dt>初期コイン</dt>
             <dd>{initialCoins.toLocaleString()}枚</dd>

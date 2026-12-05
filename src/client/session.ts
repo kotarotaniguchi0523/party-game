@@ -43,9 +43,7 @@ export function openRoom(pass: Pass) {
       const message = JSON.parse(String(event.data)) as ServerMessage;
       // 局面が変わったときだけ、画面の切り替えにする
       const change =
-        message.type === "room.snapshot"
-          ? stageChange(store.get(atoms.stage), message.view.demo?.phase ?? message.view.phase)
-          : null;
+        message.type === "room.snapshot" ? stageChange(store.get(atoms.stage), atoms.stageOf(message.view)) : null;
       showChange(change, () => store.set(atoms.receive, message));
     }
     watch();

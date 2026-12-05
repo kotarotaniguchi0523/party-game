@@ -10,8 +10,9 @@
 const FRAME_MS = 1000 / 60;
 /** これより長い間隔は、画面を隠していたあいだとして数えない。 */
 const HIDDEN_MS = 1000;
-/** 記録しておくコマの長さ（ミリ秒）。 */
+/** 記録しておくコマの長さ（ミリ秒）。古いコマは、これより TRIM_MS 古くなったらまとめて捨てる。 */
 const KEEP_MS = 60_000;
+const TRIM_MS = 5000;
 
 type Detail = { particles?: number; kept?: number; renderer?: string };
 type Stats = { fps: number; low: number; longest: number; dropped: number; frames: number };
@@ -59,20 +60,36 @@ export function startPerf() {
     ].join("\n");
   const summary = () => [device(), ...runs].join("\n");
 
+  /** `times`（古い順）のうち、`before` に当てはまる最初の番号（二分探索）。 */
+  const indexWhere = (before: (time: number) => boolean) => {
+    let low = 0;
+    let high = times.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (before(times[mid]!)) low = mid + 1;
+      else high = mid;
+    }
+    return low;
+  };
+  /** `from` から `to` までのコマの間隔。 */
+  const between = (from: number, to: number) =>
+    gaps.slice(
+      indexWhere((time) => time < from),
+      indexWhere((time) => time <= to),
+    );
+
   let last = performance.now();
   let frame = requestAnimationFrame(function step(now) {
     times.push(now);
     gaps.push(now - last);
     last = now;
-    while (times.length > 0 && now - times[0]! > KEEP_MS) {
-      times.shift();
-      gaps.shift();
+    if (now - times[0]! > KEEP_MS + TRIM_MS) {
+      const old = indexWhere((time) => now - time > KEEP_MS);
+      times.splice(0, old);
+      gaps.splice(0, old);
     }
     frame = requestAnimationFrame(step);
   });
-
-  /** `from` から `to` までのコマの間隔。 */
-  const between = (from: number, to: number) => gaps.filter((_, i) => times[i]! >= from && times[i]! <= to);
 
   const observer = new PerformanceObserver((entries) => {
     for (const entry of entries.getEntries()) {

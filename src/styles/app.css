@@ -17,6 +17,8 @@
   --gold-ink: #2b1800;
   /* 磨いた金。ボタン、札、帯の縁に使う */
   --gold-metal: linear-gradient(160deg, #fff4c1 0%, #e9bd4c 30%, #a87618 55%, #f6d77c 78%, #b9861e 100%);
+  /* 金の大きな文字（題字、優勝）。上の明るい金から、真ん中の折り返しで暗くなる */
+  --gold-text: linear-gradient(#fffbe6 0%, #ffe48a 30%, #f6c843 48%, #b07a12 52%, #e9b83c 72%, #fff0a6 100%);
   --cream: #fbf4e2;
   --ink: #1d140c;
   --text: #f6f1e3;
@@ -59,11 +61,18 @@
   --shadow-contact: radial-gradient(closest-side, rgb(0 0 0 / 0.6), rgb(0 0 0 / 0.25) 60%, transparent);
   --glow-gold: 0 0 22px 6px rgb(255 214 90 / 0.85);
 
-  /* チップ。トレイの1枚と、カードの上の山の1枚（100 の直径。カードが狭ければ小さくする） */
+  /* チップ。トレイの1枚と、カードの山の1枚（100 の直径。カードの幅 ÷ --pile-card、--pile-chip-max まで） */
   --tray-chip: clamp(48px, 13.5vw, 60px);
-  --pile-chip-max: 24px;
-  /* 山の下の端を、カードの上の辺からどれだけ下げるか */
-  --pile-sink: 3px;
+  /* 飛んでいるチップの直径（src/client/effects/flight.ts が読む） */
+  --flying-chip: 38px;
+  --pile-chip-max: 40px;
+  /* カードの幅と、山の床から積んでよい高さ（チップの直径が単位。src/client/chip-layout.ts の CARD_BUDGET の card と height） */
+  --pile-card: 2.5;
+  --pile-height: 2.15;
+  /* 最終結果の王冠の高さ（光が王冠の真ん中から差す。src/components/FinalResult.tsx が読む） */
+  --crown-h: 92px;
+  /* 山の床を、カードの下の辺からどれだけ下げるか（チップの直径が単位）。足もとが行の間にはみ出す */
+  --pile-sink: 0.22;
   /*
    * 飾りの金貨の直径と、斜めから見た上の面の楕円の高さ、1枚の厚み（絵 coin-tilt / coin-edge の比。src/client/coin-layout.ts の COIN_VIEW と同じ）
    */
@@ -89,11 +98,11 @@
   --ease-fall: cubic-bezier(0.6, 0, 0.8, 0.4);
   --ease-settle: cubic-bezier(0.2, 0.8, 0.2, 1);
 
-  /* 絵。9分割の四隅の幅は src/client/assets.ts の frame.slice と同じ */
+  /* 絵。大きさは test/assets.test.ts の一覧で確かめる。--frame-slice は額縁（frame-gold）を9分割する四隅の幅（元の絵のピクセル） */
   --asset-felt: url("../assets/felt.webp");
   --asset-frame: url("../assets/frame-gold.webp");
   --frame-slice: 40;
-  --asset-emblem: url("../assets/emblem.webp");
+  --asset-mic: url("../assets/mic.webp");
   --asset-crown: url("../assets/crown.webp");
   --asset-laurel: url("../assets/laurel.webp");
   --asset-chip-10: url("../assets/chip-10.webp");
@@ -178,7 +187,7 @@ button {
   min-height: 48px;
   padding: 0 18px;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--radius-m);
   font-weight: 800;
   font-size: 16px;
   text-decoration: none;
@@ -247,14 +256,53 @@ button {
   font-size: 19px;
 }
 
-/* 大きな金のボタンは丸い札にして、月桂樹の小枝を両脇に添える */
-.button.primary.big {
+/*
+ * 照りのある色の札（トップの作る＝赤、入る＝青）。--pill の色の地に、上半分の照りと金の縁。
+ * 白い文字が AA で読めるよう、地は暗めの赤と青にする
+ */
+.button.glossy {
+  --pill-ring: linear-gradient(160deg, #fff4c1, #c99a2e 45%, #7a4f05);
+  border: 2px solid transparent;
+  border-radius: var(--radius-pill);
+  background:
+    linear-gradient(rgb(255 255 255 / 0.38), rgb(255 255 255 / 0.08) 48%, transparent 52%) padding-box,
+    radial-gradient(90% 120% at 50% 110%, color-mix(in srgb, var(--pill) 70%, #fff), transparent 60%) padding-box,
+    linear-gradient(var(--pill), color-mix(in srgb, var(--pill) 65%, #000)) padding-box,
+    var(--pill-ring) border-box;
+  color: #fff;
+  text-shadow: 0 2px 0 rgb(0 0 0 / 0.45);
+  box-shadow:
+    0 4px 0 color-mix(in srgb, var(--pill) 45%, #000),
+    0 10px 18px rgb(0 0 0 / 0.4);
+}
+
+.button.glossy[data-pressed] {
+  box-shadow:
+    0 1px 0 color-mix(in srgb, var(--pill) 45%, #000),
+    0 4px 8px rgb(0 0 0 / 0.4);
+}
+
+.button.red {
+  --pill: #b3122a;
+}
+
+.button.blue {
+  --pill: #1d4fb8;
+}
+
+/* 大きな金と色の札は丸くして、月桂樹の小枝を両脇に添える（金の地では小枝を暗くする） */
+.button.big:is(.primary, .glossy) {
   position: relative;
   border-radius: var(--radius-pill);
 }
 
-.button.primary.big::before,
-.button.primary.big::after {
+.button.big.glossy {
+  min-height: 64px;
+  font-size: 21px;
+}
+
+.button.big:is(.primary, .glossy)::before,
+.button.big:is(.primary, .glossy)::after {
   content: "";
   position: absolute;
   top: 50%;
@@ -263,10 +311,14 @@ button {
   height: 32px;
   translate: 0 -50%;
   background: var(--asset-sprig) center / contain no-repeat;
+}
+
+.button.primary.big::before,
+.button.primary.big::after {
   filter: brightness(0.55) sepia(1);
 }
 
-.button.primary.big::after {
+.button.big:is(.primary, .glossy)::after {
   right: 18px;
   left: auto;
   scale: -1 1;
@@ -336,8 +388,8 @@ button {
 }
 
 .flying > .chip-face {
-  width: 38px;
-  margin: -19px 0 0 -19px;
+  width: var(--flying-chip);
+  margin: calc(var(--flying-chip) / -2) 0 0 calc(var(--flying-chip) / -2);
 }
 
 /* ---- トップ、設定、参加のページ ---- */
@@ -374,30 +426,90 @@ button {
   text-align: center;
 }
 
-/* ロゴの紋章。名前の文字は HTML で下に添える */
-.hero-emblem {
+/*
+ * 題字の札。上に王冠（::before）、後ろに月桂冠（::after）、右上にマイクを添える。
+ * 文字は金のグラデーションで塗り、暗い縁取りと厚みは drop-shadow で付ける
+ */
+.logo {
   position: relative;
-  width: 96px;
-  height: 96px;
-  background: var(--asset-emblem) center / contain no-repeat;
-  filter: drop-shadow(0 6px 10px rgb(0 0 0 / 0.45));
+  isolation: isolate;
+  display: grid;
+  justify-items: center;
+  width: min(100%, 330px);
+  padding: 40px 8px 22px;
 }
 
-.hero-kicker {
-  color: var(--gold-light);
-  font-weight: 700;
-  letter-spacing: 0.08em;
+.logo::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 60px;
+  height: 45px;
+  translate: -50% 0;
+  background: var(--asset-crown) center / contain no-repeat;
+  filter: drop-shadow(0 4px 6px rgb(0 0 0 / 0.5));
+}
+
+.logo::after {
+  content: "";
+  position: absolute;
+  inset: 22px 0 0;
+  z-index: -1;
+  background:
+    radial-gradient(closest-side, rgb(20 8 40 / 0.85), rgb(20 8 40 / 0.6) 70%, transparent) center / 82% 70% no-repeat,
+    var(--asset-laurel) center bottom / 100% 100% no-repeat;
 }
 
 .hero-title {
-  font-size: 40px;
-  font-weight: 900;
-  line-height: 1.15;
-  background: linear-gradient(#fff6c8, #f2c94c 55%, #c58a18);
+  background: var(--gold-text);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  filter: drop-shadow(0 3px 0 rgb(0 0 0 / 0.45));
+  font-size: clamp(32px, 10vw, 42px);
+  font-weight: 900;
+  line-height: 1.12;
+  letter-spacing: 0.02em;
+  filter: drop-shadow(0 0 1px #3a1f00) drop-shadow(0 0 1px #3a1f00) drop-shadow(0 3px 0 #6b4204)
+    drop-shadow(0 6px 8px rgb(0 0 0 / 0.55));
+}
+
+/* マイクは題字の右上に、少し傾けて立てる */
+.logo-mic {
+  position: absolute;
+  top: 6px;
+  right: -4px;
+  width: 30px;
+  height: 70px;
+  rotate: 18deg;
+  background: var(--asset-mic) center / contain no-repeat;
+  filter: drop-shadow(0 4px 6px rgb(0 0 0 / 0.5));
+}
+
+/* 題字の下の一言は、金の縁の黒い帯に載せ、両端に菱形を添える */
+.hero-kicker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: -14px;
+  padding: 3px 14px;
+  border: 1.5px solid #e9bd4c;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(#2a1440, #0e0618);
+  box-shadow: 0 3px 8px rgb(0 0 0 / 0.5);
+  color: var(--gold-light);
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.hero-kicker::before,
+.hero-kicker::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  rotate: 45deg;
+  background: var(--gold);
 }
 
 .hero-chips {
@@ -454,14 +566,27 @@ button {
   align-items: center;
 }
 
+/* 作る、入るの札の並び。山を画面の端まで広げ、札の両脇からのぞかせる */
+.home-actions {
+  display: grid;
+  gap: 16px;
+  margin-inline: -18px;
+  padding: 0 26px 14px;
+}
+
+/* 入るの札: 金の縁の暗い台に、番号の欄と青い札 */
 .join-code {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 10px;
   align-items: end;
-  padding: 16px;
-  border-radius: 16px;
-  background: rgb(0 0 0 / 0.25);
+  padding: 14px 16px 16px;
+  border: 2px solid rgb(226 177 63 / 0.8);
+  border-radius: 28px;
+  background: linear-gradient(#1b2a5c, #0c1330);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.2),
+    0 8px 16px rgb(0 0 0 / 0.4);
 }
 
 .join-form {
@@ -472,7 +597,7 @@ button {
 .form-error,
 .stop p {
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: var(--radius-m);
   background: #fff1ec;
   color: #8a1c0c;
   font-weight: 800;
@@ -484,7 +609,7 @@ button {
 }
 
 .rules {
-  border-radius: 16px;
+  border-radius: var(--radius-l);
   background: rgb(0 0 0 / 0.25);
 }
 
@@ -543,7 +668,7 @@ button {
   min-height: 52px;
   padding: 0 14px;
   border: 2px solid rgb(0 0 0 / 0.2);
-  border-radius: 12px;
+  border-radius: var(--radius-m);
   background: #fffdf6;
   color: var(--ink);
   font-size: 18px;
@@ -570,22 +695,48 @@ button {
   gap: 8px;
 }
 
+/* 選ぶところ（設定の初期コイン、曲数、制限時間）は象牙の札。選んだ札は金にして、月桂樹の小枝を両脇に添える */
 .segment {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
   min-height: 52px;
-  border: 2px solid rgb(255 255 255 / 0.25);
-  border-radius: 12px;
-  background: rgb(0 0 0 / 0.25);
+  border: 2px solid #c99a2e;
+  border-radius: var(--radius-m);
+  background: linear-gradient(#fffaf0, var(--cream) 60%, #eadfc4);
+  color: var(--ink);
   font-weight: 800;
+  box-shadow: 0 3px 0 rgb(0 0 0 / 0.3);
   cursor: pointer;
 }
 
 .segment[data-selected] {
   border-color: #fff3c4;
-  background: linear-gradient(#ffe38a, #e0a92b);
-  color: #2b1800;
+  background: var(--gold-metal);
+  color: var(--gold-ink);
+  box-shadow:
+    0 0 10px rgb(255 214 90 / 0.55),
+    0 3px 0 #8a5d10;
+}
+
+.segment[data-selected]::before,
+.segment[data-selected]::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 6px;
+  width: 10px;
+  height: 22px;
+  translate: 0 -50%;
+  background: var(--asset-sprig) center / contain no-repeat;
+  filter: brightness(0.55) sepia(1);
+}
+
+.segment[data-selected]::after {
+  right: 6px;
+  left: auto;
+  scale: -1 1;
 }
 
 .segment[data-disabled] {
@@ -605,7 +756,7 @@ button {
   min-height: 50px;
   padding: 0 14px;
   border: 1.5px solid rgb(255 255 255 / 0.25);
-  border-radius: 12px;
+  border-radius: var(--radius-m);
   background: rgb(255 255 255 / 0.08);
   font-weight: 700;
   cursor: pointer;
@@ -663,9 +814,16 @@ button {
   z-index: 30;
 }
 
-/* 木の帯の下の辺に、額縁の絵の下の辺を伸ばして金の縁にする（上 10px は透けて木が見える） */
+/*
+ * 舞台の上の帯。下の辺に額縁の絵の下の辺を伸ばして金の縁にし、その上に電球を並べた金の弧（::after）を渡す。
+ * 左右の端には紫と青の電飾の粒（::before）。どれも動かさない
+ */
 .topbar {
-  padding: calc(6px + env(safe-area-inset-top)) 10px 0;
+  position: relative;
+  isolation: isolate;
+  /* 金の弧は帯より幅が広い。はみ出した両端は切る（横に揺れないように） */
+  overflow-x: clip;
+  padding: calc(6px + env(safe-area-inset-top)) 10px 18px;
   border-bottom: 16px solid var(--gold-dark);
   border-image: var(--asset-frame) var(--frame-slice) / 0 0 16px / 0 stretch;
   /* 黒い舞台に、左右の上から紫と青の照明の筋 */
@@ -673,6 +831,32 @@ button {
     linear-gradient(160deg, rgb(170 120 255 / 0.22) 0 8%, transparent 22%),
     linear-gradient(200deg, rgb(90 170 255 / 0.2) 0 8%, transparent 22%), linear-gradient(#1a1024, #0b0710);
   box-shadow: 0 4px 12px rgb(0 0 0 / 0.35);
+}
+
+/* 電飾の粒: 左は紫、右は青。粒の並び（mask の1枚目）と、内側へ消える帯（2枚目）の重なるところだけを見せる */
+.topbar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(90deg, #b98cff, #b98cff 50%, #6fb6ff 50%);
+  mask:
+    radial-gradient(circle, #000 1.2px, transparent 1.8px) 0 0 / 7px 7px,
+    linear-gradient(90deg, rgb(0 0 0 / 0.7), transparent 16% 84%, rgb(0 0 0 / 0.7));
+  mask-composite: intersect;
+}
+
+/* 金の弧と電球。両端は帯の下の辺へ下り、真ん中がいちばん高い */
+.topbar::after {
+  content: "";
+  position: absolute;
+  inset: auto -12% 0;
+  z-index: -1;
+  height: 15px;
+  border-top: 4px dotted #fff3c4;
+  border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+  box-shadow: inset 0 2px 0 #e9bd4c;
+  filter: drop-shadow(0 0 3px rgb(255 214 120 / 0.8));
 }
 
 .topbar-row {
@@ -734,7 +918,7 @@ button {
 .badge {
   display: inline-block;
   padding: 3px 14px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-weight: 900;
 }
 
@@ -749,7 +933,7 @@ button {
   min-height: 44px;
   padding: 0 14px;
   border: 2px solid #ddd6ff;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--host-accent);
   color: #160f3a;
   font-weight: 900;
@@ -830,7 +1014,7 @@ button {
   gap: 4px;
   min-width: 0;
   padding: 2px 8px 2px 2px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: 12px;
   white-space: nowrap;
 }
@@ -853,7 +1037,7 @@ button {
 .standing-rank {
   flex: none;
   padding: 0 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: rgb(0 0 0 / 0.55);
   color: var(--gold-light);
   font-size: 12px;
@@ -864,6 +1048,102 @@ button {
   margin-left: auto;
   font-weight: 900;
   font-variant-numeric: tabular-nums;
+}
+
+.standing-unit {
+  display: none;
+}
+
+/*
+ * 4チームまでの大きな札。名前の下に大きく残高を書き、順位は左上の角に載せる。
+ * 照りは上の辺の帯と内側の光の線にとどめ、文字の後ろは明るくしない（--team-ink が AA で読める）
+ */
+.standings[data-plates] {
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.standings[data-plates] .standing {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: center;
+  align-items: baseline;
+  column-gap: 2px;
+  padding: 3px 6px 4px;
+  border-width: 2px;
+  border-radius: var(--radius-m);
+  background:
+    linear-gradient(rgb(255 255 255 / 0.45), rgb(255 255 255 / 0.12) 16%, transparent 24% 70%, rgb(0 0 0 / 0.3))
+      padding-box,
+    linear-gradient(var(--team), var(--team)) padding-box,
+    linear-gradient(160deg, #fff4c1, #c99a2e 45%, #7a4f05) border-box;
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.25),
+    0 3px 0 rgb(0 0 0 / 0.4),
+    0 8px 14px rgb(0 0 0 / 0.35);
+}
+
+.standings[data-plates] .standing[data-mine] {
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.25),
+    0 0 12px 2px rgb(255 214 90 / 0.6),
+    0 8px 14px rgb(0 0 0 / 0.35);
+}
+
+.standings[data-plates] .standing-name {
+  grid-column: 1 / -1;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.standings[data-plates] .standing-rank {
+  position: absolute;
+  top: -6px;
+  left: -6px;
+  min-width: 20px;
+  padding: 0 5px;
+  border: 1.5px solid #e9bd4c;
+  line-height: 17px;
+  text-align: center;
+}
+
+.standings[data-plates] .standing-coins {
+  font-size: 19px;
+  line-height: 1.1;
+  text-shadow: 0 1px 0 rgb(0 0 0 / 0.3);
+}
+
+.standings[data-plates] .standing-unit {
+  display: inline;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+/* 3チームまでは、札の両脇に金の月桂樹の小枝を添える */
+.standings[data-plates]:not([data-plates="4"]) .standing {
+  padding-inline: 18px;
+}
+
+.standings[data-plates]:not([data-plates="4"]) .standing::before,
+.standings[data-plates]:not([data-plates="4"]) .standing::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 4px;
+  width: 12px;
+  height: 26px;
+  translate: 0 -50%;
+  background: var(--asset-sprig) center / contain no-repeat;
+}
+
+.standings[data-plates]:not([data-plates="4"]) .standing::after {
+  right: 4px;
+  left: auto;
+  scale: -1 1;
 }
 
 .banner {
@@ -880,7 +1160,7 @@ button {
 
 .banner.warn {
   background: #ffb020;
-  color: #2b1800;
+  color: var(--gold-ink);
 }
 
 .notice-region {
@@ -897,7 +1177,7 @@ button {
 .notice {
   max-width: calc(100% - 32px);
   padding: 10px 18px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: #fff6d6;
   color: #3a2400;
   font-weight: 800;
@@ -1013,7 +1293,7 @@ button {
   min-height: 52px;
   padding: 0 10px;
   border: 1.5px solid rgb(255 255 255 / 0.4);
-  border-radius: 12px;
+  border-radius: var(--radius-m);
   background: rgb(255 255 255 / 0.1);
   font-weight: 800;
   cursor: pointer;
@@ -1048,33 +1328,41 @@ button {
   display: inline-block;
   margin-top: 6px;
   padding: 3px 12px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: rgb(0 0 0 / 0.3);
   color: var(--gold);
   font-size: 14px;
   font-weight: 800;
 }
 
-/*
- * 行の間は、カードの上に積むチップの山が入る広さ。山の高さはチップの直径の 1.9 倍（chip-layout.ts の CARD_BUDGET）で、
- * 直径はカードの幅 ÷ 3.6（4列なら (画面の幅 − 92px) ÷ 14.4、24px まで）。そこから --pile-sink を引く
- */
+/* 4列（広い画面でもカードは 170px まで）。行の間と列の間には、山の足もとと、カードの横の辺からはみ出したチップが入る */
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
-  gap: clamp(32px, 13.2vw - 15px, 43px) 8px;
+  grid-template-columns: repeat(4, minmax(0, 170px));
+  justify-content: center;
+  gap: 18px 10px;
   max-width: 960px;
   margin: 0 auto;
-  padding: clamp(32px, 13.2vw - 15px, 43px) 12px 8px;
+  padding: 14px 14px 22px;
   transition: filter 0.3s;
+}
+
+/* 盤面の足もとの山。下の端を下の帯の上の辺で切り、帯の後ろから顔を出して見せる。カードより先に描いてカードの後ろに敷き、タップを通す */
+.board {
+  position: relative;
+}
+
+.hoard-host.board-foot {
+  position: absolute;
+  inset: auto 0 0;
+  pointer-events: none;
 }
 
 /* 盤面は、金の縁で囲んだ一段濃いフェルトの台に載せる */
 .board .grid {
-  /* 縁と余白で、カードの幅（とチップの大きさ）は変えない（外 8px + 縁 2px + 内 2px = .grid の左右の 12px） */
   width: calc(100% - 16px);
   margin-top: 8px;
-  padding-inline: 2px;
+  padding-inline: 10px;
   border: 2px solid rgb(226 177 63 / 0.75);
   border-radius: 28px 28px 14px 14px;
   background: radial-gradient(120% 80% at 50% 0%, rgb(255 255 255 / 0.06), rgb(0 0 0 / 0.18));
@@ -1089,7 +1377,10 @@ button {
   filter: brightness(0.35) saturate(0.5);
 }
 
-/* 象牙の札。上に積むチップの大きさをカードの幅から決めるので、カードを幅の基準（container）にする */
+/*
+ * 象牙の札。上にワードとオッズ、下の帯にチップの山。チップの大きさをカードの幅から決めるので、カードを幅の基準（container）にする。
+ * 帯の高さは決まっているので、チップを置いてもカードの大きさは変わらない
+ */
 .card {
   --bg: linear-gradient(#fdf9ee, #eee4c9);
   --fg: #2a2116;
@@ -1098,9 +1389,7 @@ button {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  min-height: 66px;
-  padding: 8px 4px;
+  padding: 8px 4px 0;
   border: 1.5px solid #c9a95a;
   border-radius: 10px;
   background: var(--bg);
@@ -1180,8 +1469,9 @@ button {
   }
 }
 
+/* 4文字のワード（コーヒー）が 360px の幅でも1行に収まるよう、カードの幅（cqw）でも縮める */
 .card-word {
-  font-size: clamp(15px, 4.3vw, 19px);
+  font-size: clamp(13px, min(4.3vw, 20cqw), 19px);
   font-weight: 900;
   line-height: 1.15;
   text-align: center;
@@ -1226,41 +1516,68 @@ button {
   scale: -1 1;
 }
 
-/* 賭けの合計の札。オッズに重ならないよう、カードの下の辺にまたがせる */
+/* 賭けたカードの縁を、いちばん多く賭けたチームの色で光らせる。いちばん多いチームが並んだら金 */
+.card[data-bets] {
+  border-color: var(--team);
+  box-shadow:
+    inset 0 0 0 2px rgb(255 255 255 / 0.55),
+    0 0 0 2px var(--team),
+    0 0 14px 4px color-mix(in srgb, var(--team) 75%, transparent),
+    var(--shadow-raised);
+}
+
+.card[data-bets="tie"] {
+  --team: var(--gold);
+}
+
+/* 賭けの合計。山の足もとの、カードの下の辺にまたがる黒い札（金貨の印と額） */
 .card-total {
   position: absolute;
-  right: -3px;
-  bottom: -8px;
+  bottom: -11px;
+  left: 50%;
   z-index: 1;
-  padding: 0 5px;
+  translate: -50% 0;
+  padding: 0 6px 0 3px;
   border: 1px solid var(--gold-dark);
-  border-radius: 6px;
-  background: #1a100a;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(#2a1c12, #0e0805);
   color: var(--gold-light);
   font-size: 11px;
   font-weight: 800;
-  line-height: 1.5;
+  line-height: 16px;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
+  box-shadow: 0 2px 4px rgb(0 0 0 / 0.5);
+}
+
+.card-total::before {
+  content: "";
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  margin-right: 3px;
+  vertical-align: -1px;
+  background: var(--asset-coin) center / contain no-repeat;
 }
 
 /*
- * カードの上の辺から上へ積むチップの山。置き場所は src/client/chip-layout.ts が決め、--x と --y（チップの直径が単位）で渡す。
- * チップの直径は、カードの幅に山の幅（--pile-width）が収まる大きさ
+ * 文字の下の帯に積むチップの山。置き場所は src/client/chip-layout.ts が決め、--x（カードの真ん中から）と
+ * --y（床から）をチップの直径を単位に渡す。床は帯の下の端（カードの下の辺）から --pile-sink だけ下。
+ * 帯の高さは、床から積んでよい高さ（--pile-height）から沈みを引いた分。山はタップを通す
  */
 .pile {
-  --pile-chip: min(var(--pile-chip-max), 100cqw / var(--pile-width));
-  position: absolute;
-  bottom: calc(100% - var(--pile-sink));
-  left: 50%;
-  width: 0;
-  height: 0;
+  --pile-chip: min(var(--pile-chip-max), 100cqw / var(--pile-card));
+  position: relative;
+  align-self: stretch;
+  height: calc((var(--pile-height) - var(--pile-sink)) * var(--pile-chip));
+  margin-top: auto;
   pointer-events: none;
 }
 
 .pile > * {
   position: absolute;
-  bottom: calc(var(--y) * var(--pile-chip));
-  left: calc(var(--x) * var(--pile-chip));
+  bottom: calc((var(--y) - var(--pile-sink)) * var(--pile-chip));
+  left: calc(50% + var(--x) * var(--pile-chip));
   translate: -50% 0;
 }
 
@@ -1305,18 +1622,27 @@ button {
   }
 }
 
-/* 列の足もとの影。足もとの濃い影と、カードに落ちる薄い影で、山がカードの上に載って見える */
+/* 足もとに寝かせた金貨（チップは .pile-chip と同じ絵を傾けて置く） */
+.pile-coin {
+  width: calc(var(--w) * var(--pile-chip));
+  aspect-ratio: 96 / 50;
+  rotate: var(--r);
+  background: var(--asset-coin-tilt) center / 100% 100% no-repeat;
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.4));
+}
+
+/* 列の足もとの影。足もとの濃い影と、フェルトに落ちる薄い影で、山が床に載って見える */
 .pile-base {
-  width: calc(var(--w) * 1.25 * var(--pile-chip));
+  width: calc(var(--w) * 1.3 * var(--pile-chip));
   height: calc(var(--w) * 0.6 * var(--pile-chip));
   margin-bottom: calc(-0.2 * var(--pile-chip));
   border-radius: 50%;
   background: var(--shadow-contact);
 }
 
-/* チームの最後の列のいちばん上。次のチップが飛んでくる先 */
+/* チームの最後の列のいちばん上（次のチップが飛んでくる先）。幅は着いたチップの大きさ */
 .pile-land {
-  width: 0;
+  width: var(--pile-chip);
   height: 0;
 }
 
@@ -1373,7 +1699,7 @@ button {
   border-radius: 18px;
   background: rgb(20 12 6 / 0.9);
   text-align: center;
-  box-shadow: 0 10px 30px rgb(0 0 0 / 0.5);
+  box-shadow: var(--shadow-float);
 }
 
 .closed-banner strong {
@@ -1395,7 +1721,7 @@ button {
 .board[data-demo] .grid {
   outline: 2px dashed rgb(255 210 63 / 0.5);
   outline-offset: -6px;
-  border-radius: 16px;
+  border-radius: var(--radius-l);
 }
 
 .demo-result .ranking {
@@ -1846,13 +2172,46 @@ button {
   }
 }
 
+/* 赤いリボンの見出し。両端を燕尾に切り、金の縁と月桂樹の小枝を添える（結果、最終結果、ロビー） */
+.ribbon {
+  position: relative;
+  justify-self: center;
+  width: fit-content;
+  margin: 0 auto;
+  padding: 3px 38px 4px;
+  background:
+    var(--asset-sprig) 14px center / auto 70% no-repeat,
+    linear-gradient(#e2404e, #a3142a 55%, #6e0816);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 50%, 100% 100%, 0 100%, 12px 50%);
+  box-shadow:
+    inset 0 2px 0 #f6d77c,
+    inset 0 -2px 0 #b9861e;
+  color: #fff7d6;
+  font-size: 17px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-shadow: 0 2px 0 rgb(0 0 0 / 0.45);
+}
+
+.ribbon::after {
+  content: "";
+  position: absolute;
+  top: 15%;
+  right: 14px;
+  width: 12px;
+  height: 70%;
+  scale: -1 1;
+  background: var(--asset-sprig) center / contain no-repeat;
+}
+
+/* 的中ワード。盤面のカードと同じ象牙の札を大きくし、オッズは金の小札。4枚を超えたら折り返す */
 .answers {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 8px;
+  gap: 10px;
   margin: 10px 0 0;
-  padding: 0 12px;
+  padding: 0 14px;
   list-style: none;
 }
 
@@ -1860,26 +2219,208 @@ button {
 .result-hoard {
   display: grid;
   align-content: end;
-  padding-bottom: 6px;
+  padding: 8px 0 10px;
 }
 
 .answers li {
-  padding: 4px 12px;
-  border-radius: 10px;
-  background: linear-gradient(#fff3b0, var(--gold));
-  color: #2b1800;
-  font-weight: 900;
-  box-shadow: 0 3px 0 #8a5d10;
+  display: grid;
+  flex: 0 1 92px;
+  justify-items: center;
+  min-width: 72px;
+  gap: 6px;
+  padding: 12px 4px 10px;
+  border: 1.5px solid #c9a95a;
+  border-radius: var(--radius-m);
+  background: linear-gradient(#fdf9ee, #eee4c9);
+  color: #2a2116;
+  box-shadow:
+    inset 0 0 0 2px rgb(255 255 255 / 0.6),
+    0 0 0 2px rgb(242 201 76 / 0.55),
+    0 0 16px 3px rgb(255 214 90 / 0.45),
+    var(--shadow-raised);
   animation: pop 0.4s ease-out both;
 }
 
-.answers span {
-  margin-left: 4px;
-  font-size: 13px;
+.answer-word {
+  font-size: 24px;
+  font-weight: 900;
+  line-height: 1.15;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.answer-odds {
+  position: relative;
+  padding: 0 8px;
+  border: 1px solid #f6d77c;
+  border-radius: 5px;
+  background: linear-gradient(#5e3a02, #3a2200);
+  color: var(--gold-light);
+  font-size: 15px;
+  font-weight: 900;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+.answer-odds::before,
+.answer-odds::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 9px;
+  height: 15px;
+  translate: 0 -50%;
+  background: var(--asset-sprig) center / contain no-repeat;
+}
+
+.answer-odds::before {
+  right: 100%;
+}
+
+.answer-odds::after {
+  left: 100%;
+  scale: -1 1;
+}
+
+/*
+ * チームの結果の札。チームの色の板に金の縁、増減を大きく、残高をその下に。両脇に月桂樹の小枝。
+ * 1行の札の数は --per-row（2〜4）。自チームは金の光で囲む
+ */
+.plates {
+  display: grid;
+  grid-template-columns: repeat(var(--per-row), minmax(0, 1fr));
+  gap: 18px 8px;
+  max-width: 560px;
+  margin: 14px auto 6px;
+  padding: 10px 12px 0;
+  list-style: none;
+}
+
+.plate {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  padding: 12px 4px 7px;
+  border: 2px solid #e9bd4c;
+  border-radius: var(--radius-m);
+  background:
+    linear-gradient(rgb(255 255 255 / 0.2), transparent 30%),
+    linear-gradient(var(--team), color-mix(in srgb, var(--team) 72%, #000));
+  color: var(--team-ink);
+  text-align: center;
+  box-shadow:
+    inset 0 0 0 1px rgb(0 0 0 / 0.35),
+    var(--shadow-raised);
+}
+
+.plate::before,
+.plate::after {
+  content: "";
+  position: absolute;
+  top: 34%;
+  left: 3px;
+  width: 12px;
+  height: 38%;
+  background: var(--asset-sprig) center / contain no-repeat;
+}
+
+.plate::after {
+  right: 3px;
+  left: auto;
+  scale: -1 1;
+}
+
+.plate[data-mine] {
+  border-color: #fff4c1;
+  box-shadow:
+    0 0 0 2px var(--gold),
+    0 0 18px 4px rgb(255 214 90 / 0.7),
+    var(--shadow-raised);
+}
+
+/* 順位の小札。上の辺にまたがせる。1位は金、2位は銀、3位は銅 */
+.plate-rank {
+  position: absolute;
+  top: -11px;
+  padding: 0 8px;
+  border: 1.5px solid #5c3b04;
+  border-radius: var(--radius-pill);
+  background: radial-gradient(circle at 35% 30%, #5a4a3a, #1d140c);
+  color: var(--gold-light);
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 18px;
+}
+
+.plate[data-rank="1"] .plate-rank {
+  background: radial-gradient(circle at 35% 30%, #fff8d0, #f2c94c 45%, #a87618);
+  color: var(--gold-ink);
+}
+
+.plate[data-rank="2"] .plate-rank {
+  border-color: #5a5f66;
+  background: radial-gradient(circle at 35% 30%, #ffffff, #d4d9df 45%, #8a9097);
+  color: var(--ink);
+}
+
+.plate[data-rank="3"] .plate-rank {
+  border-color: #5a3112;
+  background: radial-gradient(circle at 35% 30%, #ffe0c0, #d08a4c 45%, #7d4416);
+  color: var(--ink);
+}
+
+.plate-name {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* 増減は暗い小札に載せる（どのチームの色の上でも読める） */
+.plate-delta {
+  margin: 2px 0 3px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 0.72);
+  font-size: clamp(16px, 5vw, 22px);
+  font-weight: 900;
+  line-height: 1.3;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.plates[data-dense] .plate-delta {
+  font-size: clamp(13px, 3.6vw, 17px);
+}
+
+.plate-delta[data-sign="1"] {
+  color: var(--plus);
+}
+
+.plate-delta[data-sign="-1"] {
+  color: var(--minus);
+}
+
+.plate-delta[data-sign="0"] {
+  color: var(--muted);
+}
+
+.plate-coins {
+  font-size: 15px;
+  font-weight: 900;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.plate small {
+  margin-left: 1px;
+  font-size: 0.7em;
 }
 
 .result .grid {
-  padding-top: 30px;
+  padding-top: 14px;
 }
 
 /* 結果発表と最終結果の演出の canvas。コインが上の帯の残高へ流れ込むので、帯（.top）より上に出す */
@@ -1910,7 +2451,7 @@ button {
 
 /* ---- S7 最終結果 ---- */
 
-/* 優勝: 王冠の下に札、チーム名は金の月桂冠で囲む */
+/* 優勝: 大きな王冠の下に金の「優勝」、その下にチームの色の楕円の札。札は月桂冠で囲み、後ろに赤いリボンを渡す */
 .final {
   position: relative;
   isolation: isolate;
@@ -1919,35 +2460,39 @@ button {
 .final .winner {
   position: relative;
   display: grid;
-  gap: 4px;
   justify-items: center;
-  padding: 16px 16px 4px;
+  margin-top: 12px;
+  padding: 0 10px 6px;
   text-align: center;
 }
 
 .final .winner::before {
   content: "";
-  width: 88px;
-  height: 66px;
+  width: calc(var(--crown-h) * 4 / 3);
+  height: var(--crown-h);
   background: var(--asset-crown) center / contain no-repeat;
-  filter: drop-shadow(0 4px 6px rgb(0 0 0 / 0.5));
+  filter: drop-shadow(0 0 12px rgb(255 214 90 / 0.6)) drop-shadow(0 5px 6px rgb(0 0 0 / 0.55));
 }
 
-/* 大きな金の「優勝」に、月桂樹の小枝を両脇に添える */
+/*
+ * 「優勝」は磨いた金の文字。照りの帯を入れた金のグラデーションを文字の形に切り抜き、濃い金の縁取りと、
+ * 下へずらした影を重ねて厚みを出す。両脇に月桂樹の小枝
+ */
 .winner-label {
   position: relative;
-  padding: 0 34px;
+  margin-top: -14px;
+  padding: 0 44px;
   background:
-    var(--asset-sprig) left center / 26px auto no-repeat,
-    linear-gradient(#fff8d0, #f2c94c 50%, #b9861e);
+    var(--asset-sprig) left center / 32px auto no-repeat,
+    var(--gold-text);
   -webkit-background-clip: border-box, text;
   background-clip: border-box, text;
   color: transparent;
-  font-size: 44px;
+  font-size: clamp(54px, 17vw, 72px);
   font-weight: 900;
-  line-height: 1.15;
-  letter-spacing: 0.1em;
-  filter: drop-shadow(0 3px 0 rgb(0 0 0 / 0.5));
+  line-height: 1.1;
+  letter-spacing: 0.06em;
+  filter: drop-shadow(0 0 1px #5a3602) drop-shadow(0 3px 0 #6b4204) drop-shadow(0 6px 8px rgb(0 0 0 / 0.55));
 }
 
 .winner-label::after {
@@ -1955,33 +2500,87 @@ button {
   position: absolute;
   top: 50%;
   right: 0;
-  width: 26px;
-  height: 41px;
+  width: 32px;
+  height: 50px;
   translate: 0 -50%;
   scale: -1 1;
   background: var(--asset-sprig) center / contain no-repeat;
 }
 
-/* 優勝チームの名前は、チームの色の楕円の札（金の縁）に載せ、月桂冠で囲む。文字はチームの色ごとの --team-ink */
-.winner-name {
-  padding: 24px 64px 34px;
+/*
+ * チームの色の楕円の札。楕円と月桂冠（laurel）は ::after、その後ろの赤いリボン（::before）は両端を燕尾に切る。
+ * 文字はチームの色ごとの --team-ink
+ */
+.winner-plaque {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  justify-items: center;
+  width: min(100%, 360px);
+  padding: 30px 56px 34px;
+  color: var(--team-ink);
+  animation: pop 0.6s ease-out both;
+}
+
+.winner-plaque::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
   background:
     radial-gradient(
         closest-side,
-        var(--team) 55%,
-        color-mix(in srgb, var(--team) 60%, #000) 86%,
-        #fff4c1 87%,
-        #c99a2e 92%,
-        #7a4f05 96%,
-        transparent 97%
+        color-mix(in srgb, var(--team) 80%, #fff) 0%,
+        var(--team) 45%,
+        color-mix(in srgb, var(--team) 55%, #000) 84%,
+        #fff4c1 85%,
+        #e9bd4c 89%,
+        #7a4f05 95%,
+        transparent 96%
       )
-      center / 80% 72% no-repeat,
-    var(--asset-laurel) center / auto 100% no-repeat;
-  color: var(--team-ink);
-  font-size: 40px;
+      center / 78% 80% no-repeat,
+    var(--asset-laurel) center / 100% 100% no-repeat;
+}
+
+.winner-plaque::before {
+  content: "";
+  position: absolute;
+  inset: 36% -10px auto;
+  z-index: -2;
+  height: 34%;
+  background: linear-gradient(#e2404e, #a3142a 55%, #6e0816);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 18px) 50%, 100% 100%, 0 100%, 18px 50%);
+  box-shadow:
+    inset 0 2px 0 #f6d77c,
+    inset 0 -2px 0 #b9861e;
+}
+
+.winner-name {
+  font-size: clamp(26px, 8vw, 36px);
   font-weight: 900;
   line-height: 1.2;
-  animation: pop 0.6s ease-out both;
+  text-shadow: 0 2px 0 rgb(0 0 0 / 0.35);
+}
+
+.winner-coins {
+  display: grid;
+  justify-items: center;
+  font-weight: 800;
+}
+
+.winner-coins small {
+  padding: 0 10px;
+  border: 1px solid #e9bd4c;
+  border-radius: var(--radius-pill);
+  background: rgb(0 0 0 / 0.55);
+  color: var(--gold-light);
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.winner-coins strong {
+  font-size: clamp(28px, 9vw, 38px);
+  line-height: 1.15;
 }
 
 /* 最終結果に進んだときの演出: 王冠が上から落ちて弾み、月桂冠が開いてチーム名が出る（光と紙吹雪は effects/winner.ts） */
@@ -1989,7 +2588,7 @@ button {
   animation: crown-drop 0.8s var(--ease-settle) both;
 }
 
-.winner[data-celebrate] .winner-name {
+.winner[data-celebrate] .winner-plaque {
   animation: laurel-open 0.8s var(--ease-settle) 0.45s both;
 }
 
@@ -2014,9 +2613,6 @@ button {
   0% {
     opacity: 0;
     scale: 0.6;
-    background-size:
-      8% 7%,
-      auto 10%;
   }
   60% {
     opacity: 1;
@@ -2024,52 +2620,91 @@ button {
   }
   100% {
     scale: 1;
-    background-size:
-      80% 72%,
-      auto 100%;
   }
 }
 
-.winner-coins {
-  color: var(--gold);
-  font-weight: 800;
-}
-
-.winner-coins strong {
-  font-size: 30px;
-}
-
+/* 賞はクリーム色の札。上の辺に、両端にスペードを添えた深緑の見出しの札をまたがせる */
 .awards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 10px;
+  gap: 22px;
   max-width: 560px;
-  margin: 0 auto;
-  padding: 0 12px;
+  margin: 18px auto 0;
+  padding: 0 14px;
 }
 
 .award {
+  position: relative;
   display: grid;
-  align-content: start;
-  gap: 4px;
-  padding: 12px;
-  border: 1.5px solid rgb(242 201 76 / 0.5);
-  border-radius: 14px;
-  background: rgb(0 0 0 / 0.3);
+  padding: 18px 40px 10px;
+  border: 2px solid #e9bd4c;
+  border-radius: var(--radius-l);
+  background:
+    var(--asset-sprig) 10px center / auto 56% no-repeat,
+    linear-gradient(#fffaf0, #f3e6c4);
+  color: var(--ink);
+  text-align: center;
+  box-shadow:
+    inset 0 0 0 2px rgb(255 255 255 / 0.7),
+    0 0 14px 2px rgb(255 214 90 / 0.35),
+    var(--shadow-raised);
+}
+
+.award::after {
+  content: "";
+  position: absolute;
+  top: 22%;
+  right: 10px;
+  width: 18px;
+  height: 56%;
+  scale: -1 1;
+  background: var(--asset-sprig) center / contain no-repeat;
 }
 
 .award h2 {
+  position: absolute;
+  top: -13px;
+  left: 50%;
+  translate: -50% 0;
   font-size: 13px;
-  text-align: center;
+  white-space: nowrap;
+}
+
+.award h2::before,
+.award h2::after {
+  content: "♠";
+  margin: 0 6px;
+  color: var(--gold);
+  font-size: 0.85em;
+}
+
+.award p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0 10px;
 }
 
 .award strong {
-  font-size: 20px;
+  font-size: 24px;
+  font-weight: 900;
+}
+
+/* 倍率と増えた額は、金の縁の深紅の小札 */
+.award em {
+  padding: 0 8px;
+  border: 1.5px solid #e9bd4c;
+  border-radius: 6px;
+  background: linear-gradient(#c81e3f, #7a0a26);
+  color: #fff4c1;
+  font-size: 18px;
+  font-style: normal;
+  font-weight: 900;
 }
 
 .award span {
-  display: block;
-  color: var(--muted);
+  flex-basis: 100%;
+  color: #5b4a33;
   font-size: 13px;
 }
 
@@ -2097,62 +2732,119 @@ button {
   font-weight: 700;
 }
 
+/* 部屋番号はトップの題字と同じ金の文字 */
 .room-code strong {
-  color: var(--gold);
+  background: var(--gold-text);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
   font-size: 64px;
   font-weight: 900;
   letter-spacing: 0.15em;
   line-height: 1.1;
-  text-shadow: 0 3px 0 rgb(0 0 0 / 0.4);
+  filter: drop-shadow(0 0 1px #3a1f00) drop-shadow(0 3px 0 #6b4204) drop-shadow(0 5px 6px rgb(0 0 0 / 0.5));
 }
 
 .hint {
   margin: 10px 12px 0;
   padding: 10px 12px;
   border: 1.5px dashed var(--host-accent);
-  border-radius: 12px;
+  border-radius: var(--radius-m);
   background: rgb(43 33 96 / 0.55);
   font-size: 14px;
   font-weight: 700;
   text-align: center;
 }
 
+/* チームは1段に1枚の札。5チームからは2列にする */
 .lobby-teams {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   padding: 12px;
 }
 
+.lobby-teams:has(> :nth-child(5)) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* チームの色の札。右下の角に金貨とチップの小さな山を置き（::after、動かさない）、メンバーは象牙の小札で並べる */
 .lobby-team {
-  padding: 10px 12px;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 10px 12px 12px;
   border-width: 2px;
-  border-radius: 14px;
+  border-radius: var(--radius-l);
+}
+
+.lobby-team::after {
+  content: "";
+  position: absolute;
+  right: 4px;
+  bottom: -2px;
+  z-index: -1;
+  width: 60px;
+  height: 46px;
+  background:
+    var(--asset-coin-tilt) right 4px bottom 10px / 24px auto no-repeat,
+    var(--asset-coin-tilt) right 0 bottom 0 / 24px auto no-repeat,
+    var(--asset-coin-tilt) right 16px bottom 1px / 24px auto no-repeat,
+    var(--asset-chip-500-side) left 0 bottom 14px / 28px auto no-repeat,
+    var(--asset-chip-100-side) left 1px bottom 7px / 28px auto no-repeat,
+    var(--asset-chip-50-side) left 0 bottom 0 / 28px auto no-repeat;
+  filter: drop-shadow(0 2px 2px rgb(0 0 0 / 0.4));
+}
+
+/* 2列のときは山を小さくして、メンバーの札の場所を空ける */
+.lobby-teams:has(> :nth-child(5)) .lobby-team::after {
+  scale: 0.75;
+  transform-origin: right bottom;
 }
 
 .lobby-team h2 {
   display: flex;
-  justify-content: space-between;
-  font-size: 16px;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 17px;
+  font-weight: 900;
+  font-style: italic;
+  text-shadow: 0 1px 0 rgb(0 0 0 / 0.25);
 }
 
 .lobby-team h2 small {
-  font-weight: 600;
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 700;
 }
 
 .lobby-team ul {
-  margin: 6px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 6px 52px 0 0;
   padding: 0;
   list-style: none;
 }
 
 .lobby-team li {
-  padding: 2px 0;
+  padding: 1px 10px;
+  border: 1.5px solid #c99a2e;
+  border-radius: var(--radius-pill);
+  background: var(--cream);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
   overflow-wrap: anywhere;
+}
+
+.lobby-teams:has(> :nth-child(5)) .lobby-team ul {
+  margin-right: 34px;
 }
 
 .you {
   margin-left: 6px;
+  white-space: nowrap;
   padding: 0 6px;
   border-radius: 6px;
   background: rgb(0 0 0 / 0.6);
@@ -2161,32 +2853,46 @@ button {
   font-weight: 900;
 }
 
+/* いまの設定は、赤いリボンの見出しの下に象牙の札を3枚並べる（項目名を上、値を下に。dt と dd で1枚に見せる） */
 .lobby-settings {
-  margin: 0 12px;
-  padding: 12px;
-  border-radius: 12px;
-  background: rgb(0 0 0 / 0.22);
-}
-
-.lobby-settings h2 {
-  margin-bottom: 6px;
-  font-size: 15px;
+  display: grid;
+  gap: 10px;
+  margin: 4px 12px 0;
 }
 
 .lobby-settings dl {
   display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 2px 16px;
+  grid-template-rows: auto auto;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  column-gap: 8px;
   margin: 0;
+  text-align: center;
+}
+
+.lobby-settings :is(dt, dd) {
+  border: 2px solid #c99a2e;
+  background: var(--cream);
+  color: var(--ink);
 }
 
 .lobby-settings dt {
-  color: var(--muted);
+  padding: 6px 4px 0;
+  border-bottom: 0;
+  border-radius: var(--radius-m) var(--radius-m) 0 0;
+  color: #6b4a12;
+  font-size: 12px;
+  font-weight: 800;
 }
 
 .lobby-settings dd {
   margin: 0;
-  font-weight: 800;
+  padding: 0 4px 8px;
+  border-top: 0;
+  border-radius: 0 0 var(--radius-m) var(--radius-m);
+  font-size: 20px;
+  font-weight: 900;
+  box-shadow: 0 4px 8px rgb(0 0 0 / 0.3);
 }
 
 /* ---- S5 司会者モード（盤面と色を変えたシート） ---- */
@@ -2407,7 +3113,7 @@ button {
   position: relative;
   width: 54px;
   height: 32px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: #b9b2a3;
   transition: background 0.15s;
 }
@@ -2566,8 +3272,8 @@ html:active-view-transition-type(reveal, final)::view-transition-new(.stage):onl
   .answers li,
   .my-win,
   .my-win::after,
-  .winner-name,
-  .winner[data-celebrate] .winner-name,
+  .winner-plaque,
+  .winner[data-celebrate] .winner-plaque,
   .winner[data-celebrate]::before,
   .sparkles > i,
   .sheet[data-entering],

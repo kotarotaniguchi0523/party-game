@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef } from "react";
 import type { WinTier } from "../client/atoms";
-import { centerOf, prefersReducedMotion } from "../client/effects/flight";
+import { centerOf, prefersReducedMotion } from "../client/dom";
 import { bindEffect, runEffect } from "../client/effects/runner";
 import { playClink, playCoin, playJingle } from "../client/effects/sound";
+import { formatCoins } from "./team";
 
 /** 段階ごとのジャラジャラの長さ（秒）と、1秒あたりのコインの音の数。噴き出して積もるあいだ鳴らす。 */
 const JINGLE: Record<Exclude<WinTier, "none">, [number, number]> = {
@@ -11,8 +12,6 @@ const JINGLE: Record<Exclude<WinTier, "none">, [number, number]> = {
   large: [2.4, 40],
   jackpot: [2.8, 44],
 };
-
-const NUMBER = new Intl.NumberFormat();
 
 /**
  * 結果発表のコインの演出。当たったカードから噴き出し、画面の下に積もってから、上の帯の自チームの残高へ流れ込む。
@@ -34,7 +33,7 @@ export function CoinRain({ tier, paid }: { tier: WinTier; paid: number }) {
     // 終わりの形はいつも、いま描かれている残高（data-coins）
     const credit = (fraction: number) => {
       const now = Number(badge.dataset.coins);
-      badge.textContent = NUMBER.format(fraction >= 1 ? now : Math.round(now - paid * (1 - fraction)));
+      badge.textContent = formatCoins(fraction >= 1 ? now : Math.round(now - paid * (1 - fraction)));
     };
     credit(0);
     // 読み込みが済む前に画面を離れても、用意した canvas を片付けられるよう、置き場所は先に取っておく

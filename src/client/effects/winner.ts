@@ -3,8 +3,8 @@
  * 優勝チームのメンバーには、王冠の後ろから差す光と、紙吹雪とコインの雨。ほかのメンバーには、紙吹雪だけを少なく、ゆっくり降らせる。
  * 王冠が落ちてくる動きと月桂冠が開く動きは CSS（app.css の .winner[data-celebrate]）で、ここでは描かない。
  */
-import { Container, Graphics, Particle, ParticleContainer, Texture } from "pixi.js";
-import { ASSETS } from "../assets";
+import { Container, Graphics, Particle, Texture } from "pixi.js";
+import coinUrl from "../../assets/coin.webp";
 import type { Scene } from "./runner";
 import { openStage } from "./stage";
 
@@ -24,7 +24,7 @@ const GRAVITY = 0.0012;
 type Bit = { p: Particle; vx: number; vy: number; sway: number; spin: number; turn: number; at: number; size: number };
 
 export async function winnerScene(host: HTMLElement, { won, crown }: { won: boolean; crown: Point }): Promise<Scene> {
-  const stage = await openStage(host, ASSETS.coin.url);
+  const stage = await openStage(host, coinUrl);
   const { app, texture } = stage;
   const { width, height } = app.screen;
   const show = won ? SHOW.won : SHOW.lost;
@@ -45,10 +45,7 @@ export async function winnerScene(host: HTMLElement, { won, crown }: { won: bool
   app.stage.addChild(rays);
 
   const bitsOf = (n: number, tex: Texture, make: (i: number) => Omit<Bit, "p" | "at">) => {
-    const layer = new ParticleContainer<Particle>({
-      texture: tex,
-      dynamicProperties: { position: true, rotation: true, vertex: true, color: true },
-    });
+    const layer = stage.particles(tex);
     const bits = Array.from({ length: n }, (_, i): Bit => {
       const bit = make(i);
       const p = new Particle({
@@ -63,8 +60,9 @@ export async function winnerScene(host: HTMLElement, { won, crown }: { won: bool
       });
       return { ...bit, p, at: Math.random() * show.spawn };
     });
+    // 降り始める順に並べておく。重い端末で後ろの半分を捨てても、降っている粒は消えない
+    bits.sort((a, b) => a.at - b.at);
     layer.addParticle(...bits.map((bit) => bit.p));
-    app.stage.addChild(layer);
     return { layer, bits };
   };
   const confetti = bitsOf(show.confetti, Texture.WHITE, () => ({
@@ -94,11 +92,12 @@ export async function winnerScene(host: HTMLElement, { won, crown }: { won: bool
     rays.alpha = Math.min(1, elapsed / FADE_MS) * fade;
     rays.rotation += 0.00012 * ms;
     for (const group of groups) {
-      // 重い端末では、まだ降り始めていない粒を半分にする
+      // 重い端末では、まだ降り始めていない粒を、降り始めの遅い方から半分まで捨てる
       if (slow && group.bits.length > 20) {
-        const half = Math.floor(group.bits.length / 2);
-        group.layer.removeParticles(half);
-        group.bits.length = half;
+        const waiting = group.bits.findIndex((bit) => bit.at > elapsed);
+        const keep = waiting < 0 ? group.bits.length : Math.max(waiting, Math.floor(group.bits.length / 2));
+        group.layer.removeParticles(keep);
+        group.bits.length = keep;
       }
       for (const bit of group.bits) {
         const { p } = bit;
@@ -121,17 +120,13 @@ export async function winnerScene(host: HTMLElement, { won, crown }: { won: bool
     return elapsed < end;
   };
 
-  const info = { particles: total, kept: total, renderer: stage.renderer };
-  return {
-    info,
-    play: (done) => stage.run(step, done),
+  return stage.scene({
+    particles: total,
+    step,
     // 早送り: すぐに薄くして消す
     finish: () => {
       end = Math.min(end, elapsed + RUSH_MS);
     },
-    destroy: () => {
-      info.kept = confetti.bits.length + coins.bits.length;
-      stage.destroy();
-    },
-  };
+    kept: () => confetti.bits.length + coins.bits.length,
+  });
 }

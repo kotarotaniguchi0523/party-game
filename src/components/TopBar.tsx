@@ -5,7 +5,7 @@ import * as atoms from "../client/atoms";
 import type { Phase } from "../shared/protocol";
 import { useRemaining } from "./clock";
 import { HostSheet } from "./HostSheet";
-import { teamStyle } from "./team";
+import { formatCoins, teamStyle } from "./team";
 
 const PHASE_LABEL: Record<Phase, string> = {
   lobby: "ロビー",
@@ -70,7 +70,12 @@ function Standings({ demo }: { demo: boolean }) {
   const ranking = useAtomValue(atoms.ranking);
   const myTeam = useAtomValue(atoms.myTeam);
   return (
-    <ol className="standings" aria-label={demo ? "練習のコイン" : "順位"}>
+    // 4チームまでは大きな札（3チームまでは月桂樹を添える）、もっと多ければ小さな札を並べる
+    <ol
+      className="standings"
+      aria-label={demo ? "練習のコイン" : "順位"}
+      data-plates={ranking.length <= 4 ? ranking.length : undefined}
+    >
       {/* 順位が入れ替わったら、局面の切り替えにあわせて札が動く。自チームの札は名前を付け、どの画面でも同じものとして動かす */}
       {ranking.map(({ team, rank, color }) => (
         <ViewTransition key={team.id} name={team.id === myTeam?.id ? "my-badge" : undefined}>
@@ -79,8 +84,9 @@ function Standings({ demo }: { demo: boolean }) {
             <span className="standing-name">{team.name}</span>
             {/* data-coins は結果発表の演出が数え上げる先の額。演出は数字を直接書き換え、終わりにこの額に戻す */}
             <span className="standing-coins" data-coins={team.coins}>
-              {team.coins.toLocaleString()}
+              {formatCoins(team.coins)}
             </span>
+            <small className="standing-unit">枚</small>
           </li>
         </ViewTransition>
       ))}

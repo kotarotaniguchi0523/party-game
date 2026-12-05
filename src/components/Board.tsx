@@ -6,6 +6,7 @@ import { ChipTray } from "./ChipTray";
 import { MemberButtons } from "./Lobby";
 import { useTimeUp } from "./clock";
 import { CoinRain } from "./CoinRain";
+import { FOOT_HOARD, SmallHoard } from "./Dressing";
 import { RankingTable } from "./RankingTable";
 import { WordCard } from "./WordCard";
 
@@ -48,6 +49,8 @@ export function Board() {
           </div>
         )}
         {stage === "practiceRevealed" && result && <DemoResult deltas={result.deltas} />}
+        {/* 足もとの飾りはカードより先に描き、カードの後ろに敷く */}
+        <BoardFoot />
         <CardGrid answers={result?.answers} live={live} />
         {locked && (
           <div className="closed-banner" role="status">
@@ -102,6 +105,14 @@ export function CardGrid({ answers, live }: { answers?: string[]; live: boolean 
       </div>
     </ViewTransition>
   );
+}
+
+/** 盤面の足もとの飾り。下の帯の後ろから、金貨の柱と自チームの色のチップの山が顔を出す。賭けでは描き直さない。 */
+function BoardFoot() {
+  const me = useAtomValue(atoms.me);
+  const teamIds = useAtomValue(atoms.teamIds);
+  const team = me ? teamIds.indexOf(me.teamId) : -1;
+  return <SmallHoard items={FOOT_HOARD} height={1.6} className="board-foot" team={team < 0 ? undefined : team} />;
 }
 
 function DemoResult({ deltas }: { deltas: Record<string, number> }) {

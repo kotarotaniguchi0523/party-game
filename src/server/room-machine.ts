@@ -16,6 +16,7 @@ import {
   addPayouts,
   betRejections,
   coinsFor,
+  ledgerOr,
   placeBet,
   refund,
   undoBet,
@@ -255,16 +256,8 @@ export function createRoomMachine(datasets: readonly Dataset[]) {
       },
       betting: {
         on: {
-          "bet.place": ({ context, event, reject }) => {
-            const ledger = placeBet(context, event, boardFor(context));
-            if (typeof ledger === "string") return reject([{ type: ledger }]);
-            return { context: ledger };
-          },
-          "bet.undo": ({ context, event, reject }) => {
-            const ledger = undoBet(context, event);
-            if (typeof ledger === "string") return reject([{ type: ledger }]);
-            return { context: ledger };
-          },
+          "bet.place": ({ context, event, reject }) => ledgerOr(placeBet(context, event, boardFor(context)), reject),
+          "bet.undo": ({ context, event, reject }) => ledgerOr(undoBet(context, event), reject),
           // 締切時刻 + 猶予に達したら締める。DO のアラームと、各操作の前の確かめの両方から届く。
           deadline: ({ context, event }) => {
             if (event.now < context.deadline + GRACE_MS) return undefined;

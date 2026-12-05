@@ -14,11 +14,14 @@ export function ChipTray({ live }: { live: boolean }) {
   const lastChip = useAtomValue(atoms.lastChip);
   const undo = useSetAtom(atoms.undoLast);
   const returned = useAtomValue(atoms.returned);
-  const teamId = useAtomValue(atoms.me)?.teamId;
-  // 却下されたチップと、つなぎ直しで届いていなかったチップは、カードから手元へ飛ばして戻す
+  const clearReturned = useSetAtom(atoms.returned);
+  // 却下されたチップと、つなぎ直しで届いていなかったチップは、カードから手元へ飛ばして戻す。
+  // 1回だけの知らせなので、飛ばしたら空にする（描き直しや、次の曲で出し直したときに繰り返さない）
   useEffect(() => {
-    if (returned && teamId) for (const chip of returned.chips) flyBack({ ...chip, teamId });
-  }, [returned, teamId]);
+    if (returned.length === 0) return;
+    for (const chip of returned) flyBack(chip);
+    clearReturned([]);
+  }, [returned, clearReturned]);
   return (
     <footer className="tray">
       <p className="tray-info">
@@ -56,9 +59,9 @@ export function ChipTray({ live }: { live: boolean }) {
           className="undo"
           isDisabled={!live || !lastChip}
           onPress={() => {
-            if (!lastChip) return;
-            flyBack(lastChip);
-            undo();
+            // 締切を過ぎたなどで外せなかったときは、飛ばさない
+            const undone = undo();
+            if (undone) flyBack(undone);
           }}
         >
           取り消し
