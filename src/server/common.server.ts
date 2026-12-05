@@ -1,4 +1,4 @@
-import type { Log } from "./log";
+import type { Log } from "./log.server";
 
 /** サーバー関数の中身は小さいので 16KB まで */
 export const SERVER_FN_MAX_BYTES = 16 * 1024;

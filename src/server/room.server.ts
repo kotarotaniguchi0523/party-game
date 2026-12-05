@@ -5,7 +5,7 @@ import { dataVersion, datasets } from "virtual:datasets";
 import type { Dataset } from "../shared/dataset";
 import { ClientMessageSchema, CLOSE_REFUSED, type JoinRoomResult, type RoomPeek } from "../shared/protocol";
 import type { Settings } from "../shared/rules";
-import { makeLog, requestIdOf } from "./log";
+import { makeLog, requestIdOf } from "./log.server";
 import { type Outgoing, RoomCore, type RoomCoreDeps, type SavedRoom } from "./room-core";
 
 type Stored = { saved: SavedRoom; touchedAt: number };

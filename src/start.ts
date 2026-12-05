@@ -1,7 +1,7 @@
 import { createCsrfMiddleware, createMiddleware, createStart } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
-import { decorate, logResponse, serverFnRejection } from "./server/common";
-import { makeLog, requestIdOf } from "./server/log";
+import { decorate, logResponse, serverFnRejection } from "./server/common.server";
+import { makeLog, requestIdOf } from "./server/log.server";
 
 // 画面とサーバー関数に共通でかける: リクエスト ID、1 リクエスト 1 行のログ、見出し、サーバー関数の大きさと連打の制限
 const common = createMiddleware().server(async ({ next, request, pathname, handlerType }) => {

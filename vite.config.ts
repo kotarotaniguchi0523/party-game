@@ -33,5 +33,7 @@ export default defineConfig({
   lint: {
     ignorePatterns: ["src/routeTree.gen.ts", ".agents/**", ".claude/**"],
     options: { typeAware: true, typeCheck: true },
+    // 型だけの import には type を付ける（Start はサーバーのコードが画面に混ざるため verbatimModuleSyntax を使わない）
+    rules: { "typescript/consistent-type-imports": "error" },
   },
 });

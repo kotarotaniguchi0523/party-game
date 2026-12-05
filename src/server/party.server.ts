@@ -1,8 +1,8 @@
 import { routePartykitRequest } from "partyserver";
 import { RoomCodeSchema } from "../shared/rules";
 import * as v from "valibot";
-import { rateLimited } from "./common";
-import { makeLog, requestIdOf } from "./log";
+import { rateLimited } from "./common.server";
+import { makeLog, requestIdOf } from "./log.server";
 
 /**
  * /parties/{party}/{name} の WebSocket をルームの Durable Object へつなぐ。

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { createLogger, serializeError } from "../src/server/log";
+import { createLogger, serializeError } from "../src/server/log.server";
 
 afterEach(() => vi.restoreAllMocks());
 

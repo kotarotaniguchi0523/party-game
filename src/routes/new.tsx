@@ -3,7 +3,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { Button } from "react-aria-components";
 import { SettingsFields } from "../components/SettingsFields";
-import { createRoom } from "../server/rooms";
+import { createRoom } from "../server/rooms.functions";
 import { DEFAULT_SETTINGS } from "../shared/rules";
 
 export const Route = createFileRoute("/new")({

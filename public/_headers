@@ -1,4 +1,4 @@
-# 静的ファイルの見出し。Worker を通らない応答には src/server/common.ts の SECURITY_HEADERS が付かないので、ここで同じものを付ける。
+# 静的ファイルの見出し。Worker を通らない応答には src/server/common.server.ts の SECURITY_HEADERS が付かないので、ここで同じものを付ける。
 
 /*
   Strict-Transport-Security: max-age=15552000; includeSubDomains

@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import * as v from "valibot";
 import { JoinRoomInputSchema, type JoinRoomResult, type PeekRoomResult } from "../shared/protocol";
 import { RoomCodeSchema, SettingsSchema } from "../shared/rules";
-import { roomOf } from "./room";
+import { roomOf } from "./room.server";
 
 // 32 ビットから割った余りなら、番号ごとの出やすさの差は無視できる（16 ビットだと 0〜5535 が出やすい）
 const randomCode = () => String(crypto.getRandomValues(new Uint32Array(1))[0]! % 10_000).padStart(4, "0");

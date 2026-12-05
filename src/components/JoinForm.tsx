@@ -7,7 +7,7 @@ import { unlockAudio } from "../client/effects/sound";
 import { savePass } from "../client/pass";
 import type { JoinRoomResult, Pass, PeekRoomResult, RoomPeek } from "../shared/protocol";
 import { NicknameSchema, RoomCodeSchema } from "../shared/rules";
-import { joinRoom, peekRoom } from "../server/rooms";
+import { joinRoom, peekRoom } from "../server/rooms.functions";
 import { NicknameField, TeamRadio } from "./MemberFields";
 
 /** 参加できなかった理由ごとの文言。 */

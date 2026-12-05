@@ -47,7 +47,7 @@ Workers Free プランの範囲だけで動かす前提の設定です。操作�
 ```
 
 - リクエスト ID は Cloudflare の Ray ID（`cf-ray`）で、応答の `x-request-id` にも付きます。手元の開発では UUID です。問い合わせを受けたら、この ID でログを検索します。
-- ルームの Durable Object（`src/server/room.ts`）も `makeLog`（`src/server/log.ts`）で同じ項目のロガーを作ります。ログを書くのは 2 か所だけです。参加証が合わないかルームがない WebSocket の接続を断ったとき（`warn` の `room connection refused`。`requestId` は接続のリクエストの `cf-ray`、項目は `room` と `reason`。参加証は書かない）と、使われなくなったルームを同じ部屋番号で作り直したとき（`info` の `room replaced`、項目は `room` と前のルームの `phase`）です。サーバー関数から呼ぶ RPC（`create`、`peek`、`join`）には `requestId` を渡していないので、`room replaced` の `requestId` はその場で作った UUID です。サーバー関数のログ（`room created`、`room join`）とは `room` で突き合わせます。
+- ルームの Durable Object（`src/server/room.server.ts`）も `makeLog`（`src/server/log.server.ts`）で同じ項目のロガーを作ります。ログを書くのは 2 か所だけです。参加証が合わないかルームがない WebSocket の接続を断ったとき（`warn` の `room connection refused`。`requestId` は接続のリクエストの `cf-ray`、項目は `room` と `reason`。参加証は書かない）と、使われなくなったルームを同じ部屋番号で作り直したとき（`info` の `room replaced`、項目は `room` と前のルームの `phase`）です。サーバー関数から呼ぶ RPC（`create`、`peek`、`join`）には `requestId` を渡していないので、`room replaced` の `requestId` はその場で作った UUID です。サーバー関数のログ（`room created`、`room join`）とは `room` で突き合わせます。
 - `error` は Issues に載ります。利用者の操作ミス（4xx）は `warn` にして、Issues を埋めないようにします。
 - パスだけを書き、クエリ（GET のサーバー関数の `?payload=`）は書きません。個人情報、参加証、機密値もログに入れないでください。
 

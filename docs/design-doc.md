@@ -8,7 +8,7 @@ Dec 4, 2026 · @谷口昂太郎
 
 > **実装に合わせて更新（12/4）: Hono をやめ PartyServer の routePartykitRequest で受ける、ほか**
 >
-> - WebSocket は Hono と hono-party を使わず、`src/server/party.ts` から PartyServer の `routePartykitRequest` を直接呼んで受ける。
+> - WebSocket は Hono と hono-party を使わず、`src/server/party.server.ts` から PartyServer の `routePartykitRequest` を直接呼んで受ける。
 > - 参加証は WebSocket の URL のクエリ（`?memberId=&token=`）で送り、ルームが `onConnect` で確かめる。合わなければ 4001 で閉じる。
 > - メッセージはスナップショット方式にした。賭け以外が変わるたびに、同じ `room.snapshot` を全員に配る。
 > - 音は @pixi/sound を使わず、Web Audio でその場で作る。PixiJS 8 はコインの雨のときだけ遅れて読み込む。
@@ -38,7 +38,7 @@ flowchart LR
   CLI["手元の PC（データの検査と cf CLI）"]
   subgraph Worker["Cloudflare Worker（1つ）"]
     Entry["src/server.ts（入口、パスで振り分ける）"]
-    Party["src/server/party.ts（routePartykitRequest、/parties/*）"]
+    Party["src/server/party.server.ts（routePartykitRequest、/parties/*）"]
     Start["TanStack Start（共通のミドルウェア、画面、サーバー関数）"]
     subgraph DO["Room（Durable Object、ルームごと）"]
       Core["RoomCore（ルームとデモの機械、賭けの台帳）"]
@@ -61,9 +61,9 @@ flowchart LR
   WB -->|公開| Worker
 ```
 
-- **Worker は1つ:** 入口は自前の `src/server.ts` で、パスで振り分けるだけにする。`/parties/*`（WebSocket）は `src/server/party.ts` の `routeParty` が PartyServer の `routePartykitRequest` でルームの Durable Object へつなぎ、残りはすべて TanStack Start に渡す。ルームを作る、のぞく、参加するは TanStack Start のサーバー関数で受ける。ルームの Durable Object のクラスもここから書き出す。事前生成したページと JS・CSS は静的ファイルとして配るので、Worker のリクエスト数を使わない。データセットはビルドで埋め込み、Worker は R2 を読み書きしないので、R2 のバインディングは要らない。
+- **Worker は1つ:** 入口は自前の `src/server.ts` で、パスで振り分けるだけにする。`/parties/*`（WebSocket）は `src/server/party.server.ts` の `routeParty` が PartyServer の `routePartykitRequest` でルームの Durable Object へつなぎ、残りはすべて TanStack Start に渡す。ルームを作る、のぞく、参加するは TanStack Start のサーバー関数で受ける。ルームの Durable Object のクラスもここから書き出す。事前生成したページと JS・CSS は静的ファイルとして配るので、Worker のリクエスト数を使わない。データセットはビルドで埋め込み、Worker は R2 を読み書きしないので、R2 のバインディングは要らない。
 - **Hibernation:** WebSocket は Hibernation API を使い（`static options = { hibernate: true }`）、待っている間は稼働時間として数えない。
-- **RoomCore を分ける:** 進行のルール（ルームの機械、デモの機械、賭けの台帳、締め切りの確かめ）は Durable Object に依存しない純粋なクラス `RoomCore`（`src/server/room-core.ts`）に置く。時計と ID の作り方は外から渡す。Durable Object（`src/server/room.ts`）は WebSocket と保存とアラームをつなぐ薄い橋にする。こうすると、ルールのテストが Node だけで速く回る（9章）。
+- **RoomCore を分ける:** 進行のルール（ルームの機械、デモの機械、賭けの台帳、締め切りの確かめ）は Durable Object に依存しない純粋なクラス `RoomCore`（`src/server/room-core.ts`）に置く。時計と ID の作り方は外から渡す。Durable Object（`src/server/room.server.ts`）は WebSocket と保存とアラームをつなぐ薄い橋にする。こうすると、ルールのテストが Node だけで速く回る（9章）。
 - **端末は表示に専念:** 端末は届いた局面を Jotai に入れて画面を出す。払い戻しはサーバーが計算して残高に入れ、端末は同じ式（`src/shared/payout.ts`）で、開示の局面に載った正解ワードから開示の結果の表示を作る。演出は端末の中で完結し、サーバーを通るのは参加、局面の切り替え、タップ1回ごとの賭けだけ。
 
 ### 呼び出しの分け方（12/4）
@@ -72,10 +72,10 @@ flowchart LR
 
 | 呼び出し | 受け口 | 理由 |
 | --- | --- | --- |
-| ルームを作る、のぞく、参加する（画面からの POST） | TanStack Start のサーバー関数（`src/server/rooms.ts` の `createRoom`、`peekRoom`、`joinRoom`） | 画面のコードから関数として呼べ、引数と戻り値に型が付く。URL と呼び出しの型を別に保たなくてよい |
+| ルームを作る、のぞく、参加する（画面からの POST） | TanStack Start のサーバー関数（`src/server/rooms.functions.ts` の `createRoom`、`peekRoom`、`joinRoom`） | 画面のコードから関数として呼べ、引数と戻り値に型が付く。URL と呼び出しの型を別に保たなくてよい |
 | データセットを上げる、一覧を見る、消す | アプリには作らない。手元から `cf r2 objects put`、`list`、`delete` で R2 を直接操作する | 上げるのは自分1人で、手元の PC からだけ。アプリに口と認証を作らない（12/4 決定） |
 | 再ビルドと公開 | Cloudflare の GitHub 連携（Workers Builds）。main にマージすると本番へ出る。出し直すときは Workers Build を再実行する | アプリから起動する口は作らない |
-| ルームの WebSocket | `src/server/party.ts` の `routeParty`（PartyServer の `routePartykitRequest`、`/parties/room/{code}`） | PartyServer の公式の関数を入口から直接呼べば足りるので、Hono は置かない（12/4 決定） |
+| ルームの WebSocket | `src/server/party.server.ts` の `routeParty`（PartyServer の `routePartykitRequest`、`/parties/room/{code}`） | PartyServer の公式の関数を入口から直接呼べば足りるので、Hono は置かない（12/4 決定） |
 | 賭け、司会者の操作 | WebSocket のメッセージ | 変えない |
 
 - **POST を明示する:** サーバー関数の既定は GET で、GET は中身を URL の `?payload=` に載せる。作る、のぞく、参加するは `createServerFn({ method: "POST" })` にする。違うメソッドで来ると 405 になる。
@@ -83,20 +83,20 @@ flowchart LR
 - **Durable Object へは `cloudflare:workers` から:** サーバー関数の中では `import { env } from "cloudflare:workers"` でルームの Durable Object に届く。PartyServer の `getServerByName` で部屋番号のスタブを取り、RPC で `create`、`peek`、`join` を呼ぶ。
 
 ```ts
-// src/server/rooms.ts（抜粋）
+// src/server/rooms.functions.ts（抜粋）
 import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
 import { getServerByName } from "partyserver";
-import { JoinRoomInputSchema, type JoinRoomResult } from "../shared/protocol";
+import { JoinRoomInputSchema } from "../shared/protocol";
 import { SettingsSchema } from "../shared/rules";
-import type { Room } from "./room";
+import type { Room } from "./room.server";
 
 const roomOf = (code: string) => getServerByName(env.ROOM as DurableObjectNamespace<Room>, code);
 
 /** ルームを作り、4桁の部屋番号を返す。 */
 export const createRoom = createServerFn({ method: "POST" })
   .validator(SettingsSchema)
-  .handler(async ({ data, context }): Promise<{ code: string }> => {
+  .handler(async ({ data, context }) => {
     for (let i = 0; i < CODE_TRIES; i++) {
       const code = randomCode();
       const room = await roomOf(code);
@@ -111,7 +111,7 @@ export const createRoom = createServerFn({ method: "POST" })
 /** ニックネームとチームを登録して、参加証を受け取る。ゲームが始まっていれば断られる。 */
 export const joinRoom = createServerFn({ method: "POST" })
   .validator(JoinRoomInputSchema)
-  .handler(async ({ data: { code, ...member }, context }): Promise<JoinRoomResult> => {
+  .handler(async ({ data: { code, ...member }, context }) => {
     const room = await roomOf(code);
     const result = await room.join(member);
     context.log.info("room join", { room: code, result: "error" in result ? result.error : "joined" });
@@ -124,15 +124,15 @@ export const joinRoom = createServerFn({ method: "POST" })
 
 ### 入口と WebSocket（12/4）
 
-入口の `src/server.ts` はパスで振り分けるだけにする。`/parties/*` は `src/server/party.ts` の `routeParty` に渡し、残りはすべて TanStack Start に渡す。Hono は使わない。画面とサーバー関数に共通でかけるものは、TanStack Start の `src/start.ts` のミドルウェアに置く（下の「共通のミドルウェア」）。
+入口の `src/server.ts` はパスで振り分けるだけにする。`/parties/*` は `src/server/party.server.ts` の `routeParty` に渡し、残りはすべて TanStack Start に渡す。Hono は使わない。画面とサーバー関数に共通でかけるものは、TanStack Start の `src/start.ts` のミドルウェアに置く（下の「共通のミドルウェア」）。
 
 ```ts
 // src/server.ts
 import handler from "@tanstack/react-start/server-entry";
-import { routeParty } from "./server/party";
+import { routeParty } from "./server/party.server";
 
 // ルームの Durable Object。cloudflare.config.ts の exports と同じ名前で書き出す
-export { Room } from "./server/room";
+export { Room } from "./server/room.server";
 
 export default {
   fetch(request, env) {
@@ -145,12 +145,12 @@ export default {
 ```
 
 ```ts
-// src/server/party.ts
+// src/server/party.server.ts
 import { routePartykitRequest } from "partyserver";
 import { RoomCodeSchema } from "../shared/rules";
 import * as v from "valibot";
-import { rateLimited } from "./common";
-import { makeLog, requestIdOf } from "./log";
+import { rateLimited } from "./common.server";
+import { makeLog, requestIdOf } from "./log.server";
 
 export async function routeParty(request: Request, env: Env): Promise<Response> {
   const response = await routePartykitRequest(request, env, {
@@ -187,8 +187,8 @@ function isSameOrigin(request: Request): boolean {
 // src/start.ts
 import { createCsrfMiddleware, createMiddleware, createStart } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
-import { decorate, logResponse, serverFnRejection } from "./server/common";
-import { makeLog, requestIdOf } from "./server/log";
+import { decorate, logResponse, serverFnRejection } from "./server/common.server";
+import { makeLog, requestIdOf } from "./server/log.server";
 
 // 画面とサーバー関数に共通でかける: リクエスト ID、1 リクエスト 1 行のログ、見出し、サーバー関数の大きさと連打の制限
 const common = createMiddleware().server(async ({ next, request, pathname, handlerType }) => {
@@ -225,7 +225,7 @@ export const startInstance = createStart(() => ({
 ```
 
 ```ts
-// src/server/common.ts（抜粋）
+// src/server/common.server.ts（抜粋）
 export const SERVER_FN_MAX_BYTES = 16 * 1024;
 
 // 静的ファイルは Worker を通らないので、同じものを public/_headers でも付ける
@@ -269,7 +269,7 @@ export function logResponse(log: Log, fields: { method: string; path: string; st
 - **止めるときは Response を投げる:** 413 と 429 は、見出しとリクエスト ID を付けた Response を `throw` して返す。Start はミドルウェアから投げられた Response をそのまま応答にする（start-server-core 1.169.45 の `createStartHandler`）。
 - **連打対策の数え方:** `API_RATE_LIMITER` は `cloudflare.config.ts` で接続元の IP ごとに 60 秒 600 回にしている。会場の Wi-Fi では全員が同じ IP になるので多めにしてある。WebSocket の接続も、入口の `onBeforeConnect` で同じ `rateLimited` を通す。
 - **ログの重さは状態の番号で:** Start はサーバー関数の中で投げた例外を 500 の応答に変えるので、ミドルウェアの catch には来ない。1行のログは 5xx を `error`、4xx を `warn`、ほかを `info` で書く。
-- **context は handler まで届く:** `next({ context: { requestId, log } })` で入れた値は、サーバー関数の handler の `context` で読める（`rooms.ts` の `context.log`）。型は生成される `src/routeTree.gen.ts` が `startInstance` から付ける。
+- **context は handler まで届く:** `next({ context: { requestId, log } })` で入れた値は、サーバー関数の handler の `context` で読める（`rooms.functions.ts` の `context.log`）。型は生成される `src/routeTree.gen.ts` が `startInstance` から付ける。
 - **静的ファイルには届かない:** 事前生成した HTML と JS・CSS は Worker を通らずに配られるので、このミドルウェアはかからない。そちらの見出しは `public/_headers` で同じものを付ける。
 - **WebSocket にも届かない:** `/parties/*` は入口で `routeParty` に渡すので、Start のミドルウェアを通らない。接続の確かめは `routePartykitRequest` の `onBeforeConnect` でする。
 
@@ -278,7 +278,7 @@ export function logResponse(log: Log, fields: { method: string; path: string; st
 どのリクエストのログも、同じリクエスト ID で1本につながるようにする。
 
 ```ts
-// src/server/log.ts（抜粋。createLogger は同じファイルにあり、JSON のオブジェクトで出す）
+// src/server/log.server.ts（抜粋。createLogger は同じファイルにあり、JSON のオブジェクトで出す）
 
 /** 端末が好きな値を名乗れないよう、外から来た X-Request-Id は読まない。手元の開発で cf-ray がなければ UUID。 */
 export const requestIdOf = (request: Request): string => request.headers.get("cf-ray") ?? crypto.randomUUID();
@@ -304,17 +304,17 @@ Hono をやめたあと、PR #1 と前の案の仕組みをどこに置くかを
 
 | 仕組み | 残すか | 置き場所 | 理由と注意 |
 | --- | --- | --- | --- |
-| リクエスト ID | 残す | `src/start.ts` の共通のミドルウェア（`requestIdOf` は `src/server/log.ts`） | `cf-ray` から作る。応答に `x-request-id` を付ける |
-| 1リクエスト1行のログ | 残す | 同上（`logResponse` は `src/server/common.ts`） | `createLogger` で、メソッド、パス、状態、かかった時間を書く。5xx は `error`、4xx は `warn`。Response でない例外は中身を書いてから投げ直す |
-| セキュリティの見出し | 残す | 同上（`SECURITY_HEADERS` は `src/server/common.ts`）。静的ファイルは `public/_headers` | nosniff、X-Frame-Options SAMEORIGIN、HSTS を付ける。Referrer-Policy は CSRF 対策の手がかりを残すため `strict-origin-when-cross-origin`。CSP は初版は付けない |
+| リクエスト ID | 残す | `src/start.ts` の共通のミドルウェア（`requestIdOf` は `src/server/log.server.ts`） | `cf-ray` から作る。応答に `x-request-id` を付ける |
+| 1リクエスト1行のログ | 残す | 同上（`logResponse` は `src/server/common.server.ts`） | `createLogger` で、メソッド、パス、状態、かかった時間を書く。5xx は `error`、4xx は `warn`。Response でない例外は中身を書いてから投げ直す |
+| セキュリティの見出し | 残す | 同上（`SECURITY_HEADERS` は `src/server/common.server.ts`）。静的ファイルは `public/_headers` | nosniff、X-Frame-Options SAMEORIGIN、HSTS を付ける。Referrer-Policy は CSRF 対策の手がかりを残すため `strict-origin-when-cross-origin`。CSP は初版は付けない |
 | 中身の大きさの上限 | 残す | 同上。サーバー関数の POST だけ | Content-Length が 16KB を超えるか、ないときは 413。読む前に止める |
-| 連打対策（`API_RATE_LIMITER`） | 残す | 同上。サーバー関数と、`src/server/party.ts` の `onBeforeConnect`（WebSocket の接続） | PR #1 の処理とバインディングを移す。接続元の IP ごとに 60 秒 600 回まで。バインディングの障害では止めずに通す。ルームを作るたびに Durable Object を使うので、無料枠を守るために残す |
+| 連打対策（`API_RATE_LIMITER`） | 残す | 同上。サーバー関数と、`src/server/party.server.ts` の `onBeforeConnect`（WebSocket の接続） | PR #1 の処理とバインディングを移す。接続元の IP ごとに 60 秒 600 回まで。バインディングの障害では止めずに通す。ルームを作るたびに Durable Object を使うので、無料枠を守るために残す |
 | CSRF の対策 | 残す | `createCsrfMiddleware`。サーバー関数だけ | 下の「CSRF の対策」 |
-| Origin の確認 | 残す | `src/server/party.ts` の `onBeforeConnect` | CSRF の対策は WebSocket の接続を見ないため。Origin がない接続も断る |
+| Origin の確認 | 残す | `src/server/party.server.ts` の `onBeforeConnect` | CSRF の対策は WebSocket の接続を見ないため。Origin がない接続も断る |
 | 部屋番号の形の確認 | 足す | 同上 | 4桁の数字でなければ、ルームの Durable Object を起こさずに 404 にする |
-| WebSocket でない `/parties/*` を断る | 足す | `src/server/party.ts` の `onBeforeRequest` | ルームの Durable Object を起こさずに 404 にする |
+| WebSocket でない `/parties/*` を断る | 足す | `src/server/party.server.ts` の `onBeforeRequest` | ルームの Durable Object を起こさずに 404 にする |
 | `/api/health`、`/api/client-errors` | 外す |  | 12/4 決定。端末のエラーを集める口はなくなる |
-| Hono と hono-party（requestId、secureHeaders、bodyLimit、`@hono/structured-logger`、`onError`、`notFound` などのミドルウェアも） | 外す |  | Hono は使わない（12/4 決定）。役目は上の行の TanStack Start のミドルウェアと `src/server/party.ts` が持つ |
+| Hono と hono-party（requestId、secureHeaders、bodyLimit、`@hono/structured-logger`、`onError`、`notFound` などのミドルウェアも） | 外す |  | Hono は使わない（12/4 決定）。役目は上の行の TanStack Start のミドルウェアと `src/server/party.server.ts` が持つ |
 
 ### CSRF の対策
 
@@ -770,7 +770,7 @@ stateDiagram-v2
 
 ## 7. XState v6 で書くときの方針
 
-- **RoomCore に閉じ込める:** ルームの機械（`room-machine.ts`）、デモの機械（`demo-machine.ts`）、賭けの台帳（`room-ledger.ts`）を `RoomCore`（`room-core.ts`）が持つ。actor は作らず、`transition` で次の状態を求める純粋な作りにする。Durable Object（`room.ts`）はメッセージを受けて `core.handle()` を呼び、返ってきたメッセージを配り、保存するだけにする。時計と ID の作り方は注入し、テストでは偽の時計を渡す。
+- **RoomCore に閉じ込める:** ルームの機械（`room-machine.ts`）、デモの機械（`demo-machine.ts`）、賭けの台帳（`room-ledger.ts`）を `RoomCore`（`room-core.ts`）が持つ。actor は作らず、`transition` で次の状態を求める純粋な作りにする。Durable Object（`room.server.ts`）はメッセージを受けて `core.handle()` を呼び、返ってきたメッセージを配り、保存するだけにする。時計と ID の作り方は注入し、テストでは偽の時計を渡す。
 - **遷移は関数で書く:** `{ target, context }` を返す関数で書く。v6 では `assign` や文字列の遷移先がないので、v5 の例はそのまま使えない。配信は機械の中では出さず、RoomCore が遷移のあとの状態から作って返す（全員への `room.snapshot`、賭けの結果、司会者への却下）。
 - **行き先は書いたとおりに:** 分かれる遷移は `if` で分け、分かれた先ごとに違う状態へ移す。テストで、どの分かれ道を通ったかが状態で見分けられるようにするため（9章）。
 - **形は1か所:** メッセージ、参加証、設定、データセットの形は Valibot で1か所に定義し（`src/shared/protocol.ts`、`rules.ts`、`dataset.ts`）、ルームが受けるメッセージの検査、サーバー関数の引数、データセットの検査で同じものを使う。機械のイベントの型は XState の `types` で書く。
@@ -988,7 +988,7 @@ PR #1 は取り下げ、このブランチに置き換えた。このブラン�
 | PR #1 との違い | どうしたか |
 | --- | --- |
 | 画面（PR #1 は静的 HTML） | TanStack Start の画面を配る。入口の `src/server.ts` は `/parties/*` を `routeParty` に、残りを TanStack Start に渡す |
-| PR #1 の Hono、`/api/health`、`/api/client-errors` | 消した（12/4 決定）。ロガーと連打対策のバインディングは、TanStack Start のミドルウェアと `src/server/party.ts` で使う |
+| PR #1 の Hono、`/api/health`、`/api/client-errors` | 消した（12/4 決定）。ロガーと連打対策のバインディングは、TanStack Start のミドルウェアと `src/server/party.server.ts` で使う |
 | Durable Object | ルームの Durable Object を足した（`cloudflare.config.ts` の `exports` の `Room`、SQLite）。バインディングは `ROOM` |
 | デプロイの道具（PR #1 は `cf`） | `cf` にそろえ、Wrangler の設定ファイルは使わない（12/4）。`@cloudflare/vite-plugin` が `cloudflare.config.ts` を直接読む。本番は `vp run build`（中で `cf build`）のあと `cf deploy --prebuilt`。検証は `vp build --mode staging` のあと `cf deploy --prebuilt --mode staging`（`cf build` と `cf deploy` は TanStack Start の構成に `--mode` を渡せないため。`vp run deploy:staging` がこの2つを続けて行う） |
 | 公開（PR #1 は GitHub Actions の Deploy） | Cloudflare の GitHub 連携（Workers Builds）にした。main に入ると本番へ出る。ビルドのコマンドは `pnpm install --frozen-lockfile && pnpm exec vp run build`、デプロイのコマンドは `pnpm exec cf deploy --prebuilt`（`docs/cloudflare.md`） |
@@ -1011,11 +1011,11 @@ src/
     pass.ts            参加証を localStorage に置く
     effects/           演出（coins.ts は PixiJS のコインの雨、flight.ts はチップが飛ぶ動き、sound.ts は Web Audio の効果音）
   server/
-    party.ts           /parties/* を routePartykitRequest でルームへつなぐ
-    common.ts          見出し、大きさと連打の制限、1行のログ
-    log.ts             ロガーとリクエスト ID
-    rooms.ts           サーバー関数（createRoom、peekRoom、joinRoom）
-    room.ts            Room（Durable Object）。RoomCore への橋
+    party.server.ts    /parties/* を routePartykitRequest でルームへつなぐ
+    common.server.ts   見出し、大きさと連打の制限、1行のログ
+    log.server.ts      ロガーとリクエスト ID
+    rooms.functions.ts サーバー関数（createRoom、peekRoom、joinRoom）
+    room.server.ts     Room（Durable Object）。RoomCore への橋
     room-core.ts       RoomCore（ルールの核。I/O を持たない）
     room-machine.ts    ルームの機械（XState v6）
     demo-machine.ts    デモの機械
