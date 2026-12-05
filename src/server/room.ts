@@ -34,6 +34,8 @@ export class Room extends Server<Env> {
 
   #core: RoomCore | null = null;
   #touchedAt = 0;
+  /** 端末に送る `room.data` の文字列。ルームのデータは変わらないので、1回だけ作る。 */
+  #dataText: string | undefined;
   /** いま入れてあるアラームの時刻。起きた直後は分からないので undefined にし、最初の保存で1回入れ直す。 */
   #alarmAt: number | null | undefined;
 
@@ -43,7 +45,9 @@ export class Room extends Server<Env> {
     const data = this.ctx.storage.kv.get<StoredData>("data");
     // データを一緒に置いていないルーム（置くようにする前に作ったもの）は続けない
     if (!stored || !data) return;
-    this.#core = RoomCore.restore(depsFor(data.datasets), stored.saved);
+    // いまの版で作ったルームは、読み込み済みのデータ（とそこから作った機械）を使い回す
+    const own = data.version === dataVersion ? datasets : data.datasets;
+    this.#core = RoomCore.restore(depsFor(own), stored.saved);
     this.#touchedAt = stored.touchedAt;
   }
 
@@ -66,7 +70,7 @@ export class Room extends Server<Env> {
     }
     connection.setState(who);
     // 盤面を描くデータを局面より先に送る
-    connection.send(JSON.stringify(this.#core.data()));
+    connection.send((this.#dataText ??= JSON.stringify(this.#core.data())));
     connection.send(JSON.stringify(this.#core.snapshot()));
   }
 
@@ -97,6 +101,7 @@ export class Room extends Server<Env> {
     // いま入っているデータセットをこのルームのものとして置く（保存は操作のたびだが、データは作るときだけ）
     this.ctx.storage.kv.put<StoredData>("data", { version: dataVersion, datasets });
     this.#core = RoomCore.create(depsFor(datasets), { code: this.name, settings });
+    this.#dataText = undefined;
     this.#commit([]);
     return true;
   }

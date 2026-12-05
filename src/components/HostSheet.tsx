@@ -116,11 +116,13 @@ function HostActions() {
             </Act>
           )}
           {phase === "lobby" && (
-            <Act action={{ kind: "startGame" }} isDisabled={noMembers}>
-              デモを終了して開始
-            </Act>
+            <>
+              <Act action={{ kind: "startGame" }} isDisabled={noMembers}>
+                デモを終了して開始
+              </Act>
+              {addTeam}
+            </>
           )}
-          {phase === "lobby" && teamCount < MAX_TEAMS && addTeam}
           {phase === "revealed" && undoReveal}
           <Act action={{ kind: "demoEnd" }}>デモ終了</Act>
         </div>
