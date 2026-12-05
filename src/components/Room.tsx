@@ -1,5 +1,6 @@
 import { Provider, useAtomValue } from "jotai/react";
 import { useEffect, useState } from "react";
+import { Button } from "react-aria-components";
 import * as atoms from "../client/atoms";
 import { unlockAudio } from "../client/effects/sound";
 import { openRoom } from "../client/session";
@@ -45,10 +46,22 @@ function Connecting() {
   return <p className="connecting">つないでいます…</p>;
 }
 
+function Unreachable() {
+  return (
+    <div className="stop">
+      <p role="alert">ルームにつながりませんでした。電波のよいところで、もう一度試してください</p>
+      <Button className="button plain" onPress={() => location.reload()}>
+        もう一度つなぐ
+      </Button>
+    </div>
+  );
+}
+
 /** 局面から画面を決める（設計の 6.6）。上の帯と知らせはどの画面にも出す。 */
 function Game() {
   const screen = useAtomValue(atoms.screen);
   const connection = useAtomValue(atoms.connection);
+  if (connection === "unreachable") return <Unreachable />;
   if (!screen) return <Connecting />;
   return (
     <div className="app">

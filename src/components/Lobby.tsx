@@ -57,9 +57,18 @@ export function Lobby() {
         </section>
       </main>
       <footer className="dock">
-        <ChangeTeam />
-        <ChangeNickname />
+        <MemberButtons />
       </footer>
+    </>
+  );
+}
+
+/** チームとニックネームの変更。ロビーと、ロビーから開いたデモで出す。 */
+export function MemberButtons() {
+  return (
+    <>
+      <ChangeTeam />
+      <ChangeNickname />
     </>
   );
 }

@@ -26,6 +26,7 @@ export function ConfirmDialog() {
   const setConfirm = useSetAtom(atoms.confirm);
   const admin = useSetAtom(atoms.admin);
   const busy = useAtomValue(atoms.adminBusy);
+  const live = useAtomValue(atoms.connection) === "live";
   return (
     <CenteredDialog
       role="alertdialog"
@@ -44,7 +45,7 @@ export function ConfirmDialog() {
         <Button className="button plain" onPress={() => setConfirm(null)}>
           やめる
         </Button>
-        <Button className="button primary" isDisabled={busy} onPress={() => action && admin(action)}>
+        <Button className="button primary" isDisabled={busy || !live} onPress={() => action && admin(action)}>
           はい
         </Button>
       </div>

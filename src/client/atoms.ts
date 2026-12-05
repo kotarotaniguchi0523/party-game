@@ -15,7 +15,7 @@ import type { AdminAction, Bet, ClientMessage, RoomView, ServerMessage } from ".
 import { CHIPS, type Chip } from "../shared/rules";
 
 /** 設計の 6.3。参加証を持ってルームの画面に入ったあとの状態だけを持つ。 */
-type Connection = "connecting" | "syncing" | "live" | "reconnecting" | "refused";
+type Connection = "connecting" | "syncing" | "live" | "reconnecting" | "refused" | "unreachable";
 /** 送ったが、まだ返事が来ていない操作。 */
 type PendingOp =
   | { kind: "place"; opId: string; wordId: string; amount: Chip }

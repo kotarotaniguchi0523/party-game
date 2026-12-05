@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import * as atoms from "../client/atoms";
 import type { DemoView, Phase } from "../shared/protocol";
 import { ChipTray } from "./ChipTray";
+import { MemberButtons } from "./Lobby";
 import { useTimeUp } from "./clock";
 import { CoinRain } from "./CoinRain";
 import { RankingTable } from "./RankingTable";
@@ -21,6 +22,8 @@ const NOTE: Partial<Record<Phase | DemoView["phase"], string>> = {
  */
 export function Board() {
   const stage = useAtomValue(atoms.stage)!;
+  // ロビーから開いたデモのあいだも、チームとニックネームは変えられる
+  const phase = useAtomValue(atoms.phase);
   const table = useAtomValue(atoms.table);
   // デモを開けるのは締切時刻のない局面（ロビー、待機、開示のあと）だけなので、デモ中は null
   const deadline = useAtomValue(atoms.deadline) ?? null;
@@ -39,6 +42,11 @@ export function Board() {
         <SongHeading demo={table.demo} title={table.song?.title} artist={table.dataset?.artist.name}>
           {NOTE[stage]}
         </SongHeading>
+        {phase === "lobby" && (
+          <div className="member-row">
+            <MemberButtons />
+          </div>
+        )}
         {stage === "practiceRevealed" && result && <DemoResult deltas={result.deltas} />}
         <CardGrid answers={result?.answers} live={live} />
         {locked && (

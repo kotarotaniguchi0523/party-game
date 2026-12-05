@@ -12,6 +12,7 @@ import {
   RadioGroup,
 } from "react-aria-components";
 import * as atoms from "../client/atoms";
+import type { Dataset } from "../shared/dataset";
 import type { AdminAction, DemoView, Phase } from "../shared/protocol";
 import { MAX_TEAMS, songsLeft } from "../shared/rules";
 import { SettingsFields } from "./SettingsFields";
@@ -248,12 +249,17 @@ function ArtistPicker() {
   );
 }
 
-function SongPicker({ kind, label }: { kind: "showTitle" | "nextSong"; label: string }) {
+function SongPicker(props: { kind: "showTitle" | "nextSong"; label: string }) {
   const { dataset } = useAtomValue(atoms.table);
+  if (!dataset) return <p className="sheet-note">先に歌手を選んでください。</p>;
+  // 曲の ID は歌手ごとに付いている。歌手を変えたら、選びかけの曲は捨てる
+  return <Songs key={dataset.artist.id} dataset={dataset} {...props} />;
+}
+
+function Songs({ dataset, kind, label }: { dataset: Dataset; kind: "showTitle" | "nextSong"; label: string }) {
+  const songs = dataset.songs;
   const playedSongIds = useAtomValue(atoms.playedSongIds)!;
   const [songId, setSongId] = useState<string | null>(null);
-  if (!dataset) return <p className="sheet-note">先に歌手を選んでください。</p>;
-  const songs = dataset.songs;
   const played = new Set(playedSongIds);
   if (songs.every((song) => played.has(song.id)))
     return <p className="sheet-note">この歌手の曲はすべて流しました。歌手を変えるか、終了してください。</p>;
