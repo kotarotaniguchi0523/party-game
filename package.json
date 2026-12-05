@@ -12,7 +12,9 @@
     "tail:staging": "cf observability tail --worker party-game-staging",
     "types": "cf workers types",
     "check-data": "node scripts/check-data.ts",
-    "pull-data": "node scripts/pull-data.ts"
+    "pull-data": "node scripts/pull-data.ts",
+    "vrt": "playwright test -c e2e/playwright.config.ts",
+    "render-assets": "node scripts/render-assets.mjs"
   },
   "dependencies": {
     "@tanstack/react-router": "^1.170.46",
@@ -31,6 +33,7 @@
   "devDependencies": {
     "@cloudflare/vite-plugin": "2.0.0-rc.9",
     "@cloudflare/vitest-plugin": "^1.10.3",
+    "@playwright/test": "1.63.0",
     "@types/node": "^24.19.4",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
