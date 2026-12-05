@@ -41,6 +41,13 @@ const ChipsArb = fc.array(
 const withIds = (list: { teamId: string; amount: number; pending: boolean }[]) =>
   list.map((each, i) => ({ ...each, opId: `p${i}` }));
 
+/** 「チーム 額 [待ち]」の並びを、性質テストの入力の形にする。 */
+const pile = (...list: string[]) =>
+  list.map((each) => {
+    const [teamId = "", amount, pending] = each.split(" ");
+    return { teamId, amount: Number(amount), pending: pending === "待ち" };
+  });
+
 describe("layoutPile", () => {
   it("同じ入力なら同じ置き方になる", () => {
     const chips = [chip("t1", 100), chip("t2", 500), chip("t1", 10), ...many("t3", 50, 9)];
@@ -98,38 +105,15 @@ describe("layoutPile", () => {
           expect(each.y).toBeLessThanOrEqual(0);
         }
       }),
+      {
+        examples: [
+          // 見つかった反例: t6 の列のいちばん上は 10 だが、その下の 500 がはみ出していた
+          [pile("t1 10", "t6 10", "t8 10", "t6 500", "t7 10", "t5 10", "t6 500 待ち", "t6 10")],
+          // 見つかった反例: 置き場所と高さを丸めた分だけはみ出していた
+          [pile("t7 500 待ち", "t8 10", "t1 10", "t3 10", "t7 500", "t2 10", "t7 50", "t6 10", "t7 500")],
+        ],
+      },
     );
-  });
-
-  it("薄いチップのすぐ下に厚いチップがあっても、詰めた山の高さに収まる", () => {
-    // 見つかった反例: t6 の列のいちばん上は 10 だが、その下の 500 がはみ出していた
-    const thin = [
-      chip("t1", 10),
-      chip("t6", 10),
-      chip("t8", 10),
-      chip("t6", 500),
-      chip("t7", 10),
-      chip("t5", 10),
-      chip("t6", 500, true),
-      chip("t6", 10),
-    ];
-    // 見つかった反例: 置き場所と高さを丸めた分だけはみ出していた
-    const rounded = [
-      chip("t7", 500, true),
-      chip("t8", 10),
-      chip("t1", 10),
-      chip("t3", 10),
-      chip("t7", 500),
-      chip("t2", 10),
-      chip("t7", 50),
-      chip("t6", 10),
-      chip("t7", 500),
-    ];
-    for (const chips of [thin, rounded]) {
-      for (const each of layoutPile(chips, TEAMS).chips) {
-        expect(each.y + each.h).toBeLessThanOrEqual(CARD_BUDGET.height + 1e-9);
-      }
-    }
   });
 
   it("1〜3チームの山はカードの幅の 1/3 ほどの大きさで、カードの横の辺から少しはみ出すだけ", () => {

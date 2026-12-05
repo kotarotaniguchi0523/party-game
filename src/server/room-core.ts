@@ -159,17 +159,22 @@ export class RoomCore {
     core.tokens = saved.tokens;
     core.version = saved.version;
     // 締め切るより前に覚える。戻すときに締めた分は書く
-    core.saved = { room, demo, tokens: core.tokens, version: core.version };
+    core.saved = core.durable();
     core.pending = core.deadline();
     return core;
   }
 
+  /** 保存に入るもの。どれも書き換えずに作り直すので、同じものかどうかで変わったかが分かる。 */
+  private durable(): Durable {
+    const { room, demo, tokens, version } = this;
+    return { room, demo, tokens, version };
+  }
+
   save(): SavedRoom {
-    const { machine, room, demo, tokens, version } = this;
-    this.saved = { room, demo, tokens, version };
+    const { room, demo, tokens, version } = (this.saved = this.durable());
     return {
       version,
-      room: machine.getPersistedSnapshot(room),
+      room: this.machine.getPersistedSnapshot(room),
       demo: demo && demoMachine.getPersistedSnapshot(demo),
       tokens,
     };
