@@ -63,7 +63,7 @@ flowchart LR
 - **Worker は1つ:** 入口は自前の `src/server.ts` で、パスで振り分けるだけにする。`/parties/*`（WebSocket）は `src/server/party.ts` の `routeParty` が PartyServer の `routePartykitRequest` でルームの Durable Object へつなぎ、残りはすべて TanStack Start に渡す。ルームを作る、のぞく、参加するは TanStack Start のサーバー関数で受ける。ルームの Durable Object のクラスもここから書き出す。事前生成したページと JS・CSS は静的ファイルとして配るので、Worker のリクエスト数を使わない。データセットはビルドで埋め込み、Worker は R2 を読み書きしないので、R2 のバインディングは要らない。
 - **Hibernation:** WebSocket は Hibernation API を使い（`static options = { hibernate: true }`）、待っている間は稼働時間として数えない。
 - **RoomCore を分ける:** 進行のルール（ルームの機械、デモの機械、賭けの台帳、締め切りの確かめ）は Durable Object に依存しない純粋なクラス `RoomCore`（`src/server/room-core.ts`）に置く。時計と ID の作り方は外から渡す。Durable Object（`src/server/room.ts`）は WebSocket と保存とアラームをつなぐ薄い橋にする。こうすると、ルールのテストが Node だけで速く回る（9章）。
-- **端末は表示に専念:** 端末は届いた局面を Jotai に入れて画面を出す。払い戻しの計算はサーバーがし、結果を局面に載せて配る。演出は端末の中で完結し、サーバーを通るのは参加、局面の切り替え、タップ1回ごとの賭けだけ。
+- **端末は表示に専念:** 端末は届いた局面を Jotai に入れて画面を出す。払い戻しはサーバーが計算して残高に入れ、端末は同じ式（`src/shared/payout.ts`）で開示の結果の表示を作る。演出は端末の中で完結し、サーバーを通るのは参加、局面の切り替え、タップ1回ごとの賭けだけ。
 
 ### 呼び出しの分け方（12/4）
 
@@ -118,7 +118,7 @@ export const joinRoom = createServerFn({ method: "POST" })
   });
 ```
 
-- **部屋番号:** 4桁の数字を乱数で引き、使われていれば引き直す（5回まで）。閉じたルームと、12時間操作のないルームの番号は使い直してよく、そのときは前のルームの接続を 4001 で閉じて作り直す。
+- **部屋番号:** 4桁の数字を乱数で引き、使われていれば引き直す（5回まで）。閉じたルーム、12時間操作のないルーム、誰も入らないまま10分たったルームの番号は使い直してよく、そのときは前のルームの接続を 4001 で閉じて作り直す。
 - **のぞく:** `peekRoom` は、参加する前にチームを選ぶため、局面とチームごとの人数を返す。ルームがなければ `notFound`。
 
 ### 入口と WebSocket（12/4）
@@ -381,7 +381,7 @@ atom はすべて `src/client/atoms.ts` の1つのファイルに置き、ほか
 | atom | 種類 | 中身 |
 | --- | --- | --- |
 | `atoms.data` | 元の値 | この端末に入っているデータセットとその版（`virtual:datasets` から） |
-| `atoms.snapshot` | 元の値 | サーバーが送った局面（`room.snapshot` の `view`。局面、版番号、チームと残高、メンバー、全チームの賭け、締切時刻、開示の結果、デモ） |
+| `atoms.snapshot` | 元の値 | サーバーが送った局面（`room.snapshot` の `view`。局面、版番号、チームと残高、メンバー、全チームの賭け、締切時刻、デモ） |
 | `atoms.myId` | 元の値 | この端末のメンバーの ID（参加証から） |
 | `atoms.clockOffset` | 元の値 | サーバーの時計とのずれ（`serverNow` から測る） |
 | `atoms.connection` | 元の値 | つながりの状態（6.3） |
@@ -394,7 +394,7 @@ atom はすべて `src/client/atoms.ts` の1つのファイルに置き、ほか
 | `atoms.outbox` | 元の値 | サーバーへの送り口（つないだときに差し替える） |
 | `atoms.phase`、`atoms.version`、`atoms.deadline` など | 作る値（`selectAtom`） | 局面の1項目。賭けだけが変わったときは描き直さない |
 | `atoms.table`、`atoms.board` | 作る値 | いま賭ける曲と盤面のワード（デモ中は練習の盤面） |
-| `atoms.bets`、`atoms.teams`、`atoms.result` | 作る値 | いまの曲の賭け、チームと残高、開示の結果（デモ中は練習用のもの） |
+| `atoms.bets`、`atoms.teams`、`atoms.result` | 作る値 | いまの曲の賭け、チームと残高、開示の結果（賭けと曲から端末で計算する。デモ中は練習用のもの） |
 | `atoms.cardStack(wordId)` | 作る値（`atomFamily`） | そのカードに積むチップ。全チームの確定分と自分の返事待ちの分を合わせる |
 | `atoms.spendable` | 作る値 | 自チームの残高から、返事待ちの分を引いた額 |
 | `atoms.canBet` | 作る値 | チップを置けるか（live で、受付中で、メンバーである） |
@@ -649,7 +649,7 @@ stateDiagram-v2
 
 - **イベントの名前:** 司会者の操作は、`admin` のメッセージの `action.kind`（`showTitle` など）をそのままイベントの `type` にする。
 - **状態が変わらないイベント:** `join`、`member.update`、`updateSettings`、`addTeam`（lobby だけ）と、`bet.place`、`bet.undo`（betting だけ）は、同じ状態のまま context を変える遷移として書く。受け付けない局面では機械が何も変えないので、RoomCore はそれを見て断る。
-- **版番号:** 版番号は RoomCore が持つ（`RoomView.version`）。司会者の操作が通るたびに1つ上げる。ただし局面を変えない設定の変更とチームの追加、デモの操作では上げない。`admin` のメッセージは `expectedVersion` を持ち、いまの版番号と違えば何もせず `admin.rejected`（`stale`）を返す。
+- **版番号:** 版番号は RoomCore が持つ（`RoomView.version`）。司会者の操作で局面か歌手が変わるたびに1つ上げる。設定の変更、チームの追加、デモの操作では上がらない。`admin` のメッセージは `expectedVersion` を持ち、いまの版番号と違えば何もせず `admin.rejected`（`stale`）を返す。
 - **締め切り:** 機械は自分で時計を読まず、`betStart` と `deadline` のイベントで時刻を受け取る。RoomCore は、どのメッセージを処理する前にもいまの時刻で `deadline` を通し、締切時刻 + 3秒を過ぎていれば locked へ移す。休止に備え、Durable Object のアラームを締切時刻 + 3秒に入れ、鳴ったら同じく `deadline` を通す。どちらが先でも、2回目は locked では無視される。
 - **取り消し:** `undo` の行き先は、いまの状態ごとに1つに決まっている（titleShown なら waiting、revealed なら locked、finished なら waiting）。曲名表示の取り消しのため、曲名を出す前の残高を `beforeTitle` に、開示の取り消しのため、開示の前の残高と記録を `beforeReveal` に残す。
 - **デモの入口:** lobby、waiting、revealed（`demoAllowed` の印が付いた局面）で `demoStart` を受けると、RoomCore がルームの機械とは別にデモの機械（6.2）を起こす。ルームの機械の状態も取り消しの履歴も変えない。
@@ -779,14 +779,14 @@ stateDiagram-v2
 
 | 種類 | 向き | 中身 |
 | --- | --- | --- |
-| `room.snapshot` | サーバー → 全員（接続直後はつないだ端末へ） | `serverNow` と `view`（部屋番号、版番号、データの版、局面、設定、チームと残高、メンバー、歌手、曲、何曲目か、流した曲、締切時刻、いまの曲の賭け、開示の結果、最終結果、デモ）。賭け以外が変わるたびに、同じものを全員へ |
+| `room.snapshot` | サーバー → 全員（接続直後はつないだ端末へ） | `serverNow` と `view`（部屋番号、版番号、データの版、局面、設定、チームと残高、メンバー、歌手、曲、開示した曲の数、流した曲、締切時刻、いまの曲の賭け、最終結果、デモ）。開示の結果（正解と増減）は載せず、端末が賭けと手元のデータセットから同じ計算（`settleRound`）で出す。賭け以外が変わるたびに、同じものを全員へ |
 | `bet.applied` | サーバー → 全員 | 受け付けた操作（置いたチップか、取り消しの操作番号と外したチップの操作番号）、そのチームの新しい残高、デモかどうか。もう置かれたチップと同じ操作番号の `bet.place` には、送った端末にだけ同じものを返す |
 | `bet.rejected` | サーバー → 送った端末 | 却下した操作番号と理由（`insufficient`、`closed`、`notYours`、`invalid`） |
 | `admin.rejected` | サーバー → 送った端末 | いまの版番号と理由（`stale` は版番号が古い、`invalid` はいまはできない） |
 | `bet.place` | 端末 → サーバー | 操作番号（端末で作る UUID）、ワードのID、チップの額 |
 | `bet.undo` | 端末 → サーバー | 操作番号と、外すチップの操作番号（`target`） |
 | `member.update` | 端末 → サーバー | ロビーでのニックネームやチームの変更。受け付けなければ、送った端末にだけ `room.snapshot` を返して表示を戻させる |
-| `admin` | 司会者モードの端末 → サーバー | `expectedVersion` と `action`（`updateSettings`、`addTeam`、`startGame`、`changeArtist`、`showTitle`、`betStart`、`abort`、`reveal`、`undo`、`nextSong`、`final`、`end`、`playAgain`、`close`、`demoStart`、`demoReveal`、`demoRetry`、`demoEnd`） |
+| `admin` | 司会者モードの端末 → サーバー | `expectedVersion` と `action`（`updateSettings`（変えた項目だけ）、`addTeam`、`startGame`、`changeArtist`、`showTitle`、`betStart`、`abort`、`reveal`、`undo`、`nextSong`、`final`、`end`、`playAgain`、`close`、`demoStart`、`demoReveal`、`demoRetry`、`demoEnd`） |
 
 - **スナップショット方式:** 曲名の表示、BETスタート、締め切り、開示などの局面ごとのメッセージは作らない。参加、設定、局面の切り替え、締め切り、開示、デモなど、賭け以外が変わるたびに、同じ `room.snapshot` を全員に配る。端末は届いたものをまるごと `atoms.snapshot` に入れ、画面はそこから作る。賭けだけは数が多いので、差分の `bet.applied` で配る。
 - **参加証はクエリで送る:** `joinRoom` が返す参加証の `memberId` と `token` を、WebSocket の URL のクエリ（`?memberId=&token=`）に付けてつなぐ。ルームは `onConnect` で確かめ、合わなければ 4001 で閉じる（端末はつなぎ直さず、参加証を消して参加の画面に戻る）。URL のクエリは Workers のログに残さない（`redactQueryString`）。
