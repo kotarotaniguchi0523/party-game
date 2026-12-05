@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+  <!-- 100: 黒とクリーム。真上から見た面。額の数字は HTML で上に重ねるので、絵には入れない -->
+  <defs>
+    <radialGradient id="body" cx="38%" cy="32%" r="80%">
+      <stop offset="0" stop-color="#676774"/>
+      <stop offset="0.55" stop-color="#24242c"/>
+      <stop offset="1" stop-color="#050507"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff4c1"/>
+      <stop offset="0.3" stop-color="#e9bd4c"/>
+      <stop offset="0.55" stop-color="#9c6b12"/>
+      <stop offset="0.78" stop-color="#f6d77c"/>
+      <stop offset="1" stop-color="#a87618"/>
+    </linearGradient>
+    <radialGradient id="inlay" cx="42%" cy="36%" r="75%">
+      <stop offset="0" stop-color="#fbf5e4"/>
+      <stop offset="1" stop-color="#e3d5b3"/>
+    </radialGradient>
+    <linearGradient id="spot-fill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fffaf0"/>
+      <stop offset="1" stop-color="#e8dfc4"/>
+    </linearGradient>
+    <radialGradient id="gloss" cx="34%" cy="24%" r="72%">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.55"/>
+      <stop offset="0.45" stop-color="#fff" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <rect id="spot" x="90" y="3" width="20" height="31" rx="3" fill="url(#spot-fill)"/>
+  </defs>
+  <circle cx="100" cy="100" r="98" fill="url(#body)"/>
+  <g>
+    <use href="#spot" transform="rotate(0 100 100)"/>
+    <use href="#spot" transform="rotate(45 100 100)"/>
+    <use href="#spot" transform="rotate(90 100 100)"/>
+    <use href="#spot" transform="rotate(135 100 100)"/>
+    <use href="#spot" transform="rotate(180 100 100)"/>
+    <use href="#spot" transform="rotate(225 100 100)"/>
+    <use href="#spot" transform="rotate(270 100 100)"/>
+    <use href="#spot" transform="rotate(315 100 100)"/>
+  </g>
+  <!-- 縁の段差 -->
+  <circle cx="100" cy="100" r="96.5" fill="none" stroke="#000" stroke-opacity="0.35" stroke-width="3"/>
+  <circle cx="100" cy="100" r="91" fill="none" stroke="#fff" stroke-opacity="0.2" stroke-width="1.5"/>
+  <circle cx="100" cy="100" r="73" fill="none" stroke="#000" stroke-opacity="0.25" stroke-width="2"/>
+  <!-- 金の輪と、真ん中の象嵌 -->
+  <circle cx="100" cy="100" r="67" fill="none" stroke="url(#gold)" stroke-width="8"/>
+  <circle cx="100" cy="100" r="63" fill="url(#inlay)"/>
+  <circle cx="100" cy="100" r="62" fill="none" stroke="#000" stroke-opacity="0.3" stroke-width="2"/>
+  <circle cx="100" cy="100" r="55" fill="none" stroke="#1d1d24" stroke-opacity="0.5" stroke-width="2.2" stroke-dasharray="2 5"/>
+  <g fill="#1d1d24" fill-opacity="0.14">
+    <path d="M100 54 C142 84 150 108 132 122 C118 132 106 125 103 117 C105 130 110 138 118 146 L82 146 C90 138 95 130 97 117 C94 125 82 132 68 122 C50 108 58 84 100 54 Z"/>
+  </g>
+  <circle cx="100" cy="100" r="98" fill="url(#gloss)"/>
+</svg>

@@ -1,3 +1,5 @@
+import { duration, easing } from "../tokens";
+
 /** 端末で「動きを減らす」がオンになっている。演出を出さずに結果だけを見せる。 */
 export const prefersReducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -28,17 +30,17 @@ export function flyChip(from: Element, to: Element, amount: number) {
   outer.appendChild(chip);
   document.body.appendChild(outer);
 
-  const duration = 300;
+  const time = duration("--dur-chip-flight");
   const remove = () => outer.remove();
-  outer.animate([{ transform: "translateX(0)" }, { transform: `translateX(${dx}px)` }], { duration });
+  outer.animate([{ transform: "translateX(0)" }, { transform: `translateX(${dx}px)` }], { duration: time });
   void chip
     .animate(
       [
-        { transform: "translateY(0) scale(1)", easing: "cubic-bezier(.2,.7,.4,1)" },
-        { transform: `translateY(${lift}px) scale(1.1)`, offset: 0.45, easing: "cubic-bezier(.6,0,.8,.4)" },
+        { transform: "translateY(0) scale(1)", easing: easing("--ease-throw") },
+        { transform: `translateY(${lift}px) scale(1.1)`, offset: 0.45, easing: easing("--ease-fall") },
         { transform: `translateY(${dy}px) scale(.55)` },
       ],
-      { duration },
+      { duration: time },
     )
     .finished.then(remove, remove);
 }

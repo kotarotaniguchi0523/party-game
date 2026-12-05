@@ -171,3 +171,6 @@ vite.config.ts.timestamp-*
 
 # 作業用の worktree
 .claude/worktrees/
+# Playwright（見た目の回帰テストの結果）
+test-results/
+playwright-report/
