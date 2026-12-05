@@ -11,22 +11,18 @@ const common = createMiddleware().server(async ({ next, request, pathname, handl
   const route = { method: request.method, path: pathname };
   const started = Date.now();
 
-  if (handlerType === "serverFn") {
-    const status = await serverFnRejection(request, env, log);
-    if (status !== undefined) {
-      log.warn("request rejected", { ...route, status });
-      // 投げた Response を Start はそのまま応答にする（サーバー関数なら呼び出し側で例外になる）
-      throw decorate(new Response(null, { status }), requestId);
-    }
-  }
-
   try {
+    if (handlerType === "serverFn") {
+      const status = await serverFnRejection(request, env, log);
+      // 投げた Response を Start はそのまま応答にする（サーバー関数なら呼び出し側で例外になる）
+      if (status !== undefined) throw decorate(new Response(null, { status }), requestId);
+    }
     const result = await next({ context: { requestId, log } });
     decorate(result.response, requestId);
     logResponse(log, { ...route, status: result.response.status, ms: Date.now() - started });
     return result;
   } catch (error) {
-    if (error instanceof Response) log.warn("request rejected", { ...route, status: error.status });
+    if (error instanceof Response) logResponse(log, { ...route, status: error.status, ms: Date.now() - started });
     else log.error("request failed", error, route);
     throw error;
   }

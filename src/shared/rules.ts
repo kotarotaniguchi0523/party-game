@@ -13,6 +13,8 @@ export const DEFAULT_TEAM_COUNT = 3;
 export const MAX_TEAMS = 8;
 export const DEMO_COINS = 1000;
 export const NICKNAME_MAX = 12;
+/** 1つのルームに入れる人数。 */
+export const MAX_MEMBERS = 100;
 
 export const ChipSchema = v.picklist(CHIPS);
 export type Chip = v.InferOutput<typeof ChipSchema>;
@@ -25,6 +27,9 @@ export const SettingsSchema = v.object({
 export type Settings = v.InferOutput<typeof SettingsSchema>;
 
 export const DEFAULT_SETTINGS: Settings = { initialCoins: 1000, songCount: 10, betSeconds: 20 };
+
+/** 開示した曲数が、設定の曲数に達していない。 */
+export const songsLeft = (played: number, settings: Settings) => played < settings.songCount;
 
 export const NicknameSchema = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(NICKNAME_MAX));
 export const RoomCodeSchema = v.pipe(v.string(), v.regex(/^\d{4}$/));

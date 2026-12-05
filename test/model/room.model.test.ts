@@ -4,16 +4,16 @@
  * 契約（.spec/contract.md）から取ったところには「（契約）」と書いた。
  */
 import { assertTestCoverage, testPaths, type TestSut } from "@xstate/test/paths";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { createMachine, types, type SnapshotFrom, type StateValue } from "xstate";
-import { RoomCore } from "../../src/server/room-core";
-import type { Dataset } from "../../src/shared/dataset";
+import { datasetOf, type Dataset } from "../../src/shared/dataset";
 import type { AdminAction } from "../../src/shared/protocol";
-import { GRACE_MS, MAX_TEAMS } from "../../src/shared/rules";
-import { testDeps } from "../fixtures";
+import { DEFAULT_SETTINGS, GRACE_MS, MAX_TEAMS, type Settings } from "../../src/shared/rules";
+import { admin, createRoom, lock, place, undoChip } from "../fixtures";
 
-/** 設定の曲数。SUT も同じ設定で作る。 */
-const SONG_COUNT = 5;
+/** SUT の設定。曲数はモデルも同じ数を使う。 */
+const settings: Settings = { ...DEFAULT_SETTINGS, songCount: 5, betSeconds: 15 };
+const SONG_COUNT = settings.songCount;
 
 type Requirements = { requirements?: string | string[] };
 type Context = {
@@ -49,6 +49,22 @@ const demo = {
       // 練習用のコインを配り直す
       on: { DEMO_RETRY: { target: "practicing", context: { demoBets: 0 } } },
     },
+  },
+};
+
+/**
+ * 開示から入ったデモ。デモを開いたまま開示を取り消せる（例外45）。デモの局面はそのままで、下の局面だけ受付終了に戻る。
+ */
+const undoReveal = (inner: "practicing" | "practiceRevealed") => ({
+  target: `#room.locked.demo.${inner}`,
+  context: ({ context }: { context: Context }) => ({ played: context.played - 1 }),
+  meta: { requirements: ["例外45"] },
+});
+const revealedDemo = {
+  ...demo,
+  states: {
+    practicing: { on: { ...demo.states.practicing.on, UNDO: undoReveal("practicing") } },
+    practiceRevealed: { on: { ...demo.states.practiceRevealed.on, UNDO: undoReveal("practiceRevealed") } },
   },
 };
 
@@ -105,13 +121,13 @@ export const roomModel = createMachine({
         JOIN: { context: ({ context }) => ({ members: context.members + 1 }), meta: { requirements: ["F4"] } },
         START: ({ context }) =>
           context.members > 0 ? { target: "waiting", context: { artist: false, demoBets: 0 } } : undefined,
+        // チームを作れるのはロビーのとき（デモ中を含む。決定18）
+        ADD_TEAM: ({ context }) => (context.teams < MAX_TEAMS ? { context: { teams: context.teams + 1 } } : undefined),
       },
       states: {
         main: {
           on: {
             UPDATE_SETTINGS: { context: {}, meta: { requirements: ["F20"] } },
-            ADD_TEAM: ({ context }) =>
-              context.teams < MAX_TEAMS ? { context: { teams: context.teams + 1 } } : undefined,
             DEMO_START: { target: "demo", meta: { requirements: ["F19"] } },
           },
         },
@@ -154,13 +170,20 @@ export const roomModel = createMachine({
     },
     locked: {
       meta: { requirements: ["F10", "例外5"] },
-      on: {
-        REVEAL: {
-          target: "revealed",
-          context: ({ context }) => ({ played: context.played + 1 }),
-          meta: { requirements: ["F11", "F18"] },
+      initial: "main",
+      states: {
+        main: {
+          on: {
+            REVEAL: {
+              target: "#room.revealed",
+              context: ({ context }) => ({ played: context.played + 1 }),
+              meta: { requirements: ["F11", "F18"] },
+            },
+            ABORT: { target: "#room.titleShown", context: endRound, meta: { requirements: ["例外21", "例外22"] } },
+          },
         },
-        ABORT: { target: "titleShown", context: endRound, meta: { requirements: ["例外21", "例外22"] } },
+        // 開示から入ったデモの中で開示を取り消したときだけ来る。デモを終えるまで本番は進めない
+        demo,
       },
     },
     revealed: {
@@ -187,7 +210,7 @@ export const roomModel = createMachine({
             DEMO_START: { target: "demo", meta: { requirements: ["F19", "例外44"] } },
           },
         },
-        demo,
+        demo: revealedDemo,
       },
     },
     finished: {
@@ -205,21 +228,38 @@ export const roomModel = createMachine({
 
 type ModelSnapshot = SnapshotFrom<typeof roomModel>;
 
+/** 中身のいらない司会者の操作のイベントと、送る操作。 */
+const ADMIN_KIND = {
+  ADD_TEAM: "addTeam",
+  START: "startGame",
+  DEMO_START: "demoStart",
+  DEMO_REVEAL: "demoReveal",
+  DEMO_RETRY: "demoRetry",
+  DEMO_END: "demoEnd",
+  BET_START: "betStart",
+  ABORT: "abort",
+  REVEAL: "reveal",
+  UNDO: "undo",
+  FINAL: "final",
+  END: "end",
+  PLAY_AGAIN: "playAgain",
+  CLOSE: "close",
+} as const;
+
 function phaseOf(value: StateValue) {
   if (typeof value === "string") return { phase: value, demo: null };
   const [phase, inner] = Object.entries(value)[0]!;
   return { phase, demo: typeof inner === "object" ? (Object.values(inner)[0] as string) : null };
 }
 
-/** 画面に見えるものだけ。ラウンドの数え方は契約から（開示した曲 + いまの曲）。 */
+/** 画面に見えるものだけ。ラウンドの番号は端末が開示した曲の数から出すので、その数を比べる。 */
 function project(snapshot: ModelSnapshot) {
   const { phase, demo } = phaseOf(snapshot.value);
   const { members, teams, played, bets, demoBets } = snapshot.context;
-  const playing = phase === "titleShown" || phase === "betting" || phase === "locked";
   return {
     phase,
     demo: demo && { phase: demo, bets: demoBets },
-    round: played + (playing ? 1 : 0),
+    played,
     members,
     teams,
     bets,
@@ -243,26 +283,24 @@ const modelDatasets: Dataset[] = ["x", "y"].map((id) => ({
 
 const sut: TestSut<ModelSnapshot, Parameters<typeof roomModel.transition>[1]> = {
   create: () => {
-    const { deps, clock } = testDeps(modelDatasets);
-    const settings = { initialCoins: 1000, songCount: SONG_COUNT, betSeconds: 15 } as const;
-    const core = RoomCore.create(deps, { code: "0000", settings });
+    const room = createRoom(settings, modelDatasets);
+    const { core, clock } = room;
     const members: string[] = [];
     let opCount = 0;
     const host = () => members[0] ?? "nobody";
-    const admin = (action: AdminAction, version = core.view().version) =>
-      core.handle(host(), { type: "admin", expectedVersion: version, action });
-    const bet = (wordId: string) =>
-      core.handle(host(), { type: "bet.place", opId: `${host()}:${++opCount}`, wordId, amount: 10 });
+    const go = (action: AdminAction) => core.handle(host(), admin(core, action));
+    const bet = (wordId: string) => core.handle(host(), place(`${host()}:${++opCount}`, wordId, 10));
     const word = () => `${core.view().artistId ?? "x"}-w1`;
     const song = () => {
       const { artistId, playedSongIds } = core.view();
-      const dataset = modelDatasets.find((d) => d.artist.id === artistId) ?? modelDatasets[0]!;
+      const dataset = datasetOf(modelDatasets, artistId) ?? modelDatasets[0]!;
       return (dataset.songs.find((s) => !playedSongIds.includes(s.id)) ?? dataset.songs[0]!).id;
     };
     const at = (time: number) => (clock.now = Math.max(clock.now, time));
 
     return {
       send: (event) => {
+        if (event.type in ADMIN_KIND) return void go({ kind: ADMIN_KIND[event.type as keyof typeof ADMIN_KIND] });
         switch (event.type) {
           case "JOIN": {
             const joined = core.join({ nickname: `m${members.length + 1}`, teamId: "t1" });
@@ -270,35 +308,15 @@ const sut: TestSut<ModelSnapshot, Parameters<typeof roomModel.transition>[1]> = 
             return;
           }
           case "UPDATE_SETTINGS":
-            return void admin({ kind: "updateSettings", settings });
-          case "ADD_TEAM":
-            return void admin({ kind: "addTeam" });
-          case "START":
-            return void admin({ kind: "startGame" });
-          case "DEMO_START":
-          case "DEMO_REVEAL":
-          case "DEMO_RETRY":
-          case "DEMO_END":
-            return void admin({
-              kind: (
-                {
-                  DEMO_START: "demoStart",
-                  DEMO_REVEAL: "demoReveal",
-                  DEMO_RETRY: "demoRetry",
-                  DEMO_END: "demoEnd",
-                } as const
-              )[event.type],
-            });
+            return void go({ kind: "updateSettings", settings });
           case "DEMO_BET":
             return void bet("d1");
           case "CHANGE_ARTIST":
-            return void admin({ kind: "changeArtist", artistId: core.view().artistId === "x" ? "y" : "x" });
+            return void go({ kind: "changeArtist", artistId: core.view().artistId === "x" ? "y" : "x" });
           case "SHOW_TITLE":
-            return void admin({ kind: "showTitle", songId: song() });
+            return void go({ kind: "showTitle", songId: song() });
           case "NEXT_SONG":
-            return void admin({ kind: "nextSong", songId: song() });
-          case "BET_START":
-            return void admin({ kind: "betStart" });
+            return void go({ kind: "nextSong", songId: song() });
           case "BET":
             return void bet(word());
           case "GRACE_BET":
@@ -309,38 +327,15 @@ const sut: TestSut<ModelSnapshot, Parameters<typeof roomModel.transition>[1]> = 
             return void bet(word());
           case "UNDO_CHIP": {
             const mine = core.view().bets.filter((b) => b.memberId === host());
-            core.handle(host(), {
-              type: "bet.undo",
-              opId: `${host()}:${++opCount}`,
-              target: mine.at(-1)?.opId ?? "none",
-            });
-            return;
+            return void core.handle(host(), undoChip(`${host()}:${++opCount}`, mine.at(-1)?.opId ?? "none"));
           }
           case "DEADLINE":
-            at(core.alarmAt()!);
-            return void core.deadline();
-          case "ABORT":
-          case "REVEAL":
-          case "UNDO":
-          case "FINAL":
-          case "END":
-          case "PLAY_AGAIN":
-          case "CLOSE":
-            return void admin({
-              kind: (
-                {
-                  ABORT: "abort",
-                  REVEAL: "reveal",
-                  UNDO: "undo",
-                  FINAL: "final",
-                  END: "end",
-                  PLAY_AGAIN: "playAgain",
-                  CLOSE: "close",
-                } as const
-              )[event.type],
-            });
+            return void lock(room);
           case "STALE":
-            return void admin({ kind: "end" }, core.view().version + 1);
+            return void core.handle(host(), {
+              ...admin(core, { kind: "end" }),
+              expectedVersion: core.view().version + 1,
+            });
         }
       },
       read: () => {
@@ -348,7 +343,7 @@ const sut: TestSut<ModelSnapshot, Parameters<typeof roomModel.transition>[1]> = 
         return {
           phase: view.phase,
           demo: view.demo && { phase: view.demo.phase, bets: view.demo.bets.length },
-          round: view.round,
+          played: view.played,
           members: view.members.length,
           teams: view.teams.length,
           bets: view.bets.length,

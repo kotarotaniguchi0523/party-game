@@ -1,8 +1,8 @@
 import { createStore } from "jotai/vanilla";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
 import * as atoms from "../src/client/atoms";
-import type { Dataset } from "../src/shared/dataset";
-import type { Bet, ClientMessage, RoomView, ServerMessage } from "../src/shared/protocol";
+import { withoutAnswers, type Dataset } from "../src/shared/dataset";
+import type { Bet, ClientMessage, DemoView, RoomView, ServerMessage } from "../src/shared/protocol";
 import { DEFAULT_SETTINGS } from "../src/shared/rules";
 
 const dataset: Dataset = {
@@ -22,7 +22,6 @@ const dataset: Dataset = {
 const base: RoomView = {
   code: "1234",
   version: 3,
-  dataVersion: "v1",
   phase: "betting",
   settings: DEFAULT_SETTINGS,
   teams: [
@@ -35,11 +34,11 @@ const base: RoomView = {
   ],
   artistId: "a",
   songId: "s1",
-  round: 1,
+  played: 0,
   playedSongIds: [],
   deadline: Date.now() + 60_000,
   bets: [],
-  result: null,
+  answers: null,
   final: null,
   demo: null,
 };
@@ -52,14 +51,18 @@ const bet = (opId: string, memberId: string, wordId: string, amount: number): Be
   amount,
 });
 
+/** 端末が送った賭けか取り消しの操作番号。 */
+const opIdOf = (message?: ClientMessage) => (message as Extract<ClientMessage, { opId: string }>).opId;
+
 function setup(view: RoomView = base) {
   const store = createStore();
   const sent: ClientMessage[] = [];
-  store.set(atoms.data, { version: "v1", datasets: [dataset] });
+  store.set(atoms.myId, "m1");
   store.set(atoms.outbox, { post: (message) => sent.push(message) });
   const receive = (message: ServerMessage) => store.set(atoms.receive, message);
-  const snapshot = (next: RoomView) =>
-    receive({ type: "room.snapshot", serverNow: Date.now(), view: next, you: { memberId: "m1" } });
+  // ルームからは答えを抜いたデータセットが局面より先に届く
+  receive({ type: "room.data", datasets: [withoutAnswers(dataset)] });
+  const snapshot = (next: RoomView) => receive({ type: "room.snapshot", serverNow: Date.now(), view: next });
   snapshot(view);
   return { store, sent, receive, snapshot };
 }
@@ -76,7 +79,7 @@ describe("atoms", () => {
     expect(store.get(atoms.board).map((word) => word.id)).toEqual(["w1", "w2"]);
     expect(store.get(atoms.screen)).toBe("board");
     expect(store.get(atoms.myTeam)?.id).toBe("t1");
-    expect(store.get(atoms.dataStale)).toBe(false);
+    expect(store.get(atoms.data)).toEqual([withoutAnswers(dataset)]);
   });
 
   it("タップしたチップは返事を待たずに積まれ、残高から引かれる", () => {
@@ -88,7 +91,7 @@ describe("atoms", () => {
     expect(store.get(atoms.cardStack("w1"))).toMatchObject([{ teamId: "t1", amount: 100, pending: true }]);
     expect(store.get(atoms.spendable)).toBe(900);
 
-    const opId = (message as Extract<ClientMessage, { type: "bet.place" }>).opId;
+    const opId = opIdOf(message);
     receive({
       type: "bet.applied",
       op: { kind: "place", bet: bet(opId, "m1", "w1", 100) },
@@ -104,7 +107,7 @@ describe("atoms", () => {
   it("却下されたチップは手元へ戻り、理由が出る", () => {
     const { store, sent, receive } = room;
     store.set(atoms.placeBet, "w2");
-    const opId = (sent[0] as Extract<ClientMessage, { type: "bet.place" }>).opId;
+    const opId = opIdOf(sent[0]);
     receive({ type: "bet.rejected", opId, reason: "closed" });
     expect(store.get(atoms.cardStack("w2"))).toEqual([]);
     expect(store.get(atoms.spendable)).toBe(1000);
@@ -140,6 +143,24 @@ describe("atoms", () => {
     ]);
   });
 
+  it("賭けが届いても、曲の情報と盤面は同じものを返す（盤面と見出しは描き直さない）", () => {
+    const { store, receive } = room;
+    const table = store.get(atoms.table);
+    const board = store.get(atoms.board);
+    const phase = store.get(atoms.phase);
+    receive({
+      type: "bet.applied",
+      op: { kind: "place", bet: bet("x1", "m2", "w2", 50) },
+      teamId: "t2",
+      coins: 950,
+      demo: false,
+    });
+    expect(store.get(atoms.bets)).toHaveLength(1);
+    expect(store.get(atoms.table)).toBe(table);
+    expect(store.get(atoms.board)).toBe(board);
+    expect(store.get(atoms.phase)).toBe(phase);
+  });
+
   it("取り消しは自分の最後の1枚で、返事が来るまで取り消し中として見せる", () => {
     const { store, sent, receive } = setup({
       ...base,
@@ -151,7 +172,7 @@ describe("atoms", () => {
     expect(store.get(atoms.cardStack("w2"))).toMatchObject([{ opId: "c", pending: true }]);
     expect(store.get(atoms.lastChip)?.opId).toBe("a");
 
-    const opId = (sent[0] as Extract<ClientMessage, { type: "bet.undo" }>).opId;
+    const opId = opIdOf(sent[0]);
     receive({ type: "bet.applied", op: { kind: "undo", opId, target: "c" }, teamId: "t1", coins: 990, demo: false });
     expect(store.get(atoms.cardStack("w2"))).toEqual([]);
     expect(store.get(atoms.myTeam)?.coins).toBe(990);
@@ -169,7 +190,7 @@ describe("atoms", () => {
     const { store, sent, snapshot } = room;
     store.set(atoms.placeBet, "w1");
     store.set(atoms.placeBet, "w2");
-    const kept = (sent[0] as Extract<ClientMessage, { type: "bet.place" }>).opId;
+    const kept = opIdOf(sent[0]);
     store.set(atoms.connection, "reconnecting");
     expect(store.get(atoms.canBet)).toBe(false);
     snapshot({
@@ -191,18 +212,19 @@ describe("atoms", () => {
   });
 
   it("デモ中は練習用の台帳と残高を使い、本番の残高は変わらない", () => {
-    const { store, sent, receive } = setup({
+    const { store, sent, receive, snapshot } = setup({
       ...base,
       phase: "waiting",
       songId: null,
       deadline: null,
-      demo: { phase: "practicing", coins: { t1: 1000, t2: 1000 }, bets: [], result: null },
+      demo: { phase: "practicing", coins: { t1: 1000, t2: 1000 }, bets: [] },
     });
     expect(store.get(atoms.screen)).toBe("board");
+    expect(store.get(atoms.stage)).toBe("practicing");
     expect(store.get(atoms.board).map((word) => word.id)).toContain("d1");
     store.set(atoms.selectedChip, 500);
     store.set(atoms.placeBet, "d1");
-    const opId = (sent[0] as Extract<ClientMessage, { type: "bet.place" }>).opId;
+    const opId = opIdOf(sent[0]);
     receive({
       type: "bet.applied",
       op: { kind: "place", bet: bet(opId, "m1", "d1", 500) },
@@ -213,9 +235,20 @@ describe("atoms", () => {
     expect(store.get(atoms.myTeam)?.coins).toBe(500);
     expect(store.get(atoms.snapshot)?.teams[0]?.coins).toBe(1000);
     expect(store.get(atoms.cardStack("d1"))).toHaveLength(1);
+    expect(store.get(atoms.result)).toBeNull();
+
+    // デモの開示の結果も、練習の盤面と賭けから端末で出す（きみ 500 × 1.5 = 750）
+    const demo: DemoView = {
+      phase: "practiceRevealed",
+      coins: { t1: 1250, t2: 1000 },
+      bets: [bet(opId, "m1", "d1", 500)],
+    };
+    snapshot({ ...base, phase: "waiting", songId: null, deadline: null, demo });
+    expect(store.get(atoms.result)).toEqual({ answers: ["d1", "d3", "d6"], payouts: { t1: 750 }, deltas: { t1: 250 } });
+    expect(store.get(atoms.screen)).toBe("board");
   });
 
-  it("大事な操作は確認を挟み、送るときは版番号を付ける", () => {
+  it("大事な操作は確認を挟み、送るときは版番号を付け、返事が来るまで次を送らない", () => {
     const { store, sent, receive, snapshot } = setup({ ...base, phase: "locked", deadline: null });
     store.set(atoms.requestAdmin, { kind: "reveal" });
     expect(sent).toEqual([]);
@@ -230,14 +263,25 @@ describe("atoms", () => {
     expect(store.get(atoms.notice)?.text).toBe("ほかの人が先に進めました");
     store.set(atoms.requestAdmin, { kind: "abort" });
     expect(sent).toHaveLength(2);
+    // ほかの人の参加などで局面が届いても、それは返事ではない
     snapshot({ ...base, phase: "titleShown", version: 4, deadline: null });
-    expect(store.get(atoms.adminBusy)).toBe(false);
+    expect(store.get(atoms.canAdmin)).toBe(false);
+    receive({ type: "admin.accepted" });
+    expect(store.get(atoms.canAdmin)).toBe(true);
+
+    // つなぎ直したら返事は届かないので、つないだ直後の局面で待つのをやめる
+    store.set(atoms.admin, { kind: "undo" });
+    expect(sent).toHaveLength(3);
+    store.set(atoms.connection, "reconnecting");
+    expect(store.get(atoms.canAdmin)).toBe(false);
+    snapshot({ ...base, phase: "titleShown", version: 4, deadline: null });
+    expect(store.get(atoms.canAdmin)).toBe(true);
   });
 
   it("局面が進んだら、開いていた確認ダイアログを閉じる", () => {
     const { store, snapshot } = setup({ ...base, phase: "locked", deadline: null });
     store.set(atoms.requestAdmin, { kind: "reveal" });
-    snapshot({ ...base, phase: "revealed", version: 4, deadline: null, result: { answers: ["w1"], deltas: {} } });
+    snapshot({ ...base, phase: "revealed", version: 4, deadline: null });
     expect(store.get(atoms.confirm)).toBeNull();
     expect(store.get(atoms.screen)).toBe("roundResult");
   });
@@ -254,21 +298,22 @@ describe("atoms", () => {
     store.set(atoms.selectedChip, 100);
     expect(store.set(atoms.placeBet, "w2")).toBe(true);
     expect(store.get(atoms.myStake)).toBe(110);
-    const opId = (sent[0] as Extract<ClientMessage, { type: "bet.place" }>).opId;
+    const opId = opIdOf(sent[0]);
     receive({ type: "bet.rejected", opId, reason: "insufficient" });
     expect(store.get(atoms.rejection)?.wordId).toBe("w2");
     expect(store.get(atoms.myStake)).toBe(10);
   });
 
-  it("開示した曲で戻ったコインから演出の段階を決め、いちばん高いオッズの的中は大穴", () => {
+  it("開示した曲で増えたコインから演出の段階を決め、いちばん高いオッズの的中は大穴", () => {
+    // 結果は端末が賭けと、開示の局面に載った正解ワードから出す
     const revealed = (bets: Bet[], answers: string[]) =>
-      setup({ ...base, phase: "revealed", songId: "s2", deadline: null, bets, result: { answers, deltas: {} } });
+      setup({ ...base, phase: "revealed", played: 1, songId: "s2", deadline: null, bets, answers });
     expect(revealed([bet("a", "m1", "w1", 100)], ["w3"]).store.get(atoms.myWin)).toEqual({ coins: 0, tier: "none" });
-    expect(revealed([bet("a", "m1", "w1", 100)], ["w1"]).store.get(atoms.myWin)).toEqual({ coins: 200, tier: "small" });
-    expect(revealed([bet("a", "m1", "w2", 100)], ["w2"]).store.get(atoms.myWin)?.tier).toBe("medium");
+    expect(revealed([bet("a", "m1", "w1", 100)], ["w1"]).store.get(atoms.myWin)).toEqual({ coins: 100, tier: "small" });
+    expect(revealed([bet("a", "m1", "w2", 200)], ["w2"]).store.get(atoms.myWin)?.tier).toBe("medium");
     expect(revealed([bet("a", "m1", "w2", 500)], ["w2"]).store.get(atoms.myWin)?.tier).toBe("large");
     expect(revealed([bet("a", "m1", "w3", 10)], ["w3"]).store.get(atoms.myWin)).toEqual({
-      coins: 140,
+      coins: 130,
       tier: "jackpot",
     });
     expect(revealed([bet("a", "m2", "w3", 10)], ["w3"]).store.get(atoms.myWin)?.tier).toBe("none");
@@ -290,8 +335,50 @@ describe("atoms", () => {
     expect(store.get(atoms.teamIds)).toEqual(["t1", "t2", "t3"]);
   });
 
-  it("データセットの版がサーバーと違えば知らせる", () => {
-    const { store } = setup({ ...base, dataVersion: "v2" });
-    expect(store.get(atoms.dataStale)).toBe(true);
+  it("ラウンドの番号は開示した曲数といまの曲から出し、設定の曲数で止める", () => {
+    const round = (view: Partial<RoomView>) => setup({ ...base, ...view }).store.get(atoms.round);
+    expect(round({ phase: "betting", played: 0 })).toBe(1);
+    expect(round({ phase: "revealed", played: 1, deadline: null })).toBe(1);
+    expect(round({ phase: "waiting", played: 1, deadline: null })).toBe(2);
+    expect(round({ phase: "waiting", played: 10, deadline: null })).toBe(10);
+    expect(round({ phase: "finished", played: 3, deadline: null })).toBe(3);
+  });
+
+  it("順位表のチームには、全チームの並び順でチームの色の番号を付ける", () => {
+    // チーム3 はメンバーがいないので載らないが、チーム4 の色は4番目のまま
+    const teams = [
+      base.teams[0]!,
+      { id: "t2", name: "チーム2", coins: 0 },
+      { id: "t3", name: "チーム3", coins: 500 },
+      { id: "t4", name: "チーム4", coins: 2000 },
+    ];
+    const members = [...base.members, { id: "m3", nickname: "じろう", teamId: "t4" }];
+    const { store } = setup({ ...base, teams, members });
+    expect(store.get(atoms.ranking).map(({ team, rank, color }) => [team.id, rank, color])).toEqual([
+      ["t4", 1, 3],
+      ["t1", 2, 0],
+      ["t2", 3, 1],
+    ]);
+  });
+
+  it("開示の結果は局面に載った正解ワードから出し、開示の前は出さない", () => {
+    const { store, snapshot } = setup({ ...base, phase: "locked", deadline: null, bets: [bet("a", "m1", "w1", 100)] });
+    expect(store.get(atoms.result)).toBeNull();
+    snapshot({ ...base, phase: "revealed", deadline: null, bets: [bet("a", "m1", "w1", 100)], answers: ["w1"] });
+    expect(store.get(atoms.result)).toEqual({ answers: ["w1"], payouts: { t1: 200 }, deltas: { t1: 100 } });
+    expect(store.get(atoms.screen)).toBe("roundResult");
+  });
+
+  it("開示の演出は、その曲の開示を受けたときに始め、結果の画面のあいだにつなぎ直しても止めない", () => {
+    const { store, receive } = setup({ ...base, phase: "locked", deadline: null });
+    const snap = (view: Partial<RoomView>) =>
+      receive({ type: "room.snapshot", serverNow: Date.now(), view: { ...base, deadline: null, ...view } });
+    expect(store.get(atoms.fanfare)).toBe(false);
+    snap({ phase: "revealed", played: 1, answers: ["w1"] });
+    expect(store.get(atoms.fanfare)).toBe(true);
+    snap({ phase: "revealed", played: 1, answers: ["w1"] });
+    expect(store.get(atoms.fanfare)).toBe(true);
+    snap({ phase: "titleShown", played: 1 });
+    expect(store.get(atoms.fanfare)).toBe(false);
   });
 });

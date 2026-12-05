@@ -5,14 +5,6 @@
 import { Application, Particle, ParticleContainer, Texture } from "pixi.js";
 import type { WinTier } from "../atoms";
 
-type Tier = Exclude<WinTier, "none">;
-/** 画面に出す枚数と長さ。実際の枚数には比例させない（要件の「演出の仕様」）。 */
-const PLAN: Record<Tier, { count: number; seconds: number }> = {
-  small: { count: 40, seconds: 1.8 },
-  medium: { count: 150, seconds: 2.8 },
-  large: { count: 420, seconds: 4 },
-  jackpot: { count: 420, seconds: 4.5 },
-};
 const JACKPOT_TINTS = [0xffffff, 0xff8ad8, 0x8ae8ff, 0xfff27a];
 const GRAVITY = 0.45;
 /** 1コマがこれより遅ければ、残りの枚数を半分にする。 */
@@ -44,7 +36,13 @@ function coinTexture() {
 
 export type CoinRain = { skip: () => void; destroy: () => void };
 
-export async function rainCoins(host: HTMLElement, tier: Tier, origins: { x: number; y: number }[]): Promise<CoinRain> {
+/** `count` 枚を `seconds` 秒かけて降らせる。枚数と長さは段階ごとに CoinRain.tsx で決める。 */
+export async function rainCoins(
+  host: HTMLElement,
+  tier: Exclude<WinTier, "none">,
+  { count, seconds }: { count: number; seconds: number },
+  origins: { x: number; y: number }[],
+): Promise<CoinRain> {
   const app = new Application();
   await app.init({
     resizeTo: window,
@@ -63,7 +61,6 @@ export async function rainCoins(host: HTMLElement, tier: Tier, origins: { x: num
   app.stage.addChild(layer);
 
   const { width, height } = app.screen;
-  const { count, seconds } = PLAN[tier];
   const coins: Coin[] = [];
   for (let i = 0; i < count; i++) {
     const origin = origins.length > 0 && i % 5 < 2 ? origins[i % origins.length] : undefined;
@@ -93,7 +90,6 @@ export async function rainCoins(host: HTMLElement, tier: Tier, origins: { x: num
 
   let elapsed = 0;
   let end = seconds * 1000;
-  let live = count;
   let frames = 0;
   let slowMs = 0;
   const tick = () => {
@@ -103,16 +99,16 @@ export async function rainCoins(host: HTMLElement, tier: Tier, origins: { x: num
     frames++;
     slowMs += app.ticker.elapsedMS;
     if (frames === 20) {
-      if (slowMs / frames > SLOW_FRAME_MS && live > 20) {
-        live = Math.floor(live / 2);
-        for (const coin of coins.slice(live)) coin.p.alpha = 0;
+      if (slowMs / frames > SLOW_FRAME_MS && coins.length > 20) {
+        const half = Math.floor(coins.length / 2);
+        layer.removeParticles(half);
+        coins.length = half;
       }
       frames = 0;
       slowMs = 0;
     }
     const fade = Math.min(1, Math.max(0, (end - elapsed) / 500));
-    for (let i = 0; i < live; i++) {
-      const coin = coins[i]!;
+    for (const coin of coins) {
       if (elapsed < coin.delay) continue;
       const { p } = coin;
       coin.vy += GRAVITY * dt;

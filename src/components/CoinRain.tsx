@@ -1,14 +1,18 @@
 import { useEffect, useRef } from "react";
 import type { WinTier } from "../client/atoms";
 import type { CoinRain as Rain } from "../client/effects/coins";
+import { centerOf, prefersReducedMotion } from "../client/effects/flight";
 import { playCoin, playJingle } from "../client/effects/sound";
 
-/** ジャラジャラの長さ（秒）と、1秒あたりのコインの音の数。 */
-const JINGLE: Record<Exclude<WinTier, "none">, [number, number]> = {
-  small: [1.2, 14],
-  medium: [2.6, 24],
-  large: [4, 40],
-  jackpot: [4.5, 44],
+/**
+ * 段階ごとの演出。画面に降らせる枚数と長さ（秒）、ジャラジャラの長さ（秒）と1秒あたりのコインの音の数。
+ * 実際の枚数には比例させない（要件の「演出の仕様」）。
+ */
+const EFFECT: Record<Exclude<WinTier, "none">, { count: number; seconds: number; jingle: [number, number] }> = {
+  small: { count: 40, seconds: 1.8, jingle: [1.2, 14] },
+  medium: { count: 150, seconds: 2.8, jingle: [2.6, 24] },
+  large: { count: 420, seconds: 4, jingle: [4, 40] },
+  jackpot: { count: 420, seconds: 4.5, jingle: [4.5, 44] },
 };
 
 /**
@@ -22,17 +26,14 @@ export function CoinRain({ tier }: { tier: WinTier }) {
       playCoin();
       return;
     }
-    const stopSound = playJingle(...JINGLE[tier]);
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return stopSound;
+    const stopSound = playJingle(...EFFECT[tier].jingle);
+    if (prefersReducedMotion()) return stopSound;
 
     let rain: Rain | undefined;
     let gone = false;
-    const origins = [...document.querySelectorAll('[data-hit="true"]')].map((element) => {
-      const rect = element.getBoundingClientRect();
-      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-    });
+    const origins = [...document.querySelectorAll('[data-hit="true"]')].map(centerOf);
     import("../client/effects/coins")
-      .then(({ rainCoins }) => (gone ? undefined : rainCoins(host.current!, tier, origins)))
+      .then(({ rainCoins }) => (gone ? undefined : rainCoins(host.current!, tier, EFFECT[tier], origins)))
       .then((started) => {
         if (gone) started?.destroy();
         else rain = started;

@@ -1,5 +1,6 @@
 import { useAtomValue } from "jotai/react";
 import * as atoms from "../client/atoms";
+import { datasetOf } from "../shared/dataset";
 import { RankingTable } from "./RankingTable";
 import { formatDelta, teamStyle } from "./team";
 
@@ -7,27 +8,24 @@ import { formatDelta, teamStyle } from "./team";
 export function FinalResult() {
   const view = useAtomValue(atoms.snapshot)!;
   const ranking = useAtomValue(atoms.ranking);
-  const teamIds = useAtomValue(atoms.teamIds);
-  const { datasets } = useAtomValue(atoms.data);
-  const winners = ranking.filter(({ rank }) => rank === 1).map(({ team }) => team);
+  const datasets = useAtomValue(atoms.data);
+  const winners = ranking.filter(({ rank }) => rank === 1);
   const teamName = (id: string) => view.teams.find((team) => team.id === id)?.name ?? "";
   const bestHit = view.final?.bestHit;
   const bestRound = view.final?.bestRound;
-  const hitWord = bestHit
-    ? datasets.find((dataset) => dataset.artist.id === bestHit.artistId)?.words.find((w) => w.id === bestHit.wordId)
-    : undefined;
+  const hitWord = bestHit && datasetOf(datasets, bestHit.artistId)?.words.find((w) => w.id === bestHit.wordId);
   return (
     <main className="screen final">
       {view.phase === "closed" && <p className="closed-note">このルームは閉じました。結果だけ見られます。</p>}
       <section className="winner">
         <p className="winner-label">{winners.length > 1 ? "優勝（同点）" : "優勝"}</p>
-        {winners.map((team) => (
-          <h1 key={team.id} className="winner-name" style={teamStyle(teamIds.indexOf(team.id))}>
+        {winners.map(({ team, color }) => (
+          <h1 key={team.id} className="winner-name" style={teamStyle(color)}>
             {team.name}
           </h1>
         ))}
         <p className="winner-coins">
-          <strong>{winners[0]?.coins.toLocaleString()}</strong>枚
+          <strong>{winners[0]?.team.coins.toLocaleString()}</strong>枚
         </p>
       </section>
       <RankingTable />

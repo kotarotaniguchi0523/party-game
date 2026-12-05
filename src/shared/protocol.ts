@@ -1,4 +1,5 @@
 import * as v from "valibot";
+import type { Dataset } from "./dataset";
 import { ChipSchema, NicknameSchema, RoomCodeSchema, SettingsSchema, type Settings } from "./rules";
 
 export type Phase = "lobby" | "waiting" | "titleShown" | "betting" | "locked" | "revealed" | "finished" | "closed";
@@ -9,8 +10,8 @@ export type Team = { id: string; name: string; coins: number };
 export type Member = { id: string; nickname: string; teamId: string };
 /** チップ1枚。 */
 export type Bet = { opId: string; memberId: string; teamId: string; wordId: string; amount: number };
-/** `deltas` はチームごとの、その曲での増減（払い戻し − 賭けた合計）。 */
-export type RoundResult = { answers: string[]; deltas: Record<string, number> };
+/** `payouts` はチームごとの払い戻し（賭けた分を含む）、`deltas` はその曲での増減（払い戻し − 賭けた合計）。 */
+export type RoundResult = { answers: string[]; payouts: Record<string, number>; deltas: Record<string, number> };
 export type FinalStats = {
   /** 当たった中でいちばんオッズが高かったワード。 */
   bestHit: { teamId: string; artistId: string; wordId: string; odds: number } | null;
@@ -22,15 +23,12 @@ export type DemoView = {
   /** チームごとの練習用の残高。 */
   coins: Record<string, number>;
   bets: Bet[];
-  result: RoundResult | null;
 };
 
 export type RoomView = {
   code: string;
   /** 局面か歌手が変わるたびに1つ上がる。司会者の操作の二重押しを防ぐ。 */
   version: number;
-  /** サーバーに入っているデータセットの版。端末の版と違えば読み込み直してもらう。 */
-  dataVersion: string;
   phase: Phase;
   settings: Settings;
   teams: Team[];
@@ -38,51 +36,58 @@ export type RoomView = {
   artistId: string | null;
   /** いまの曲（titleShown から revealed まで）。 */
   songId: string | null;
-  /** いまの曲が何曲目か（1から）。開示した曲数 + いまの曲。 */
-  round: number;
+  /** 開示まで済んだ曲の数。画面のラウンドの番号は端末がここから出す。 */
+  played: number;
   /** 開示まで済んだ曲。もう選べない。 */
   playedSongIds: string[];
   /** 締切時刻（サーバーの時計、ミリ秒）。betting のときだけ。 */
   deadline: number | null;
   /** いまの曲に置かれたチップ（betting、locked、revealed）。 */
   bets: Bet[];
-  /** revealed のときだけ。 */
-  result: RoundResult | null;
+  /** いまの曲の正解ワードの ID。revealed のときだけ（端末のデータセットには答えがない）。 */
+  answers: string[] | null;
   /** finished と closed のときだけ。 */
   final: FinalStats | null;
   /** デモを開いているあいだだけ。下にある本番の局面は変わらない。 */
   demo: DemoView | null;
 };
 
-/** 参加証。端末の localStorage に置き、つなぎ直しに使う。 */
-export type Pass = { code: string; memberId: string; token: string };
 /** 参加証が合わない、またはルームがなくなったときの WebSocket の close コード。端末はつなぎ直さない。 */
 export const CLOSE_REFUSED = 4001;
 
-export type BetOp = { kind: "place"; bet: Bet } | { kind: "undo"; opId: string; target: string };
+type BetOp = { kind: "place"; bet: Bet } | { kind: "undo"; opId: string; target: string };
 export type BetRejectReason = "insufficient" | "closed" | "notYours" | "invalid";
 export type AdminRejectReason = "stale" | "invalid";
 
 export type ServerMessage =
-  | { type: "room.snapshot"; serverNow: number; view: RoomView; you: { memberId: string } }
+  /** ルームが使うデータセット（答えは抜いてある）。つないだときに、最初の局面より先に送る。 */
+  | { type: "room.data"; datasets: Dataset[] }
+  | { type: "room.snapshot"; serverNow: number; view: RoomView }
   | { type: "bet.applied"; op: BetOp; teamId: string; coins: number; demo: boolean }
   | { type: "bet.rejected"; opId: string; reason: BetRejectReason }
+  /** 司会者の操作を受け付けた。結果は全員への局面で届くので、送った人にだけ「待たなくてよい」と知らせる。 */
+  | { type: "admin.accepted" }
   | { type: "admin.rejected"; version: number; reason: AdminRejectReason };
 
 const IdSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(64));
-const kind = <const K extends string>(k: K) => v.object({ kind: v.literal(k) });
+/** 参加証。端末の localStorage に置き、つなぎ直しに使う。 */
+export const PassSchema = v.object({ code: RoomCodeSchema, memberId: IdSchema, token: IdSchema });
+export type Pass = v.InferOutput<typeof PassSchema>;
 
-export const AdminActionSchema = v.variant("kind", [
-  v.object({ kind: v.literal("updateSettings"), settings: SettingsSchema }),
+const kind = <const K extends string, E extends v.ObjectEntries = {}>(k: K, entries = {} as E) =>
+  v.object({ kind: v.literal(k), ...entries });
+
+const AdminActionSchema = v.variant("kind", [
+  kind("updateSettings", { settings: v.partial(SettingsSchema) }),
   kind("addTeam"),
   kind("startGame"),
-  v.object({ kind: v.literal("changeArtist"), artistId: IdSchema }),
-  v.object({ kind: v.literal("showTitle"), songId: IdSchema }),
+  kind("changeArtist", { artistId: IdSchema }),
+  kind("showTitle", { songId: IdSchema }),
   kind("betStart"),
   kind("abort"),
   kind("reveal"),
   kind("undo"),
-  v.object({ kind: v.literal("nextSong"), songId: IdSchema }),
+  kind("nextSong", { songId: IdSchema }),
   kind("final"),
   kind("end"),
   kind("playAgain"),
@@ -110,4 +115,4 @@ export const JoinRoomInputSchema = v.object({ code: RoomCodeSchema, nickname: Ni
 
 export type RoomPeek = { phase: Phase; teams: { id: string; name: string; memberCount: number }[] };
 export type PeekRoomResult = RoomPeek | { error: "notFound" };
-export type JoinRoomResult = { pass: Pass; nickname: string } | { error: "notFound" | "started" | "invalid" };
+export type JoinRoomResult = { pass: Pass } | { error: "notFound" | "started" | "full" | "invalid" };

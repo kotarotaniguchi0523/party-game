@@ -17,10 +17,10 @@ function output() {
   return { context, master };
 }
 
-/** タップの中で呼ぶ。 */
+/** タップの中で呼ぶ。止まっていれば（suspended、iPhone の interrupted）鳴らせるように戻す。 */
 export function unlockAudio() {
   const { context } = output();
-  if (context.state === "suspended") void context.resume();
+  if (context.state !== "running") void context.resume();
 }
 
 function noiseBuffer(context: AudioContext) {
@@ -78,9 +78,14 @@ export function playCoin() {
   coin(context, master, context.currentTime + 0.07, 1.19, 0.7);
 }
 
+/** ジャラジャラを先に組んでおく長さ（秒）と、組み足す間隔（ミリ秒）。 */
+const LOOKAHEAD = 0.2;
+const SCHEDULE_MS = 100;
+
 /**
  * 「ジャラジャラ」。`perSecond` 枚の割合で、高さと大きさを少しずつずらしたコインを `seconds` 秒鳴らす。
- * 返す関数で途中で止める（演出の早送り）。
+ * 全部を先に組むと数百の音が生きたままになるので、少し先の分だけを組み足していく。
+ * 返す関数で途中で止める（演出の早送り）。まだ組んでいない分は鳴らさない。
  */
 export function playJingle(seconds: number, perSecond: number): () => void {
   const { context, master } = output();
@@ -88,13 +93,24 @@ export function playJingle(seconds: number, perSecond: number): () => void {
   const bus = new GainNode(context, { gain: 1 });
   bus.connect(master);
   const start = context.currentTime;
-  const count = Math.round(seconds * perSecond);
-  for (let i = 0; i < count; i++) {
-    // 終わりに向けてまばらにする
-    const at = start + seconds * (1 - Math.sqrt(Math.random()));
-    coin(context, bus, at, 0.85 + Math.random() * 0.35, 0.15 + Math.random() * 0.35);
-  }
+  // 終わりに向けてまばらにする
+  const times = Array.from(
+    { length: Math.round(seconds * perSecond) },
+    () => start + seconds * (1 - Math.sqrt(Math.random())),
+  );
+  times.sort((a, b) => a - b);
+  let next = 0;
+  const schedule = () => {
+    const until = context.currentTime + LOOKAHEAD;
+    for (; next < times.length && times[next]! < until; next++) {
+      coin(context, bus, times[next]!, 0.85 + Math.random() * 0.35, 0.15 + Math.random() * 0.35);
+    }
+    if (next === times.length) clearInterval(timer);
+  };
+  const timer = setInterval(schedule, SCHEDULE_MS);
+  schedule();
   return () => {
+    clearInterval(timer);
     const now = context.currentTime;
     bus.gain.setValueAtTime(bus.gain.value, now);
     bus.gain.linearRampToValueAtTime(0, now + 0.15);

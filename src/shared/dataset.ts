@@ -20,7 +20,7 @@ const SongSchema = v.object({
   board: v.optional(v.pipe(v.array(IdSchema), v.minLength(1, "空にできません"))),
 });
 
-export const DatasetSchema = v.object({
+const DatasetSchema = v.object({
   schemaVersion: v.literal(1, "1 にしてください"),
   artist: v.object({ id: IdSchema, name: TextSchema }),
   words: v.pipe(v.array(WordSchema), v.minLength(1, "1つ以上必要です")),
@@ -74,3 +74,15 @@ export function boardOf(dataset: Dataset, song: Song): Word[] {
   const board = new Set(song.board);
   return dataset.words.filter((word) => board.has(word.id));
 }
+
+export const datasetOf = (datasets: readonly Dataset[], artistId: string | null): Dataset | undefined =>
+  datasets.find((dataset) => dataset.artist.id === artistId);
+
+export const songOf = (dataset: Dataset | undefined, songId: string | null): Song | undefined =>
+  dataset?.songs.find((song) => song.id === songId);
+
+/** 端末に渡す形。答えは開示のときに局面で送るので、曲の答えを空にする。 */
+export const withoutAnswers = (dataset: Dataset): Dataset => ({
+  ...dataset,
+  songs: dataset.songs.map((song) => ({ ...song, answers: [] })),
+});

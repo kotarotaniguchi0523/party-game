@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { createLogger, serializeError } from "../src/lib/logger";
+import { createLogger, serializeError } from "../src/server/log";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -16,7 +16,7 @@ describe("logger", () => {
   it("warn と error は console.warn / console.error に出す（Workers Logs のレベルと Issues に拾わせる）", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const logger = createLogger("info").child({ room: "0421" });
+    const logger = createLogger("info", { room: "0421" });
     logger.warn("rejected", { code: "late" });
     logger.error("failed", new Error("boom"));
     expect(warn).toHaveBeenCalledWith({ level: "warn", message: "rejected", room: "0421", code: "late" });

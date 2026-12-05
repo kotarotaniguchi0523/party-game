@@ -35,12 +35,11 @@ export const WordCard = memo(function WordCard({ word, live, hit, order = 0 }: P
   const store = useStore();
   const stack = useAtomValue(atoms.cardStack(word.id));
   const teamIds = useAtomValue(atoms.teamIds);
-  const rejection = useAtomValue(atoms.rejection);
+  const shakeId = useAtomValue(atoms.cardRejection(word.id));
   const placeBet = useSetAtom(atoms.placeBet);
   const card = useRef<HTMLButtonElement>(null);
   const pile = useRef<HTMLDivElement>(null);
 
-  const shakeId = rejection?.wordId === word.id ? rejection.id : null;
   useEffect(() => {
     if (shakeId !== null) card.current?.animate(SHAKE, { duration: 300 });
   }, [shakeId]);
@@ -65,7 +64,7 @@ export const WordCard = memo(function WordCard({ word, live, hit, order = 0 }: P
         const amount = store.get(atoms.selectedChip);
         if (!placeBet(word.id)) return;
         const from = document.querySelector(".chip[data-selected]");
-        if (from && pile.current) flyChip(from, pile.current, `chip-face chip-${amount}`);
+        if (from && pile.current) flyChip(from, pile.current, amount);
         playChip();
         if ("vibrate" in navigator) navigator.vibrate(10);
       }}

@@ -4,7 +4,7 @@ import type { Log } from "./log";
 export const SERVER_FN_MAX_BYTES = 16 * 1024;
 
 // 静的ファイルは Worker を通らないので、同じものを public/_headers でも付ける
-export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
+const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   "Strict-Transport-Security": "max-age=15552000; includeSubDomains",
   "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "SAMEORIGIN",
@@ -21,21 +21,25 @@ export function decorate(response: Response, requestId: string): Response {
 
 /**
  * サーバー関数を読む前に止める理由（状態の番号）。通すなら undefined。
- * POST は Content-Length で大きさを見る（ないときも 413）。連打対策は接続元の IP ごとに数え、
- * バインディングの障害では止めずに通す（fail open）。
+ * POST は Content-Length で大きさを見る（ないときも 413）。
  */
 export async function serverFnRejection(request: Request, env: Env, log: Log): Promise<number | undefined> {
   if (request.method === "POST") {
     const length = request.headers.get("content-length");
     if (length === null || !(Number(length) <= SERVER_FN_MAX_BYTES)) return 413;
   }
+  return (await rateLimited(request, env, log)) ? 429 : undefined;
+}
+
+/** 連打対策。接続元の IP ごとに数え、バインディングの障害では止めずに通す（fail open）。 */
+export async function rateLimited(request: Request, env: Env, log: Log): Promise<boolean> {
   try {
     const key = request.headers.get("cf-connecting-ip") ?? "unknown";
-    if (!(await env.API_RATE_LIMITER.limit({ key })).success) return 429;
+    return !(await env.API_RATE_LIMITER.limit({ key })).success;
   } catch (error) {
     log.warn("rate limiter unavailable", { error: String(error) });
+    return false;
   }
-  return undefined;
 }
 
 /** 1 リクエスト 1 行のログ。Start はサーバー関数の例外を 500 の応答に変えるので、重さは状態の番号で決める */

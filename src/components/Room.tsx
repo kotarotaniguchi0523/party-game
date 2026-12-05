@@ -8,6 +8,7 @@ import type { Pass } from "../shared/protocol";
 import { Board } from "./Board";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { FinalResult } from "./FinalResult";
+import { Stop } from "./JoinForm";
 import { Lobby } from "./Lobby";
 import { Notice } from "./Notice";
 import { RoundResult } from "./RoundResult";
@@ -24,12 +25,14 @@ export function Room({ pass, onRefused }: { pass: Pass; onRefused: () => void })
       if (room.store.get(atoms.connection) === "refused") onRefused();
     });
     setStore(room.store);
-    // 再読み込みで参加ボタンを通らなかった端末も、最初のタップで音を出せるようにする
-    addEventListener("pointerdown", unlockAudio, { once: true });
+    // 再読み込みで参加ボタンを通らなかった端末も、タップで音を出せるようにする。
+    // 画面のロックやほかのアプリから戻ると音が止まる（iPhone は interrupted）ので、一度きりにせずタップのたびに確かめる。
+    // タッチの pointerdown は「ユーザーの操作」に数えられないので、click で受ける
+    addEventListener("click", unlockAudio);
     return () => {
       unsubscribe();
       room.close();
-      removeEventListener("pointerdown", unlockAudio);
+      removeEventListener("click", unlockAudio);
     };
   }, [pass, onRefused]);
   if (!store) return <Connecting />;
@@ -44,28 +47,30 @@ function Connecting() {
   return <p className="connecting">つないでいます…</p>;
 }
 
+function Unreachable() {
+  return (
+    <Stop text="ルームにつながりませんでした。電波のよいところで、もう一度試してください">
+      <Button className="button plain" onPress={() => location.reload()}>
+        もう一度つなぐ
+      </Button>
+    </Stop>
+  );
+}
+
 /** 局面から画面を決める（設計の 6.6）。上の帯と知らせはどの画面にも出す。 */
 function Game() {
   const screen = useAtomValue(atoms.screen);
   const connection = useAtomValue(atoms.connection);
-  const stale = useAtomValue(atoms.dataStale);
+  if (connection === "unreachable") return <Unreachable />;
   if (!screen) return <Connecting />;
   return (
-    <div className="app" data-screen={screen}>
+    <div className="app">
       <div className="top">
         <TopBar />
         {connection === "reconnecting" && (
           <p className="banner warn" role="status">
             つなぎ直しています
           </p>
-        )}
-        {stale && (
-          <div className="banner info" role="status">
-            新しい版のデータがあります。読み込み直してください
-            <Button className="button small plain" onPress={() => location.reload()}>
-              読み込み直す
-            </Button>
-          </div>
         )}
       </div>
       <Notice />

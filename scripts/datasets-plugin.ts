@@ -6,8 +6,8 @@ const ID = "virtual:datasets";
 const RESOLVED = `\0${ID}`;
 
 /**
- * `virtual:datasets` として、検査を通ったデータセットとその版を画面と Worker の両方に埋め込む。
- * 検査に落ちたらビルドが止まる。
+ * `virtual:datasets` として、検査を通ったデータセットとその版を Worker に埋め込む。
+ * 画面からは import しない（答えを端末に配らないため。端末へはルームが答えを抜いて渡す）。検査に落ちたらビルドが止まる。
  */
 export function datasetsPlugin(): Plugin {
   return {
@@ -16,9 +16,11 @@ export function datasetsPlugin(): Plugin {
     load(id) {
       if (id !== RESOLVED) return;
       const { files, datasets, version } = loadDatasets(DATA_DIR);
-      // 端末側の開発サーバーは相対パスを import として解決しようとして失敗するので、絶対パスで渡す
+      // 相対パスは import として解決されかねないので、絶対パスで渡す
       for (const file of files) this.addWatchFile(resolve(file));
-      return `export const dataVersion = ${JSON.stringify(version)};\nexport const datasets = ${JSON.stringify(datasets)};\n`;
+      // 大きなオブジェクトのリテラルより、JSON の文字列を JSON.parse する方が読み込みが速い
+      const json = JSON.stringify(JSON.stringify(datasets));
+      return `export const dataVersion = ${JSON.stringify(version)};\nexport const datasets = JSON.parse(${json});\n`;
     },
   };
 }

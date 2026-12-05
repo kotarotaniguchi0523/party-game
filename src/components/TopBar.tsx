@@ -1,12 +1,12 @@
 import { useAtom, useAtomValue } from "jotai/react";
 import { Button, Dialog, DialogTrigger, Popover, Switch } from "react-aria-components";
 import * as atoms from "../client/atoms";
-import type { RoomView } from "../shared/protocol";
+import type { Phase } from "../shared/protocol";
 import { useRemaining } from "./clock";
 import { HostSheet } from "./HostSheet";
 import { teamStyle } from "./team";
 
-const PHASE_LABEL: Record<RoomView["phase"], string> = {
+const PHASE_LABEL: Record<Phase, string> = {
   lobby: "ロビー",
   waiting: "曲を待っています",
   titleShown: "まもなくBETスタート",
@@ -17,38 +17,46 @@ const PHASE_LABEL: Record<RoomView["phase"], string> = {
   closed: "最終結果",
 };
 
-/** どの画面でも上に出す帯。部屋番号、ラウンド、残り時間、全チームの残高と順位、メニュー。 */
+/**
+ * どの画面でも上に出す帯。部屋番号、ラウンド、残り時間、全チームの残高と順位、メニュー。
+ * 賭けが届いても変わらない項目だけを読み、残高の列（Standings）だけが描き直される。
+ */
 export function TopBar() {
-  const view = useAtomValue(atoms.snapshot)!;
+  const code = useAtomValue(atoms.code);
+  const phase = useAtomValue(atoms.phase)!;
+  const stage = useAtomValue(atoms.stage)!;
+  const round = useAtomValue(atoms.round);
+  const { songCount } = useAtomValue(atoms.settings)!;
+  const deadline = useAtomValue(atoms.deadline);
   const hostMode = useAtomValue(atoms.hostMode);
-  const demo = view.demo !== null;
+  const demo = stage === "practicing" || stage === "practiceRevealed";
   return (
     <header className="topbar">
       <div className="topbar-row">
         <div className="room-meta">
-          <span>部屋 {view.code}</span>
-          <span>{view.phase === "lobby" ? "ロビー" : `ラウンド ${view.round}/${view.settings.songCount}`}</span>
+          <span>部屋 {code}</span>
+          <span>{phase === "lobby" ? "ロビー" : `ラウンド ${round}/${songCount}`}</span>
         </div>
         <div className="topbar-center">
           {demo ? (
             <span className="badge practice">練習</span>
-          ) : view.phase === "betting" && view.deadline !== null ? (
-            <Countdown deadline={view.deadline} />
+          ) : stage === "betting" && deadline ? (
+            <Countdown deadline={deadline} />
           ) : (
-            <span className="phase-label">{PHASE_LABEL[view.phase]}</span>
+            <span className="phase-label">{PHASE_LABEL[stage]}</span>
           )}
         </div>
         {hostMode && <HostSheet />}
         <Menu />
       </div>
-      {/* ロビーでは前のゲームの残高が残っているので出さない（コインは開始のときに配り直す） */}
-      {(demo || view.phase !== "lobby") && <Standings demo={demo} />}
+      {/* ロビーでは本番の残高を出さない（コインは開始のときに配り直す）。ロビーのデモでは練習のコインを出す */}
+      {stage !== "lobby" && <Standings demo={demo} />}
     </header>
   );
 }
 
 function Countdown({ deadline }: { deadline: number }) {
-  const seconds = Math.ceil(useRemaining(deadline) / 1000);
+  const seconds = useRemaining(deadline);
   return (
     <span className="timer" role="timer" data-urgent={seconds <= 5 || undefined} data-zero={seconds === 0 || undefined}>
       {seconds}
@@ -59,17 +67,11 @@ function Countdown({ deadline }: { deadline: number }) {
 
 function Standings({ demo }: { demo: boolean }) {
   const ranking = useAtomValue(atoms.ranking);
-  const teamIds = useAtomValue(atoms.teamIds);
   const myTeam = useAtomValue(atoms.myTeam);
   return (
     <ol className="standings" aria-label={demo ? "練習のコイン" : "順位"}>
-      {ranking.map(({ team, rank }) => (
-        <li
-          key={team.id}
-          className="standing"
-          style={teamStyle(teamIds.indexOf(team.id))}
-          data-mine={team.id === myTeam?.id || undefined}
-        >
+      {ranking.map(({ team, rank, color }) => (
+        <li key={team.id} className="standing" style={teamStyle(color)} data-mine={team.id === myTeam?.id || undefined}>
           <span className="standing-rank">{rank}</span>
           <span className="standing-name">{team.name}</span>
           <span className="standing-coins">{team.coins.toLocaleString()}</span>

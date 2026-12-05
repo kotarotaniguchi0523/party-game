@@ -53,7 +53,7 @@ export function ChipTray({ live }: { live: boolean }) {
             if (!lastChip) return;
             const pile = document.querySelector(`[data-word="${lastChip.wordId}"] .pile`);
             const hand = document.querySelector(".chip[data-selected]");
-            if (pile && hand) flyChip(pile, hand, `chip-face chip-${lastChip.amount}`);
+            if (pile && hand) flyChip(pile, hand, lastChip.amount);
             undo();
             playChip(0.4);
           }}

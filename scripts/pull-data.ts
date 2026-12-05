@@ -27,6 +27,8 @@ if (keys.length === 0) {
   process.exit(1);
 }
 
+// 全部取れてから置き換える。途中で失敗しても、いまの src/data はそのまま残る
+const files = keys.map((key) => [basename(key), cf("get", key)] as const);
 for (const name of readdirSync(DATA_DIR)) if (name.endsWith(".json")) rmSync(join(DATA_DIR, name));
-for (const key of keys) writeFileSync(join(DATA_DIR, basename(key)), cf("get", key));
+for (const [name, body] of files) writeFileSync(join(DATA_DIR, name), body);
 console.log(`${keys.length} 件のデータセットを ${DATA_DIR} に書きました`);

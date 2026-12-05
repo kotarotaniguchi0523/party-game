@@ -12,8 +12,9 @@ import {
   RadioGroup,
 } from "react-aria-components";
 import * as atoms from "../client/atoms";
-import type { AdminAction, Phase } from "../shared/protocol";
-import { MAX_TEAMS } from "../shared/rules";
+import type { Dataset } from "../shared/dataset";
+import type { AdminAction, DemoView, Phase } from "../shared/protocol";
+import { MAX_TEAMS, songsLeft } from "../shared/rules";
 import { SettingsFields } from "./SettingsFields";
 
 /**
@@ -21,10 +22,11 @@ import { SettingsFields } from "./SettingsFields";
  * いまの局面で使える操作だけを出す（設計の 6.6）。
  */
 export function HostSheet() {
-  const view = useAtomValue(atoms.snapshot)!;
+  const stage = useAtomValue(atoms.stage)!;
+  const version = useAtomValue(atoms.version);
   const [open, setOpen] = useState(false);
   // みんなが盤面や結果を見る局面（受付中、結果、デモ）に進んだらシートを閉じる。司会者も賭けて、結果を見られるように
-  const watch = view.demo ? `demo:${view.demo.phase}` : WATCH.has(view.phase) ? `${view.phase}:${view.version}` : null;
+  const watch = WATCH.has(stage) ? `${stage}:${version}` : null;
   const [seen, setSeen] = useState(watch);
   if (watch !== seen) {
     setSeen(watch);
@@ -50,7 +52,14 @@ export function HostSheet() {
   );
 }
 
-const WATCH: ReadonlySet<Phase> = new Set(["betting", "revealed", "finished", "closed"]);
+const WATCH: ReadonlySet<Phase | DemoView["phase"]> = new Set([
+  "betting",
+  "revealed",
+  "finished",
+  "closed",
+  "practicing",
+  "practiceRevealed",
+]);
 
 type ActProps = {
   action: AdminAction;
@@ -60,13 +69,12 @@ type ActProps = {
 };
 
 function Act({ action, tone, isDisabled, children }: ActProps) {
-  const busy = useAtomValue(atoms.adminBusy);
-  const live = useAtomValue(atoms.connection) === "live";
+  const canAdmin = useAtomValue(atoms.canAdmin);
   const request = useSetAtom(atoms.requestAdmin);
   return (
     <Button
       className={`button ${tone ?? "plain"}`}
-      isDisabled={busy || !live || isDisabled}
+      isDisabled={!canAdmin || isDisabled}
       onPress={() => request(action)}
     >
       {children}
@@ -75,48 +83,61 @@ function Act({ action, tone, isDisabled, children }: ActProps) {
 }
 
 function HostActions() {
-  const view = useAtomValue(atoms.snapshot)!;
+  const stage = useAtomValue(atoms.stage);
+  const phase = useAtomValue(atoms.phase);
+  const settings = useAtomValue(atoms.settings)!;
+  const noMembers = useAtomValue(atoms.members)!.length === 0;
+  const teamCount = useAtomValue(atoms.teamIds).length;
+  const played = useAtomValue(atoms.played)!;
   const request = useSetAtom(atoms.requestAdmin);
-  const busy = useAtomValue(atoms.adminBusy);
+  const canAdmin = useAtomValue(atoms.canAdmin);
 
-  if (view.demo) {
-    return (
-      <div className="actions">
-        <p className="sheet-note">練習中です。本番の点数には数えません。</p>
-        {view.demo.phase === "practicing" ? (
-          <Act action={{ kind: "demoReveal" }} tone="primary">
-            答えを開示（デモ）
-          </Act>
-        ) : (
-          <Act action={{ kind: "demoRetry" }} tone="primary">
-            やり直す
-          </Act>
-        )}
-        {view.phase === "lobby" && (
-          <Act action={{ kind: "startGame" }} isDisabled={view.members.length === 0}>
-            デモを終了して開始
-          </Act>
-        )}
-        <Act action={{ kind: "demoEnd" }}>デモ終了</Act>
-      </div>
-    );
-  }
-
-  const songsLeft = view.playedSongIds.length < view.settings.songCount;
-  switch (view.phase) {
+  const more = songsLeft(played, settings);
+  // デモ中にも出すもの（ロビーのチーム追加、開示の取り消し）
+  const addTeam = (
+    <Act action={{ kind: "addTeam" }} isDisabled={teamCount >= MAX_TEAMS}>
+      チームを追加
+    </Act>
+  );
+  const undoReveal = <Act action={{ kind: "undo" }}>取り消し（開示の前に戻す）</Act>;
+  switch (stage) {
+    case "practicing":
+    case "practiceRevealed":
+      return (
+        <div className="actions">
+          <p className="sheet-note">練習中です。本番の点数には数えません。</p>
+          {stage === "practicing" ? (
+            <Act action={{ kind: "demoReveal" }} tone="primary">
+              答えを開示（デモ）
+            </Act>
+          ) : (
+            <Act action={{ kind: "demoRetry" }} tone="primary">
+              やり直す
+            </Act>
+          )}
+          {phase === "lobby" && (
+            <>
+              <Act action={{ kind: "startGame" }} isDisabled={noMembers}>
+                デモを終了して開始
+              </Act>
+              {addTeam}
+            </>
+          )}
+          {phase === "revealed" && undoReveal}
+          <Act action={{ kind: "demoEnd" }}>デモ終了</Act>
+        </div>
+      );
     case "lobby":
       return (
         <div className="actions">
           <SettingsFields
-            value={view.settings}
-            isDisabled={busy}
+            value={settings}
+            isDisabled={!canAdmin}
             onChange={(settings) => request({ kind: "updateSettings", settings })}
           />
-          <Act action={{ kind: "addTeam" }} isDisabled={view.teams.length >= MAX_TEAMS}>
-            チームを追加
-          </Act>
+          {addTeam}
           <Act action={{ kind: "demoStart" }}>デモ（ルール説明）</Act>
-          <Act action={{ kind: "startGame" }} tone="primary" isDisabled={view.members.length === 0}>
+          <Act action={{ kind: "startGame" }} tone="primary" isDisabled={noMembers}>
             ゲームを開始
           </Act>
         </div>
@@ -124,8 +145,14 @@ function HostActions() {
     case "waiting":
       return (
         <div className="actions">
-          <ArtistPicker />
-          <SongPicker kind="showTitle" label="曲名を表示" />
+          {more ? (
+            <>
+              <ArtistPicker />
+              <SongPicker kind="showTitle" label="曲名を表示" />
+            </>
+          ) : (
+            <p className="sheet-note">設定の曲数を流し終えました。「終了」で最終結果に進みます。</p>
+          )}
           <Act action={{ kind: "demoStart" }}>デモ（ルール説明）</Act>
           <Act action={{ kind: "end" }} tone="danger">
             終了
@@ -163,7 +190,7 @@ function HostActions() {
     case "revealed":
       return (
         <div className="actions">
-          {songsLeft ? (
+          {more ? (
             <>
               <SongPicker kind="nextSong" label="次の曲へ" />
               <ArtistPicker />
@@ -173,9 +200,9 @@ function HostActions() {
               最終結果へ
             </Act>
           )}
-          <Act action={{ kind: "undo" }}>取り消し（開示の前に戻す）</Act>
+          {undoReveal}
           <Act action={{ kind: "demoStart" }}>デモ（ルール説明）</Act>
-          {songsLeft && (
+          {more && (
             <Act action={{ kind: "end" }} tone="danger">
               終了
             </Act>
@@ -200,18 +227,18 @@ function HostActions() {
 }
 
 function ArtistPicker() {
-  const view = useAtomValue(atoms.snapshot)!;
-  const { datasets } = useAtomValue(atoms.data);
-  const busy = useAtomValue(atoms.adminBusy);
+  const artistId = useAtomValue(atoms.artistId) ?? null;
+  const datasets = useAtomValue(atoms.data);
+  const canAdmin = useAtomValue(atoms.canAdmin);
   const request = useSetAtom(atoms.requestAdmin);
   return (
     <RadioGroup
       className="picker"
-      value={view.artistId}
-      isDisabled={busy}
+      value={artistId}
+      isDisabled={!canAdmin}
       onChange={(artistId) => request({ kind: "changeArtist", artistId })}
     >
-      <Label>{view.artistId ? "歌手を変える" : "歌手を選ぶ"}</Label>
+      <Label>{artistId ? "歌手を変える" : "歌手を選ぶ"}</Label>
       {datasets.map(({ artist }) => (
         <Radio key={artist.id} value={artist.id} className="pick">
           {artist.name}
@@ -221,20 +248,25 @@ function ArtistPicker() {
   );
 }
 
-function SongPicker({ kind, label }: { kind: "showTitle" | "nextSong"; label: string }) {
-  const view = useAtomValue(atoms.snapshot)!;
-  const table = useAtomValue(atoms.table);
+function SongPicker(props: { kind: "showTitle" | "nextSong"; label: string }) {
+  const { dataset } = useAtomValue(atoms.table);
+  if (!dataset) return <p className="sheet-note">先に歌手を選んでください。</p>;
+  // 曲の ID は歌手ごとに付いている。歌手を変えたら、選びかけの曲は捨てる
+  return <Songs key={dataset.artist.id} dataset={dataset} {...props} />;
+}
+
+function Songs({ dataset, kind, label }: { dataset: Dataset; kind: "showTitle" | "nextSong"; label: string }) {
+  const songs = dataset.songs;
+  const playedSongIds = useAtomValue(atoms.playedSongIds)!;
   const [songId, setSongId] = useState<string | null>(null);
-  const songs = table?.dataset?.songs ?? [];
-  if (!view.artistId) return <p className="sheet-note">先に歌手を選んでください。</p>;
-  const played = new Set(view.playedSongIds);
+  const played = new Set(playedSongIds);
   if (songs.every((song) => played.has(song.id)))
     return <p className="sheet-note">この歌手の曲はすべて流しました。歌手を変えるか、終了してください。</p>;
-  const chosen = songId !== null && !played.has(songId) && songs.some((song) => song.id === songId);
+  const chosen = songId !== null && !played.has(songId);
   return (
     <>
       <RadioGroup className="picker songs" value={songId} onChange={setSongId}>
-        <Label>曲を選ぶ（{table?.dataset?.artist.name}）</Label>
+        <Label>曲を選ぶ（{dataset.artist.name}）</Label>
         {songs.map((song) => (
           <Radio key={song.id} value={song.id} className="pick" isDisabled={played.has(song.id)}>
             {song.title}

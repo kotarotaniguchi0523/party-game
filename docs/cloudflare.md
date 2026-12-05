@@ -47,14 +47,14 @@ Workers Free プランの範囲だけで動かす前提の設定です。操作�
 ```
 
 - リクエスト ID は Cloudflare の Ray ID（`cf-ray`）で、応答の `x-request-id` にも付きます。手元の開発では UUID です。問い合わせを受けたら、この ID でログを検索します。
-- ルームの Durable Object には、サーバー関数から `requestId` を引数で渡し、`makeLog`（`src/server/log.ts`）で同じ項目のロガーを作ります。WebSocket の接続は、接続のリクエストの `cf-ray` を使います。
+- ルームの Durable Object（`src/server/room.ts`）も `makeLog`（`src/server/log.ts`）で同じ項目のロガーを作ります。ログを書くのは 2 か所だけです。参加証が合わないかルームがない WebSocket の接続を断ったとき（`warn` の `room connection refused`。`requestId` は接続のリクエストの `cf-ray`、項目は `room` と `reason`。参加証は書かない）と、使われなくなったルームを同じ部屋番号で作り直したとき（`info` の `room replaced`、項目は `room` と前のルームの `phase`）です。サーバー関数から呼ぶ RPC（`create`、`peek`、`join`）には `requestId` を渡していないので、`room replaced` の `requestId` はその場で作った UUID です。サーバー関数のログ（`room created`、`room join`）とは `room` で突き合わせます。
 - `error` は Issues に載ります。利用者の操作ミス（4xx）は `warn` にして、Issues を埋めないようにします。
 - パスだけを書き、クエリ（GET のサーバー関数の `?payload=`）は書きません。個人情報、参加証、機密値もログに入れないでください。
 
 ## エラーハンドリングと守り
 
 - サーバー関数の中の例外は、TanStack Start が 500 の応答に変えます。共通のミドルウェアは状態の番号でログの重さを決めます（5xx は `error`、4xx は `warn`）。
-- サーバー関数の POST は、`Content-Length` が 16KB を超えるかないときに 413、連打（`API_RATE_LIMITER`、接続元の IP ごとに 60 秒 120 回）は 429 で、中身を読む前に止めます。連打対策のバインディングが落ちているときは止めずに通します。
+- サーバー関数の POST は、`Content-Length` が 16KB を超えるかないときに 413、連打（`API_RATE_LIMITER`、接続元の IP ごとに 60 秒 600 回。会場の Wi-Fi では全員が同じ IP になるので多めにしてあります）は 429 で、中身を読む前に止めます。連打対策のバインディングが落ちているときは止めずに通します。
 - サーバー関数は `createCsrfMiddleware` で自分のサイトの画面からの呼び出しだけを通します（違えば 403）。
 - WebSocket（`/parties/room/{部屋番号}`）は、Origin が自分のサイトでない接続を 403 で断ります。WebSocket でないリクエストはルームを起こさずに 404 にします。
 
@@ -87,10 +87,11 @@ Workers Free プランの範囲だけで動かす前提の設定です。操作�
 
 無料プランで使えるのは SQLite バックエンドの Durable Objects だけです。ルームは `cloudflare.config.ts` の `exports`（`Room: exports.durableObject({ storage: "sqlite" })`）で宣言し、バインディング `ROOM` で使います。
 
-- WebSocket の URL はバインディング名から決まります（PartyServer の `routePartykitRequest` が `ROOM` を `room` にする）。クライアントは `new PartySocket({ party: "room", room: 部屋番号 })` でつなぎ、実際の URL は `/parties/room/{部屋番号}?_pk={接続 ID}` になります。バインディング名を変えると URL も変わります。
-- ルームは PartyServer の `Server` を継承し、`static options = { hibernate: true }` で Hibernation API を使います。待っている間は稼働時間（GB-s）を消費しません。
+- WebSocket の URL はバインディング名から決まります（PartyServer の `routePartykitRequest` が `ROOM` を `room` にする）。クライアントは `new PartySocket({ party: "room", room: 部屋番号 })` でつなぎ、実際の URL は `/parties/room/{部屋番号}?_pk={接続 ID}` になります。バインディング名を変えると URL も変わります。接続 ID は端末が決められるので、本人あてのメッセージの送り先は接続 ID ではなく、確かめた参加証で選びます。
+- ルームは PartyServer の `Server` を継承し、`static options = { hibernate: true }` で Hibernation API を使います。待っている間は稼働時間（GB-s）を消費しません。端末が 15 秒ごとに送る `ping` には `setWebSocketAutoResponse` でランタイムが `pong` を返すので、ルームは起きません。
 - 受信メッセージは 20 通で 1 リクエストとして数えられます。
-- ランタイム更新で接続が切れることがあるので、クライアントは再接続に対応させます。
+- ランタイム更新で接続が切れることがあるので、クライアントは再接続に対応させます（切れたときのほか、スリープから戻ったときとネットワークが戻ったときにもつなぎ直します）。
+- ルームは作ったときのデータセットを自分のストレージ（キー `data`）に置き、それを使い続けます。新しいデータを入れてデプロイしても、動いているルームは変わらず、その後に作ったルームから新しいデータを使います。
 
 ## 機密値と環境変数
 

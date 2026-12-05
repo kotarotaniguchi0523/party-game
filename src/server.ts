@@ -5,10 +5,9 @@ import { routeParty } from "./server/party";
 export { Room } from "./server/room";
 
 export default {
-  async fetch(request, env) {
-    // WebSocket はルームへ（Start のミドルウェアは通らない）。該当するルームがなければ 404
-    if (new URL(request.url).pathname.startsWith("/parties/"))
-      return (await routeParty(request, env)) ?? new Response("Not Found", { status: 404 });
+  fetch(request, env) {
+    // WebSocket はルームへ（Start のミドルウェアは通らない）
+    if (new URL(request.url).pathname.startsWith("/parties/")) return routeParty(request, env);
     // 画面とサーバー関数は Start へ。2 つめの引数はリクエストの設定として読まれるので、Workers の env は渡さない
     return handler.fetch(request);
   },

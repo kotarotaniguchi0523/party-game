@@ -6,126 +6,177 @@ Dec 4, 2026 · @谷口昂太郎
 
 この文書は「どう作るか」をまとめる。何を作るか（ルール、画面、ユーザーに見える状態遷移、例外、決まったこと）は [要件定義書](https://claude.ai/artifact/7yb1pZo9sqZwiREuM9UGRE) が正で、食い違ったら要件定義書に合わせてこちらを直す。版は 2026-12-04 時点の npm の最新版。「案」は試作で確かめるまでの仮置き。
 
+> **実装に合わせて更新（12/4）: Hono をやめ PartyServer の routePartykitRequest で受ける、ほか**
+>
+> - WebSocket は Hono と hono-party を使わず、`src/server/party.ts` から PartyServer の `routePartykitRequest` を直接呼んで受ける。
+> - 参加証は WebSocket の URL のクエリ（`?memberId=&token=`）で送り、ルームが `onConnect` で確かめる。合わなければ 4001 で閉じる。
+> - メッセージはスナップショット方式にした。賭け以外が変わるたびに、同じ `room.snapshot` を全員に配る。
+> - 音は @pixi/sound を使わず、Web Audio でその場で作る。PixiJS 8 はコインの雨のときだけ遅れて読み込む。
+> - 公開は GitHub Actions ではなく Cloudflare の GitHub 連携（Workers Builds）で、main に入ると本番へ出る。CI は検査だけ。
+> - データセットは `src/data/*.json` を Vite の仮想モジュール `virtual:datasets` で Worker のビルドに埋め込む（画面には入れない）。R2 がまだ使えないので、いまは架空のサンプルを置いている。
+> - ルームは作ったときのデータセットを Durable Object に置いて使い続ける。端末にはつないだときに答えを抜いて `room.data` で渡し、正解ワードは開示の局面（`view.answers`）でだけ送る。
+> - 端末の atom は `src/client/atoms.ts` の1つのファイルにまとめ、`atoms.xxx` と書く（名前に `Atom` を付けない）。
+> - サーバーの中を RoomCore、ルームの機械、デモの機械、賭けの台帳に分け、12章のフォルダ構成を実際の形にした。
+
 ## 1. 全体の形
 
-画面とサーバー関数（TanStack Start）、WebSocket（Hono と hono-party）、ルームの Durable Object を1つの Worker にまとめ、データセットは R2 に置く。Hono は WebSocket を受けるためだけに使う（12/4 決定）。すべて Cloudflare の無料プランで動かす。
+画面とサーバー関数（TanStack Start）、WebSocket（PartyServer）、ルームの Durable Object を1つの Worker にまとめる。データセットはビルドのときに Worker に埋め込み（ルームは作ったときのものを自分で持ち、端末へは答えを抜いて渡す）、元のファイルは R2 に置く（R2 をまだ有効にしていないので、いまはリポジトリの架空のサンプル）。Hono は使わない（12/4 決定）。すべて Cloudflare の無料プランで動かす。
 
 ```mermaid
 flowchart LR
   subgraph Phone["スマホ（各参加者）"]
     UI["React 19 + React Aria"]
     Store["Jotai store（ルームごと）"]
-    Pixi["PixiJS（結果発表の演出）"]
+    Pixi["PixiJS（コインの雨、遅れて読む）"]
+    Sound["Web Audio（効果音）"]
     Sock["PartySocket"]
     UI --- Store
     Store --- Sock
     UI --- Pixi
+    UI --- Sound
   end
   CLI["手元の PC（データの検査と cf CLI）"]
   subgraph Worker["Cloudflare Worker（1つ）"]
     Entry["src/server.ts（入口、パスで振り分ける）"]
-    Party["Hono と hono-party（/parties/*）"]
+    Party["src/server/party.ts（routePartykitRequest、/parties/*）"]
     Start["TanStack Start（共通のミドルウェア、画面、サーバー関数）"]
     subgraph DO["Room（Durable Object、ルームごと）"]
-      Core["RoomCore（XState v6 の機械、賭けの台帳、時計）"]
-      SQL[("SQLite（スナップショット）")]
+      Core["RoomCore（ルームとデモの機械、賭けの台帳）"]
+      SQL[("SQLite（KV の room と data）")]
       Alarm["アラーム（締め切り）"]
     end
     Entry -->|"/parties/*"| Party
     Entry -->|残りすべて| Start
     Party --> DO
-    Start -->|ルームを作る、参加する| DO
+    Start -->|ルームを作る、のぞく、参加する| DO
   end
   R2[("R2（歌手ごとのデータセット）")]
-  GHA["GitHub Actions（vp run build）"]
+  GH["GitHub（main）"]
+  WB["Workers Builds（vp run build、cf deploy --prebuilt）"]
   Sock <-->|WebSocket| Entry
   UI -->|HTTP、サーバー関数| Entry
   CLI -->|cf r2 objects put| R2
-  GHA -->|ビルド時に読む| R2
-  GHA -->|公開| Worker
+  GH -->|マージで始まる| WB
+  WB -->|"pull-data（R2 を有効にしたら）"| R2
+  WB -->|公開| Worker
 ```
 
-- **Worker は1つ:** 入口は自前の `src/server.ts` で、パスで振り分けるだけにする。`/parties/*`（WebSocket）は Hono と hono-party が受けてルームの Durable Object へつなぎ、残りはすべて TanStack Start に渡す。ルームを作る、参加するは TanStack Start のサーバー関数で受ける。ルームの Durable Object のクラスもここから書き出す。事前生成したページと JS・CSS は静的ファイルとして配るので、Worker のリクエスト数を使わない。Worker は R2 を読み書きしないので、R2 のバインディングは要らない。
-- **Hibernation:** WebSocket は Hibernation API を使い、待っている間は稼働時間として数えない。
-- **RoomCore を分ける:** 進行のルール（XState の機械、賭けの台帳、時計）は Durable Object に依存しない純粋なクラス `RoomCore` に置く。Durable Object は WebSocket と SQLite とアラームをつなぐ薄い橋にする。こうすると、ルールのテストが Node だけで速く回る（9章）。
-- **端末は表示に専念:** 端末は届いた局面を Jotai に入れて画面を出す。点数計算と演出は端末の中で完結し、サーバーを通るのは参加、局面の切り替え、タップ1回ごとの賭けだけ。
+- **Worker は1つ:** 入口は自前の `src/server.ts` で、パスで振り分けるだけにする。`/parties/*`（WebSocket）は `src/server/party.ts` の `routeParty` が PartyServer の `routePartykitRequest` でルームの Durable Object へつなぎ、残りはすべて TanStack Start に渡す。ルームを作る、のぞく、参加するは TanStack Start のサーバー関数で受ける。ルームの Durable Object のクラスもここから書き出す。事前生成したページと JS・CSS は静的ファイルとして配るので、Worker のリクエスト数を使わない。データセットはビルドで埋め込み、Worker は R2 を読み書きしないので、R2 のバインディングは要らない。
+- **Hibernation:** WebSocket は Hibernation API を使い（`static options = { hibernate: true }`）、待っている間は稼働時間として数えない。
+- **RoomCore を分ける:** 進行のルール（ルームの機械、デモの機械、賭けの台帳、締め切りの確かめ）は Durable Object に依存しない純粋なクラス `RoomCore`（`src/server/room-core.ts`）に置く。時計と ID の作り方は外から渡す。Durable Object（`src/server/room.ts`）は WebSocket と保存とアラームをつなぐ薄い橋にする。こうすると、ルールのテストが Node だけで速く回る（9章）。
+- **端末は表示に専念:** 端末は届いた局面を Jotai に入れて画面を出す。払い戻しはサーバーが計算して残高に入れ、端末は同じ式（`src/shared/payout.ts`）で、開示の局面に載った正解ワードから開示の結果の表示を作る。演出は端末の中で完結し、サーバーを通るのは参加、局面の切り替え、タップ1回ごとの賭けだけ。
 
 ### 呼び出しの分け方（12/4）
 
-画面から普通に POST するものは TanStack Start のサーバー関数にし、WebSocket だけを Hono で受ける。
+画面から普通に POST するものは TanStack Start のサーバー関数にし、WebSocket だけを PartyServer の `routePartykitRequest` で受ける。
 
 | 呼び出し | 受け口 | 理由 |
 | --- | --- | --- |
-| ルームを作る、参加する（画面からの POST） | TanStack Start のサーバー関数（`createRoom`、`joinRoom`） | 画面のコードから関数として呼べ、引数と戻り値に型が付く。URL と呼び出しの型を別に保たなくてよい |
+| ルームを作る、のぞく、参加する（画面からの POST） | TanStack Start のサーバー関数（`src/server/rooms.ts` の `createRoom`、`peekRoom`、`joinRoom`） | 画面のコードから関数として呼べ、引数と戻り値に型が付く。URL と呼び出しの型を別に保たなくてよい |
 | データセットを上げる、一覧を見る、消す | アプリには作らない。手元から `cf r2 objects put`、`list`、`delete` で R2 を直接操作する | 上げるのは自分1人で、手元の PC からだけ。アプリに口と認証を作らない（12/4 決定） |
-| 再ビルドと公開 | GitHub Actions の Deploy を手で実行する | PR #1 の Deploy は手動実行ができる。アプリから起動する口は作らない |
-| ルームの WebSocket | Hono と hono-party（`/parties/room/{code}`） | hono-party は Hono 用。Hono はこのためだけに置く（12/4 決定） |
+| 再ビルドと公開 | Cloudflare の GitHub 連携（Workers Builds）。main にマージすると本番へ出る。出し直すときは Workers Build を再実行する | アプリから起動する口は作らない |
+| ルームの WebSocket | `src/server/party.ts` の `routeParty`（PartyServer の `routePartykitRequest`、`/parties/room/{code}`） | PartyServer の公式の関数を入口から直接呼べば足りるので、Hono は置かない（12/4 決定） |
 | 賭け、司会者の操作 | WebSocket のメッセージ | 変えない |
 
-- **POST を明示する:** サーバー関数の既定は GET で、GET は中身を URL の `?payload=` に載せる。作る、参加するは状態を変えるので `createServerFn({ method: 'POST' })` にする。違うメソッドで来ると 405 になる。
-- **検査は Valibot のまま:** `.validator()` は Standard Schema を受けるので、Valibot の定義をそのまま渡す。
-- **Durable Object へは `cloudflare:workers` から:** サーバー関数の中では `import { env } from 'cloudflare:workers'` でルームの Durable Object に届く。Hono の `c.env` を渡す仕組みは要らない。
+- **POST を明示する:** サーバー関数の既定は GET で、GET は中身を URL の `?payload=` に載せる。作る、のぞく、参加するは `createServerFn({ method: "POST" })` にする。違うメソッドで来ると 405 になる。
+- **検査は Valibot のまま:** `.validator()` は Standard Schema を受けるので、Valibot の定義（`src/shared/rules.ts` の `SettingsSchema`、`src/shared/protocol.ts` の `JoinRoomInputSchema`）をそのまま渡す。
+- **Durable Object へは `cloudflare:workers` から:** サーバー関数の中では `import { env } from "cloudflare:workers"` でルームの Durable Object に届く。PartyServer の `getServerByName` で部屋番号のスタブを取り、RPC で `create`、`peek`、`join` を呼ぶ。
 
 ```ts
-// src/server/rooms.ts（案）
-import { createServerFn } from '@tanstack/react-start'
-import { env } from 'cloudflare:workers'
-import { CreateRoomInput, JoinInput } from '../shared/schema' // Valibot
+// src/server/rooms.ts（抜粋）
+import { createServerFn } from "@tanstack/react-start";
+import { env } from "cloudflare:workers";
+import { getServerByName } from "partyserver";
+import { JoinRoomInputSchema, type JoinRoomResult } from "../shared/protocol";
+import { SettingsSchema } from "../shared/rules";
+import type { Room } from "./room";
 
-export const createRoom = createServerFn({ method: 'POST' })
-  .validator(CreateRoomInput)
-  .handler(async ({ data }) => {
-    // 部屋番号を決め、env.ROOM の Durable Object にルームを作らせる
-  })
+const roomOf = (code: string) => getServerByName(env.ROOM as DurableObjectNamespace<Room>, code);
 
-export const joinRoom = createServerFn({ method: 'POST' })
-  .validator(JoinInput)
-  .handler(async ({ data }) => {
-    // ルームに MEMBER.JOIN を送り、参加証を返す
-  })
+/** ルームを作り、4桁の部屋番号を返す。 */
+export const createRoom = createServerFn({ method: "POST" })
+  .validator(SettingsSchema)
+  .handler(async ({ data, context }): Promise<{ code: string }> => {
+    for (let i = 0; i < CODE_TRIES; i++) {
+      const code = randomCode();
+      const room = await roomOf(code);
+      if (await room.create(data)) {
+        context.log.info("room created", { room: code });
+        return { code };
+      }
+    }
+    throw new Error("no free room code");
+  });
+
+/** ニックネームとチームを登録して、参加証を受け取る。ゲームが始まっていれば断られる。 */
+export const joinRoom = createServerFn({ method: "POST" })
+  .validator(JoinRoomInputSchema)
+  .handler(async ({ data: { code, ...member }, context }): Promise<JoinRoomResult> => {
+    const room = await roomOf(code);
+    const result = await room.join(member);
+    context.log.info("room join", { room: code, result: "error" in result ? result.error : "joined" });
+    return result;
+  });
 ```
+
+- **部屋番号:** 4桁の数字を乱数で引き、使われていれば引き直す（5回まで）。閉じたルーム、12時間操作のないルーム、誰も入らないまま10分たったルームの番号は使い直してよく、そのときは前のルームの接続を 4001 で閉じて作り直す。
+- **のぞく:** `peekRoom` は、参加する前にチームを選ぶため、局面とチームごとの人数を返す。ルームがなければ `notFound`。
 
 ### 入口と WebSocket（12/4）
 
-入口の `src/server.ts` はパスで振り分けるだけにする。`/parties/*` は Hono と hono-party に渡し、残りはすべて TanStack Start に渡す。Hono のミドルウェアは使わない。画面とサーバー関数に共通でかけるものは、TanStack Start の `src/start.ts` のミドルウェアに置く（下の「共通のミドルウェア」）。
+入口の `src/server.ts` はパスで振り分けるだけにする。`/parties/*` は `src/server/party.ts` の `routeParty` に渡し、残りはすべて TanStack Start に渡す。Hono は使わない。画面とサーバー関数に共通でかけるものは、TanStack Start の `src/start.ts` のミドルウェアに置く（下の「共通のミドルウェア」）。
 
 ```ts
-// src/server.ts（案）
-import handler from '@tanstack/react-start/server-entry'
-import { Hono } from 'hono'
-import { partyserverMiddleware } from 'hono-party'
-export { Room } from './server/room' // ルームの Durable Object
+// src/server.ts
+import handler from "@tanstack/react-start/server-entry";
+import { routeParty } from "./server/party";
 
-type AppEnv = { Bindings: Env }
-
-// Hono は WebSocket を受けるためだけに使う。ミドルウェアは hono-party だけ
-const party = new Hono<AppEnv>().use(
-  '/parties/*',
-  partyserverMiddleware<AppEnv>({
-    options: {
-      // 自分のサイトの画面からの接続だけを通す
-      onBeforeConnect: (req) =>
-        req.headers.get('origin') === new URL(req.url).origin
-          ? undefined
-          : new Response('Forbidden', { status: 403 }),
-      // WebSocket でないリクエストは、ルームを起こす前に断る
-      onBeforeRequest: () => new Response('Not Found', { status: 404 }),
-    },
-  }),
-)
+// ルームの Durable Object。cloudflare.config.ts の exports と同じ名前で書き出す
+export { Room } from "./server/room";
 
 export default {
-  fetch(request, env, ctx) {
-    if (new URL(request.url).pathname.startsWith('/parties/')) return party.fetch(request, env, ctx)
-    // 画面とサーバー関数は TanStack Start へ。バインディングは cloudflare:workers の env から読む
-    return handler.fetch(request)
+  fetch(request, env) {
+    // WebSocket はルームへ（Start のミドルウェアは通らない）
+    if (new URL(request.url).pathname.startsWith("/parties/")) return routeParty(request, env);
+    // 画面とサーバー関数は Start へ。2 つめの引数はリクエストの設定として読まれるので、Workers の env は渡さない
+    return handler.fetch(request);
   },
-} satisfies ExportedHandler<Env>
+} satisfies ExportedHandler<Env>;
 ```
 
-- **TanStack Start 向けの公式の統合はない:** PartyServer の公式のパッケージで、フレームワーク向けは hono-party だけ。TanStack Start 向けのものは npm と PartyServer の資料に見当たらなかった（12/4）。hono-party の中身は partyserver の `routePartykitRequest` を呼ぶ薄いミドルウェア（2.1.0 のソース）。
-- **パスは `/parties/room/{code}`:** `routePartykitRequest` は `/parties/<バインディング名を kebab-case にしたもの>/<ルーム名>` を受ける。バインディング `ROOM` なら `room` になる（partyserver 0.5.10 のソース）。
-- **ルームへ HTTP では入れない:** ルームに `onRequest` を書かないと PartyServer は 404 を返すが、それでも Durable Object を起こしてリクエストを1つ使う。入口の `onBeforeRequest` で断れば使わない。ルームを作る、参加するは、サーバー関数から Durable Object を直接呼ぶので、この経路を通らない。
+```ts
+// src/server/party.ts
+import { routePartykitRequest } from "partyserver";
+import { RoomCodeSchema } from "../shared/rules";
+import * as v from "valibot";
+import { rateLimited } from "./common";
+import { makeLog, requestIdOf } from "./log";
+
+export async function routeParty(request: Request, env: Env): Promise<Response> {
+  const response = await routePartykitRequest(request, env, {
+    // Start のミドルウェア（CSRF の対策、連打対策）は WebSocket の接続を通らないので、ルームを起こす前にここで確かめる
+    onBeforeConnect: async (req, lobby) => {
+      if (!isSameOrigin(req)) return new Response("Forbidden", { status: 403 });
+      if (!v.is(RoomCodeSchema, lobby.name)) return new Response("Not Found", { status: 404 });
+      if (await rateLimited(req, env, makeLog(env, requestIdOf(req)))) return new Response(null, { status: 429 });
+      return undefined;
+    },
+    // HTTP でルームを直接たたく口は使わない
+    onBeforeRequest: () => new Response("Not Found", { status: 404 }),
+  });
+  return response ?? new Response("Not Found", { status: 404 });
+}
+
+function isSameOrigin(request: Request): boolean {
+  const origin = request.headers.get("origin");
+  return origin !== null && origin === new URL(request.url).origin;
+}
+```
+
+- **PartyServer の公式の関数を直接呼ぶ:** PartyServer の公式のパッケージで、フレームワーク向けは hono-party だけ。TanStack Start 向けのものは npm と PartyServer の資料に見当たらなかった（12/4）。hono-party の中身も partyserver の `routePartykitRequest` を呼ぶ薄いミドルウェアなので、Hono を置かずに入口から同じ関数を呼ぶ（12/4 決定）。
+- **パスは `/parties/room/{code}`:** `routePartykitRequest` は `/parties/<バインディング名を kebab-case にしたもの>/<ルーム名>` を受ける。バインディング `ROOM` なら `room` になる（partyserver 0.5.10 のソース）。パスが合わず何も返らなければ 404 にする。
+- **つなぐ前に確かめる:** `onBeforeConnect` で、Origin が自分のサイトでない（Origin がないものも）なら 403、部屋番号が4桁の数字でなければ 404、連打対策（`API_RATE_LIMITER`、サーバー関数と同じ数え方）に当たれば 429 で断る。どれもルームの Durable Object を起こす前に止まる。参加証はここでは見ず、ルームが `onConnect` で確かめる（8章）。
+- **ルームへ HTTP では入れない:** ルームに `onRequest` を書かないと PartyServer は 404 を返すが、それでも Durable Object を起こしてリクエストを1つ使う。入口の `onBeforeRequest` で断れば使わない。ルームを作る、のぞく、参加するは、サーバー関数から Durable Object を直接呼ぶので、この経路を通らない。
 - **Start には request だけを渡す:** Cloudflare の手引きは `fetch: handler.fetch` をそのまま書くが、Start は2つめの引数をリクエストの設定（`context` など）として受け取る。Workers の env を渡さないよう、request だけを渡す。
 
 ### 共通のミドルウェア（12/4）
@@ -133,115 +184,137 @@ export default {
 画面とサーバー関数に共通でかけるものは、`src/start.ts` の `requestMiddleware` に置く。リクエストのミドルウェアは画面の描画とサーバー関数の両方で動き、`handlerType` で画面（`router`）かサーバー関数（`serverFn`）かを見分けられる。
 
 ```ts
-// src/start.ts（案）
-import { createStart, createMiddleware, createCsrfMiddleware } from '@tanstack/react-start'
-import { env } from 'cloudflare:workers'
-import { makeLog, type Log } from './server/log'
+// src/start.ts
+import { createCsrfMiddleware, createMiddleware, createStart } from "@tanstack/react-start";
+import { env } from "cloudflare:workers";
+import { decorate, logResponse, serverFnRejection } from "./server/common";
+import { makeLog, requestIdOf } from "./server/log";
 
-const SERVER_FN_MAX_BYTES = 16 * 1024
-const SECURITY_HEADERS = {
-  'X-Content-Type-Options': 'nosniff',
-  'X-Frame-Options': 'SAMEORIGIN',
-  'Strict-Transport-Security': 'max-age=15552000; includeSubDomains',
-  'Referrer-Policy': 'strict-origin-when-cross-origin', // CSRF 対策の最後の手がかり（Referer）を残す
-}
-
-// リクエスト ID、1リクエスト1行のログ、見出し、サーバー関数の大きさと連打の制限
+// 画面とサーバー関数に共通でかける: リクエスト ID、1 リクエスト 1 行のログ、見出し、サーバー関数の大きさと連打の制限
 const common = createMiddleware().server(async ({ next, request, pathname, handlerType }) => {
-  // ID は Cloudflare の Ray ID から作る。外から来た X-Request-Id は読まない
-  const requestId = request.headers.get('cf-ray') ?? crypto.randomUUID()
-  const log = makeLog(env, requestId)
-  const route = { method: request.method, path: pathname } // クエリは書かない
-  const started = Date.now()
-  // 止めるときは Response を投げる。Start はそれをそのまま応答にする
-  const reject = (status: number) => {
-    log.warn('request rejected', { ...route, status })
-    return new Response(null, { status })
-  }
-
-  if (handlerType === 'serverFn') {
-    const size = Number(request.headers.get('content-length'))
-    if (request.method === 'POST' && !(size > 0 && size <= SERVER_FN_MAX_BYTES)) throw reject(413)
-    if (!(await allowed(request, log))) throw reject(429)
-  }
+  const requestId = requestIdOf(request);
+  const log = makeLog(env, requestId);
+  // パスだけを書き、クエリは書かない（GET のサーバー関数は中身を ?payload= に載せるため）
+  const route = { method: request.method, path: pathname };
+  const started = Date.now();
 
   try {
-    const result = await next({ context: { requestId, log } })
-    const headers = result.response.headers
-    for (const [name, value] of Object.entries(SECURITY_HEADERS)) headers.set(name, value)
-    headers.set('x-request-id', requestId)
-    log.info('request', { ...route, status: result.response.status, ms: Date.now() - started })
-    return result
+    if (handlerType === "serverFn") {
+      const status = await serverFnRejection(request, env, log);
+      // 投げた Response を Start はそのまま応答にする（サーバー関数なら呼び出し側で例外になる）
+      if (status !== undefined) throw decorate(new Response(null, { status }), requestId);
+    }
+    const result = await next({ context: { requestId, log } });
+    decorate(result.response, requestId);
+    logResponse(log, { ...route, status: result.response.status, ms: Date.now() - started });
+    return result;
   } catch (error) {
-    if (error instanceof Response) log.warn('request rejected', { ...route, status: error.status })
-    else log.error('request failed', error, route)
-    throw error
+    if (error instanceof Response) logResponse(log, { ...route, status: error.status, ms: Date.now() - started });
+    else log.error("request failed", error, route);
+    throw error;
   }
-})
-
-// PR #1 の連打対策。接続元の IP ごとに数え、バインディングの障害では止めずに通す
-async function allowed(request: Request, log: Log) {
-  try {
-    const key = request.headers.get('cf-connecting-ip') ?? 'unknown'
-    return (await env.API_RATE_LIMITER.limit({ key })).success
-  } catch (error) {
-    log.warn('rate limiter unavailable', { error: String(error) })
-    return true
-  }
-}
+});
 
 const csrf = createCsrfMiddleware({
-  filter: (ctx) => ctx.handlerType === 'serverFn',
-})
+  filter: (ctx) => ctx.handlerType === "serverFn",
+});
 
 export const startInstance = createStart(() => ({
   requestMiddleware: [common, csrf],
-}))
+}));
+```
+
+```ts
+// src/server/common.ts（抜粋）
+export const SERVER_FN_MAX_BYTES = 16 * 1024;
+
+// 静的ファイルは Worker を通らないので、同じものを public/_headers でも付ける
+export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
+  "Strict-Transport-Security": "max-age=15552000; includeSubDomains",
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "SAMEORIGIN",
+  // 既定の no-referrer だと自分のサイト内の呼び出しにも Referer が付かず、CSRF 対策の最後の手がかりが消える
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+};
+
+/** サーバー関数を読む前に止める理由（状態の番号）。POST は Content-Length で大きさを見る（ないときも 413）。 */
+export async function serverFnRejection(request: Request, env: Env, log: Log): Promise<number | undefined> {
+  if (request.method === "POST") {
+    const length = request.headers.get("content-length");
+    if (length === null || !(Number(length) <= SERVER_FN_MAX_BYTES)) return 413;
+  }
+  return (await rateLimited(request, env, log)) ? 429 : undefined;
+}
+
+/** 連打対策。接続元の IP ごとに数え、バインディングの障害では止めずに通す（fail open）。 */
+export async function rateLimited(request: Request, env: Env, log: Log): Promise<boolean> {
+  try {
+    const key = request.headers.get("cf-connecting-ip") ?? "unknown";
+    return !(await env.API_RATE_LIMITER.limit({ key })).success;
+  } catch (error) {
+    log.warn("rate limiter unavailable", { error: String(error) });
+    return false;
+  }
+}
+
+/** 1 リクエスト 1 行のログ。Start はサーバー関数の例外を 500 の応答に変えるので、重さは状態の番号で決める */
+export function logResponse(log: Log, fields: { method: string; path: string; status: number; ms: number }): void {
+  if (fields.status >= 500) log.error("request failed", undefined, fields);
+  else if (fields.status >= 400) log.warn("request rejected", fields);
+  else log.info("request", fields);
+}
 ```
 
 - **CSRF の対策は自分で入れる:** `src/start.ts` がないときは、TanStack Start がサーバー関数に CSRF の対策を自動で入れる。`src/start.ts` を置くとこれが外れ、開発中に警告が出るだけになる。あとでミドルウェアを足したときに静かに外れないよう、最初から自分で書いておく。
-- **止めるときは Response を投げる:** 413 と 429 は `throw` した Response で返す。Start はミドルウェアから投げられた Response をそのまま応答にする（start-server-core 1.169.45 の `createStartHandler`）。
-- **静的ファイルには届かない:** 事前生成した HTML と JS・CSS は Worker を通らずに配られるので、このミドルウェアはかからない。そちらの見出しは `public/_headers` で付ける。
-- **WebSocket にも届かない:** `/parties/*` は入口で Hono に渡すので、Start のミドルウェアを通らない。接続の確かめは hono-party の `onBeforeConnect` でする。
+- **止めるときは Response を投げる:** 413 と 429 は、見出しとリクエスト ID を付けた Response を `throw` して返す。Start はミドルウェアから投げられた Response をそのまま応答にする（start-server-core 1.169.45 の `createStartHandler`）。
+- **連打対策の数え方:** `API_RATE_LIMITER` は `cloudflare.config.ts` で接続元の IP ごとに 60 秒 600 回にしている。会場の Wi-Fi では全員が同じ IP になるので多めにしてある。WebSocket の接続も、入口の `onBeforeConnect` で同じ `rateLimited` を通す。
+- **ログの重さは状態の番号で:** Start はサーバー関数の中で投げた例外を 500 の応答に変えるので、ミドルウェアの catch には来ない。1行のログは 5xx を `error`、4xx を `warn`、ほかを `info` で書く。
+- **context は handler まで届く:** `next({ context: { requestId, log } })` で入れた値は、サーバー関数の handler の `context` で読める（`rooms.ts` の `context.log`）。型は生成される `src/routeTree.gen.ts` が `startInstance` から付ける。
+- **静的ファイルには届かない:** 事前生成した HTML と JS・CSS は Worker を通らずに配られるので、このミドルウェアはかからない。そちらの見出しは `public/_headers` で同じものを付ける。
+- **WebSocket にも届かない:** `/parties/*` は入口で `routeParty` に渡すので、Start のミドルウェアを通らない。接続の確かめは `routePartykitRequest` の `onBeforeConnect` でする。
 
 ### リクエスト ID とログ（12/4）
 
 どのリクエストのログも、同じリクエスト ID で1本につながるようにする。
 
 ```ts
-// src/server/log.ts（案）
-import { createLogger } from '../lib/logger' // PR #1 のロガー（JSON のオブジェクトで出す）
+// src/server/log.ts（抜粋。createLogger は同じファイルにあり、JSON のオブジェクトで出す）
 
-// 共通のミドルウェア、サーバー関数、ルームで同じ項目のロガーを作る
-export const makeLog = (env: Env, requestId: string) =>
-  createLogger(env.LOG_LEVEL, { requestId, environment: env.ENVIRONMENT, version: env.CF_VERSION_METADATA?.id })
+/** 端末が好きな値を名乗れないよう、外から来た X-Request-Id は読まない。手元の開発で cf-ray がなければ UUID。 */
+export const requestIdOf = (request: Request): string => request.headers.get("cf-ray") ?? crypto.randomUUID();
 
-export type Log = ReturnType<typeof makeLog>
+/** 共通のミドルウェア、サーバー関数、ルームで同じ項目のロガーを作る */
+export const makeLog = (env: Env, requestId: string): Log =>
+  createLogger(env.LOG_LEVEL, {
+    requestId,
+    environment: env.ENVIRONMENT,
+    version: env.CF_VERSION_METADATA?.id,
+  });
 ```
 
 - **ID は Ray ID:** Cloudflare が付ける `cf-ray` から作り、外から来た `X-Request-Id` は読まない。端末が好きな値を名乗れないようにするため。端末に返る `CF-Ray` の見出しやダッシュボードの値と同じになる。手元の開発で `cf-ray` がなければ UUID。
-- **画面とサーバー関数:** 共通のミドルウェアが1リクエスト1行を書く。サーバー関数の中で書くログは、ミドルウェアが context に入れた `log` を使う。
-- **ルーム:** ルームの Durable Object は別の呼び出しになるので、サーバー関数から呼ぶときは引数で requestId を渡し、ルームのログにも付ける。WebSocket の接続はリクエストがそのままルームに届くので、`onConnect` で受け取ったリクエストの `cf-ray` から取る。メッセージにはリクエストがないので、部屋番号と版番号を付ける。
+- **画面とサーバー関数:** 共通のミドルウェアが1リクエスト1行を書く。サーバー関数の中で書くログは、ミドルウェアが context に入れた `log` を使い、部屋番号を `room` に入れる（`room created`、`room join`）。
+- **ルーム:** ルームの Durable Object の中ではログを書かない。ルームに関わる出来事は、サーバー関数が部屋番号を付けて書く。WebSocket の入口（`routeParty`）で書くログは、接続のリクエストの `cf-ray` から作ったロガーを使う。
 - **Workers のログとのつながり:** Workers Logs は `console.log` した JSON を項目ごとに分けて索引するので（公式の説明）、`requestId` や `status` で絞り込める。Cloudflare は呼び出しごとのログ（メソッド、URL、状態）も自動で残す。
 - **書かないもの:** パスだけを書き、クエリは書かない。GET のサーバー関数は中身を `?payload=` に載せるため。参加証とニックネームも書かない。
 
 ### 残すもの、外すもの（12/4）
 
-Hono を WebSocket だけにしたあと、PR #1 と前の案の仕組みをどこに置くかを決めた。TanStack Start（start-client-core 1.170.39、start-server-core 1.169.45）、hono-party 2.1.0、partyserver 0.5.10 のソースと、TanStack と Cloudflare の公式の資料で確かめた。
+Hono をやめたあと、PR #1 と前の案の仕組みをどこに置くかを決めた。TanStack Start（start-client-core 1.170.39、start-server-core 1.169.45）、partyserver 0.5.10 のソースと、TanStack と Cloudflare の公式の資料で確かめた。
 
 | 仕組み | 残すか | 置き場所 | 理由と注意 |
 | --- | --- | --- | --- |
-| リクエスト ID | 残す | `src/start.ts` の共通のミドルウェア | `cf-ray` から作る。応答に `x-request-id` を付ける |
-| 1リクエスト1行のログ | 残す | 同上 | PR #1 の `createLogger` で、メソッド、パス、状態、かかった時間を書く。例外は中身を書いてから投げ直す |
-| セキュリティの見出し | 残す | 同上。静的ファイルは `public/_headers` | Hono の secureHeaders の既定から、nosniff、X-Frame-Options SAMEORIGIN、HSTS を選ぶ。Referrer-Policy は CSRF 対策の手がかりを残すため `strict-origin-when-cross-origin`。CSP は初版は付けない |
+| リクエスト ID | 残す | `src/start.ts` の共通のミドルウェア（`requestIdOf` は `src/server/log.ts`） | `cf-ray` から作る。応答に `x-request-id` を付ける |
+| 1リクエスト1行のログ | 残す | 同上（`logResponse` は `src/server/common.ts`） | `createLogger` で、メソッド、パス、状態、かかった時間を書く。5xx は `error`、4xx は `warn`。Response でない例外は中身を書いてから投げ直す |
+| セキュリティの見出し | 残す | 同上（`SECURITY_HEADERS` は `src/server/common.ts`）。静的ファイルは `public/_headers` | nosniff、X-Frame-Options SAMEORIGIN、HSTS を付ける。Referrer-Policy は CSRF 対策の手がかりを残すため `strict-origin-when-cross-origin`。CSP は初版は付けない |
 | 中身の大きさの上限 | 残す | 同上。サーバー関数の POST だけ | Content-Length が 16KB を超えるか、ないときは 413。読む前に止める |
-| 連打対策（`API_RATE_LIMITER`） | 残す | 同上。サーバー関数だけ | PR #1 の処理とバインディングを移す。接続元の IP ごとに数え、バインディングの障害では止めずに通す。ルームを作るたびに Durable Object を使うので、無料枠を守るために残す |
+| 連打対策（`API_RATE_LIMITER`） | 残す | 同上。サーバー関数と、`src/server/party.ts` の `onBeforeConnect`（WebSocket の接続） | PR #1 の処理とバインディングを移す。接続元の IP ごとに 60 秒 600 回まで。バインディングの障害では止めずに通す。ルームを作るたびに Durable Object を使うので、無料枠を守るために残す |
 | CSRF の対策 | 残す | `createCsrfMiddleware`。サーバー関数だけ | 下の「CSRF の対策」 |
-| Origin の確認 | 残す | hono-party の `onBeforeConnect` | CSRF の対策は WebSocket の接続を見ないため |
-| WebSocket でない `/parties/*` を断る | 足す | hono-party の `onBeforeRequest` | ルームの Durable Object を起こさずに 404 にする |
+| Origin の確認 | 残す | `src/server/party.ts` の `onBeforeConnect` | CSRF の対策は WebSocket の接続を見ないため。Origin がない接続も断る |
+| 部屋番号の形の確認 | 足す | 同上 | 4桁の数字でなければ、ルームの Durable Object を起こさずに 404 にする |
+| WebSocket でない `/parties/*` を断る | 足す | `src/server/party.ts` の `onBeforeRequest` | ルームの Durable Object を起こさずに 404 にする |
 | `/api/health`、`/api/client-errors` | 外す |  | 12/4 決定。端末のエラーを集める口はなくなる |
-| Hono の requestId、secureHeaders、bodyLimit、`@hono/structured-logger`、`onError`、`notFound` | 外す |  | Hono を WebSocket だけにしたため。役目は上の行の TanStack Start のミドルウェアが持つ |
-| Hono のほかのミドルウェア（csrf、cors、bearerAuth、standard-validator、hc など） | 使わない |  | Hono で受ける HTTP の口がない |
+| Hono と hono-party（requestId、secureHeaders、bodyLimit、`@hono/structured-logger`、`onError`、`notFound` などのミドルウェアも） | 外す |  | Hono は使わない（12/4 決定）。役目は上の行の TanStack Start のミドルウェアと `src/server/party.ts` が持つ |
 
 ### CSRF の対策
 
@@ -249,7 +322,7 @@ Hono を WebSocket だけにしたあと、PR #1 と前の案の仕組みをど�
 
 - **見るリクエスト:** `filter` に合うものすべて。メソッドも中身の形（フォーム、JSON、GET）も問わないので、どの形で来ても自分のサイトの画面からの呼び出しだけを通せる。
 - **判定:** Sec-Fetch-Site があればそれだけで決める。なければ Origin、それもなければ Referer を見る。3つともなければ断る。
-- **WebSocket は Origin で守る:** CSRF の対策は WebSocket の接続を見ない（Start に届かない）。参加証はメッセージで送り Cookie を使わないので、よそのサイトからつながれても参加証がなければ何もできない。Origin の確認は念のための二重の守り。
+- **WebSocket は Origin で守る:** CSRF の対策は WebSocket の接続を見ない（Start に届かない）。参加証は WebSocket の URL のクエリで送り Cookie を使わないので、よそのサイトからつながれても参加証がなければ何もできない。Origin の確認は念のための二重の守り。
 
 ## 2. 使う技術
 
@@ -260,27 +333,27 @@ Hono を WebSocket だけにしたあと、PR #1 と前の案の仕組みをど�
 | 端末の状態 | Jotai 3.1 と jotai-family 1.1、PartySocket | サーバーから届いた局面を入れ、そこから画面に要る値を作る（3章） |
 | 進行のルール | XState 6.0.0-beta.8、サーバーのルームの中だけ | 6章の状態遷移図をそのままコードにする |
 | メッセージの確認 | Valibot | API と WebSocket のメッセージの形を、端末とサーバーで同じ定義で確かめる |
-| 演出 | PixiJS 8、@pixi/sound、CSS と Web Animations API | 大量のコイン、音、チップが飛んで積もる小さな動き |
-| 端末への保存 | ブラウザ標準の HTTP キャッシュ、localStorage | 画面と音のファイル、参加証。PWA は作らない |
-| API | TanStack Start のサーバー関数（画面からの POST）、Hono 4.13（WebSocket の受け口だけ） | データセットは API を通さず、手元から cf CLI で R2 に直接上げる。ルームを作る、参加するは画面から関数として呼ぶ |
-| 同期 | Durable Objects（SQLite）、WebSocket Hibernation API、PartyServer、hono-party、PartySocket | ルームごとの局面、賭け、点数 |
-| データ | R2 | 歌手ごとのデータセットのJSON |
-| ビルドと公開 | GitHub Actions、Vite+（`vp`）、`@cloudflare/vite-plugin`、TanStack Start の事前生成 | 画面と Worker を1回のビルドで作り、1つの Worker として出す |
+| 演出 | PixiJS 8（コインの雨だけ、遅れて読む）、Web Audio API、CSS と Web Animations API | 大量のコイン、その場で作る効果音、チップが飛んで積もる小さな動き |
+| 端末への保存 | ブラウザ標準の HTTP キャッシュ、localStorage | 画面のファイル、参加証。PWA は作らない |
+| API | TanStack Start のサーバー関数（画面からの POST） | データセットは API を通さず、Worker のビルドに埋め込み、端末へはルームが WebSocket で渡す。ルームを作る、のぞく、参加するは画面から関数として呼ぶ |
+| 同期 | Durable Objects（SQLite）、WebSocket Hibernation API、PartyServer、PartySocket | ルームごとの局面、賭け、点数 |
+| データ | `src/data/*.json` を Worker のビルドに埋め込む（`virtual:datasets`）。ルームは作ったときのものを Durable Object に置く。元のファイルは R2 | 歌手ごとのデータセットのJSON。R2 をまだ有効にしていないので、いまは架空のサンプル |
+| ビルドと公開 | Cloudflare の GitHub 連携（Workers Builds）、Vite+（`vp`）、`cf`、`@cloudflare/vite-plugin`、TanStack Start の事前生成 | 画面と Worker を1回のビルドで作り、1つの Worker として出す。GitHub Actions は検査だけ |
 | 開発環境 | Node 24、pnpm 12.26、Vite+ 1.9 | コマンドは `vp` にまとめる（9章） |
 
 ### TanStack Start での組み立て
 
-- **ビルド時のデータ:** ビルドの最初に R2 から全歌手のデータセットを取ってきて `src/data/` に書き、Valibot で検査する（だめならビルドを止める）。ルームの Durable Object も同じファイルを読み込むので、画面と判定のデータの版がそろう。
+- **ビルド時のデータ:** `src/data/*.json` を、Vite の仮想モジュール `virtual:datasets`（`scripts/datasets-plugin.ts`）がビルドのときに Valibot で検査し、`datasets` と `dataVersion` として Worker に埋め込む（だめならビルドを止める）。画面からは読まない（答えを端末に配らないため）。ルームの Durable Object は作ったときにこれを自分の KV（キー `data`）に置き、そのルームではずっとそれを使う。端末にはつないだときに答えを抜いて `room.data` で渡すので、盤面と判定のデータはいつもそのルームのものにそろう。R2 から取ってくる手順は8章。
 - **事前生成:** `tanstackStart({ prerender: { enabled: true } })` で、データで決まるページを HTML にする。経路に変数があるページ（`/room/$code` など）は対象にならない。
 - **ゲームの画面:** ルームとゲームの経路は `ssr: false`。PixiJS と WebSocket は端末でしか動かないため。
-- **Cloudflare への載せ方:** 設定は Vite+ の `defineConfig`（`vite-plus` から読む）に、`@cloudflare/vite-plugin`（`viteEnvironment: { name: 'ssr' }`）と `tanstackStart()` を並べる。
-- **Hono は WebSocket だけ:** WebSocket をつなぐ hono-party が Hono 用なので、そのためだけに Hono を置く（12/4 決定）。PR #1 の `/api/health` と `/api/client-errors` は外し、ログ、見出し、連打対策は TanStack Start のミドルウェアに移す（1章）。画面からの呼び出しはサーバー関数にそろえる。
-- **キャッシュ:** ハッシュ付きの JS・CSS・音は `public/_headers` で `Cache-Control: public, max-age=31536000, immutable` にし、HTML は既定のままにする。
+- **Cloudflare への載せ方:** 設定は Vite+ の `defineConfig`（`vite-plus` から読む）に、`datasetsPlugin()`、`@cloudflare/vite-plugin`（`viteEnvironment: { name: "ssr" }`）、`tanstackStart()`、`@vitejs/plugin-react` を並べる。Worker の設定は `cloudflare.config.ts`（`cf` の形）に書き、プラグインがそこから読む。
+- **Hono は使わない:** WebSocket は入口から PartyServer の `routePartykitRequest` を直接呼んで受ける（12/4 決定）。PR #1 の `/api/health` と `/api/client-errors` は外し、ログ、見出し、連打対策は TanStack Start のミドルウェアに移す（1章）。画面からの呼び出しはサーバー関数にそろえる。
+- **キャッシュ:** 名前にハッシュが付く `/assets/*` の JS・CSS は `public/_headers` で `Cache-Control: public, max-age=31536000, immutable` にし、HTML は既定のままにする。音はその場で作るのでファイルがない。
 - **AI での書きやすさ:** TanStack Start は版ごとに API の名前が変わってきたので、パッケージに同梱の Skill を正とする（10章）。
 
 ### 使うライブラリと大きさ
 
-大きさは圧縮して gzip にかけた実測（2026-12-04）。端末が読む JavaScript は合計でおよそ 334KB、PixiJS を結果発表の前に遅れて読めば、最初に読むのは約 164KB。
+大きさは圧縮して gzip にかけた実測（2026-12-04）。端末が読む JavaScript は合計でおよそ 326KB、PixiJS をコインの雨の前に遅れて読むので、最初に読むのは約 156KB（どちらも、実測の値から使わなくなった @pixi/sound の 8KB を引いたもの）。
 
 | 用途 | ライブラリ（版） | 端末での大きさ | 選んだ理由 | 気をつけること |
 | --- | --- | --- | --- | --- |
@@ -289,13 +362,12 @@ Hono を WebSocket だけにしたあと、PR #1 と前の案の仕組みをど�
 | 画面の部品 | `react-aria-components` 1.23 | 32KB 以下 | 振る舞いと読み上げが入っている。公式の MCP、Skill、llms.txt がある | 通知（Toast）はまだ `UNSTABLE_` の名前 |
 | 端末の状態 | `jotai` 3.1、`jotai-family` 1.1 | 約4KB（core、`selectAtom`、`atomFamily` で実測 3.8KB） | 3章のとおり、届いた局面から画面ごとの値を作る式が多い | v3 で `atomFamily` は `jotai/utils` から `jotai-family` に移った |
 | 進行のルール | XState 6.0.0-beta.8（サーバーだけ） | 0KB | 遷移を関数で書け、制限時間を状態の timeout で書ける | ベータ。7章の方針で書く |
-| 同期 | PartyServer 0.5、hono-party 2.1、PartySocket 1.3 | 4KB | ルーム単位の WebSocket と休止。切れたら自動でつなぎ直す | `maxEnqueuedMessages: 0` で、切れている間の送信をためない |
+| 同期 | PartyServer 0.5、PartySocket 1.3 | 4KB | ルーム単位の WebSocket と休止。切れたら自動でつなぎ直す。`routePartykitRequest` で入口から直接つなげる | `maxEnqueuedMessages: 0` で、切れている間の送信をためない |
 | API の呼び出し | TanStack Start のサーバー関数（`createServerFn`） | 0KB（Start に含まれる） | 画面のコードから関数として呼べ、引数と戻り値に型が付く | 既定は GET なので POST を明示する |
 | メッセージの確認 | Valibot 1.6 | 約1KB〜 | 使う関数だけが入る。Standard Schema で TanStack Start のサーバー関数と XState の両方に渡せる | エラーの文言は自前で日本語にする |
-| コインの大量演出 | PixiJS 8.23 | 169KB | WebGL で大量のコインを描ける。1枚の canvas を命令で動かす | `@pixi/react` は使わない。遅れて読み込む |
-| 音 | @pixi/sound 6.0 | 8KB | 効果音を1つのファイルにまとめて鳴らせる | 最初のタップで音を解除しておく |
+| コインの大量演出 | PixiJS 8.23 | 169KB | WebGL で大量のコインを描ける。1枚の canvas を命令で動かす | `@pixi/react` は使わない。コインの雨を出すときに `import()` で遅れて読み込む（`src/client/effects/coins.ts`） |
+| 音 | Web Audio API（ブラウザ標準） | 0KB | 音源のファイルを持たず、その場で作る（`src/client/effects/sound.ts`）。音源の入手先が未決のため | iPhone は最初のタップまで鳴らず、画面のロックやほかのアプリから戻ると止まる（interrupted）ので、参加ボタンとクリックのたびに、止まっていれば戻す |
 | 動きの手触り | CSS と Web Animations API | 0KB | チップが飛んで積もる動きは数が少なく、ブラウザで足りる | 物足りなければ Motion の軽い版を足す |
-| サーバー | Hono 4.13（WebSocket の受け口だけ） | 0KB | hono-party が Hono 用。共通の仕組みは TanStack Start のミドルウェアに置く（1章） | Hono のミドルウェアは使わない（1章） |
 
 ## 3. 端末の状態管理（Jotai を入れる、12/4）
 
@@ -305,44 +377,58 @@ Jotai を入れる。jotai-eager は入れない。
 
 **jotai-eager を入れない理由:** jotai-eager は非同期の atom を同期のように扱うための道具。この作りでは、サーバーから届いたものはすべて同期の値として store に入れるので、非同期の atom がない。
 
+atom はすべて `src/client/atoms.ts` の1つのファイルに置き、ほかのファイルには作らない。使う側は `import * as atoms from "…/client/atoms"` で読み込み、`atoms.snapshot` や `atoms.cardStack(wordId)` のように書く。名前に `Atom` は付けない。
+
 | atom | 種類 | 中身 |
 | --- | --- | --- |
-| `snapshotAtom` | 元の値 | サーバーが送った局面（局面、版番号、チーム、残高、全チームの賭け、締切時刻） |
-| `clockOffsetAtom` | 元の値 | サーバーの時計とのずれ（`serverNow` から測る） |
-| `connectionAtom` | 元の値 | つながりの状態（6.3） |
-| `selectedChipAtom` | 元の値 | 選んでいるチップの額 |
-| `pendingOpsAtom` | 元の値 | 送ったがまだ返事が来ていない操作（楽観表示） |
-| `myPlacedAtom` | 元の値 | この端末が置いたチップの順番（取り消しに使う） |
-| `hostModeAtom` | 元の値 | 司会者モードのオンオフ（この端末だけ、6.5） |
-| `confirmAtom` | 元の値 | 開いている確認ダイアログ |
-| `cardStackAtom(wordId)` | 作る値（`atomFamily`） | そのカードに積むチップ。確定分と自分の送信中の分を合わせる |
-| `spendableAtom` | 作る値 | 自チームの残高から、送信中の分を引いた額 |
-| `rankingAtom` | 作る値 | 全チームの順位 |
-| `screenAtom` | 作る値 | 出す画面（6.6 の表） |
+| `atoms.data` | 元の値 | ルームが使うデータセット（つないだときに `room.data` で届く。答えは抜いてある） |
+| `atoms.snapshot` | 元の値 | サーバーが送った局面（`room.snapshot` の `view`。局面、版番号、チームと残高、メンバー、全チームの賭け、締切時刻、開示した曲の正解ワード、デモ） |
+| `atoms.myId` | 元の値 | この端末のメンバーの ID（参加証から） |
+| `atoms.clockOffset` | 元の値 | サーバーの時計とのずれ（`serverNow` から測る） |
+| `atoms.connection` | 元の値 | つながりの状態（6.3） |
+| `atoms.selectedChip` | 元の値 | 選んでいるチップの額 |
+| `atoms.pendingOps` | 元の値 | 送ったがまだ返事が来ていない操作（楽観表示） |
+| `atoms.hostMode` | 元の値 | 司会者モードのオンオフ（この端末だけ、6.5） |
+| `atoms.confirm` | 元の値 | 確認ダイアログを開いている司会者の操作 |
+| `atoms.adminBusy` | 元の値 | 司会者の操作を送って、受け付けたか断ったかの返事（`admin.accepted` か `admin.rejected`）を待っているあいだ true |
+| `atoms.notice`、`atoms.rejection` | 元の値 | 画面の上に短く出す知らせと、却下されたチップを置こうとしたカード（揺らす） |
+| `atoms.outbox` | 元の値 | サーバーへの送り口（つないだときに差し替える） |
+| `atoms.phase`、`atoms.version`、`atoms.deadline` など | 作る値（`selectAtom`） | 局面の1項目。賭けだけが変わったときは描き直さない |
+| `atoms.table`、`atoms.board` | 作る値 | いま賭ける曲と盤面のワード（デモ中は練習の盤面） |
+| `atoms.bets`、`atoms.teams`、`atoms.result` | 作る値 | いまの曲の賭け、チームと残高、開示の結果（賭けと、局面に載った正解ワードから端末で計算する。デモ中は練習の曲から） |
+| `atoms.cardStack(wordId)` | 作る値（`atomFamily`） | そのカードに積むチップ。全チームの確定分と自分の返事待ちの分を合わせる |
+| `atoms.spendable` | 作る値 | 自チームの残高から、返事待ちの分を引いた額 |
+| `atoms.canBet` | 作る値 | チップを置けるか（live で、受付中で、メンバーである） |
+| `atoms.canAdmin` | 作る値 | 司会者の操作を送れるか（live で、前の操作の返事を待っていない） |
+| `atoms.lastChip` | 作る値 | 取り消しで外すチップ。賭けの中から、この端末が最後に置いた1枚を探す |
+| `atoms.ranking` | 作る値 | 全チームの順位 |
+| `atoms.myWin` | 作る値 | 開示した曲で自チームが増やしたコインと演出の段階 |
+| `atoms.screen` | 作る値 | 出す画面（6.6 の表） |
+| `atoms.receive`、`atoms.placeBet`、`atoms.undoLast`、`atoms.updateMember`、`atoms.requestAdmin`、`atoms.admin` | 操作（書き込みだけの atom） | 届いたメッセージを入れる。画面からの操作を送る |
 
-- **正はサーバー:** 端末は賭けの成否を決めない。`pendingOpsAtom` は見せ方のためだけにあり、`bet.applied` か `bet.rejected` が来たら消す。
-- **形を保ったまま入れる:** 届いたメッセージを入れるとき、変わっていないチームやカードは前と同じオブジェクトを使う。これで `cardStackAtom` が変わったカードだけを描き直す。
-- **store はルームごと:** ルームに入るたびに `createStore()` で作り、WebSocket の受け取りで `store.set` する。ルームを出たら捨てる。
+- **正はサーバー:** 端末は賭けの成否を決めない。`atoms.pendingOps` は見せ方のためだけにあり、`bet.applied` か `bet.rejected` が来たら消す。
+- **変わったところだけ描き直す:** スナップショットは毎回まるごと入れ替わるので、画面ごとの値は `selectAtom` で必要な項目だけを選び、中身が同じなら前と同じ値を返す。`atoms.cardStack` は、積むチップの操作番号と返事待ちの印が前と同じなら描き直さない。
+- **store はルームごと:** ルームに入るたびに `src/client/session.ts` の `openRoom` が `createStore()` で作り、WebSocket で届いたものを `store.set(atoms.receive, …)` で入れる。ルームを出たら捨てる。
 
 ## 4. 賭けの同期
 
 全員が自分のスマホで同じ盤面を開き、タップでチップを置く。自分のチームの分も、ほかのチームの分も、置かれたらすぐ全員の画面に積み上がる（要件定義書の F6、F21）。
 
 1. **賭けの正はサーバーに1つ:** 全チームの賭けはルームの Durable Object（`RoomCore` の賭けの台帳）だけが持ち、WebSocket で全員に配る。締め切りの時点でここにある賭けを、各チームの賭けとして確定する。
-2. **送るのは「どのワードにいくら」だけ:** タップ1回で `bet.op` を1通送る。中身は操作番号（端末ID と連番）、ワードのID、チップの額（または取り消し）。指の動きは送らないので、弱い Wi-Fi でも詰まらない。
+2. **送るのは「どのワードにいくら」だけ:** タップ1回で `bet.place` を1通送る。中身は操作番号（端末で作る UUID）、ワードのID、チップの額。取り消しは `bet.undo`（操作番号と、外すチップの操作番号）。指の動きは送らないので、弱い Wi-Fi でも詰まらない。
 3. **1通ずつ処理する:** Durable Object は届いたメッセージを1通ずつ処理するので、同じチームの2人が同時にタップしても順番が決まる。残高を超えたら、後から届いた方を却下する。チップを奪い合わないので、操作権は要らない。
-4. **結果の配り方:** 受け付けたら `bet.applied` を全員へ、却下したら `bet.rejected` を送った端末だけへ返す。同じ操作番号が2回届いたら、2回目は何もせず前の結果を返す（つなぎ直しの送り直し対策）。
-5. **楽観表示:** タップしたチップは返事を待たずにカードへ飛ばして見せ、`pendingOpsAtom` に入れる。却下されたら手元へ戻し、理由を画面の上に短く出す。切れている間はチップを置けない。
-6. **取り消し:** その端末が最後に置いたチップを1枚ずつ外す（要件定義書の F22、案）。サーバーは操作番号でその端末の分だけを外す。締め切り後は押せない。
-7. **締め切り:** BETスタートを受けた時刻に制限時間を足した時刻が締切時刻。サーバーは締切時刻から3秒の猶予まで受け付ける。猶予は画面に出さず、端末の残り時間は締切時刻で0になる。受け付けるかどうかは、サーバーに届いた時刻だけで決める。
-8. **時計のずれ:** サーバーは `round.timer` と `room.snapshot` に `serverNow` を入れる。端末はずれを `clockOffsetAtom` に持ち、残り時間をそれで直す。
-9. **つなぎ直し:** 切れて戻ったら `room.snapshot` を受け取り、送信中だった操作のうち、スナップショットに入っているものは確定、入っていないものは手元へ戻す。
+4. **結果の配り方:** 受け付けたら `bet.applied` を全員へ、却下したら `bet.rejected` を送った端末だけへ返す。もう置かれているチップと同じ操作番号の `bet.place` が届いたら、置き直さず、同じ `bet.applied` を送った端末にだけ返す（つなぎ直しの送り直し対策）。
+5. **楽観表示:** タップしたチップは返事を待たずにカードへ飛ばして見せ、`atoms.pendingOps` に入れる。却下されたら手元へ戻し、カードを揺らして、理由を画面の上に短く出す。切れている間はチップを置けない。
+6. **取り消し:** その端末が最後に置いたチップを1枚ずつ外す（要件定義書の F22、案）。サーバーは外すチップの操作番号を受け、置いたメンバー本人のものだけを外す（ほかの人のものは `notYours` で却下）。締め切り後は押せない。
+7. **締め切り:** BETスタートを受けた時刻に制限時間を足した時刻が締切時刻。サーバーは締切時刻から3秒の猶予まで受け付ける。猶予は画面に出さず、端末の残り時間は締切時刻で0になり、そこからタップを受け付けない。受け付けるかどうかは、サーバーに届いた時刻だけで決める。
+8. **時計のずれ:** サーバーは `room.snapshot` に `serverNow` を入れる。端末はずれを `atoms.clockOffset` に持ち、残り時間をそれで直す。
+9. **つなぎ直し:** 切れて戻ったら `room.snapshot` を受け取り、返事待ちの操作を消す。届いていた操作はスナップショットの賭けに入っているので積まれたまま見え、届いていなかった操作のチップは手元へ戻る。スリープから戻ったスマホは、切れたことに気づかないまま「つながっている」と見せることがあるので、5秒より長く裏に回っていたときと、ネットワークが戻ったときは、自分からつなぎ直す。画面が出たまま通信だけが切れても知らせは来ないので、画面を見ているあいだは15秒ごとに `ping` を送り、`ping` か操作の返事を待っているのに4秒何も届かなければ、つなぎ直す（6.3）。
 
 **通信量:** 5チーム×4人が20秒で1人10回タップしても、1曲でサーバーが受け取るメッセージは約200通。無料枠では受信20通を1リクエストと数えるので約10リクエストで、1日10万の枠に十分収まる。
 
 ## 5. シーケンス図
 
-登場するのは、スマホ（React と Jotai）、PartySocket、Worker（hono-party と TanStack Start のサーバー関数）、ルームの Durable Object（中の RoomCore）、R2。Worker が Durable Object へ渡すところは省き、必要なときだけ書く。
+登場するのは、スマホ（React と Jotai）、PartySocket、Worker（`routeParty` と TanStack Start のサーバー関数）、ルームの Durable Object（中の RoomCore）、R2。Worker が Durable Object へ渡すところは省き、必要なときだけ書く。サーバーから端末へは、つないだときのデータセット（`room.data`）、賭けの結果（`bet.applied`、`bet.rejected`）と司会者への返事（`admin.accepted`、`admin.rejected`）のほかは、すべて `room.snapshot` で届く（8章）。
 
 ### 5.1 ルームを作って参加する
 
@@ -355,19 +441,23 @@ sequenceDiagram
   participant R as Room DO（RoomCore）
   A->>W: createRoom（POST。初期コイン、曲数、制限時間）
   Note over W: Start の共通のミドルウェアと CSRF 対策、Valibot の検査
-  W->>R: 部屋番号でルームを作る（lobby）
+  W->>R: create（乱数で引いた部屋番号でルームを作る。lobby）
   W-->>A: 4桁の部屋番号
+  B->>W: peekRoom（POST。部屋番号）
+  W-->>B: 局面とチームごとの人数
   B->>W: joinRoom（POST。部屋番号、ニックネーム、チーム）
-  W->>R: MEMBER.JOIN
-  alt 待ち受け中か、開始前のデモ中
-    R-->>W: 参加証、同じ名前があれば番号を付けた名前
+  W->>R: join
+  alt 待ち受け中（ロビーのデモ中も）
+    R-->>A: room.snapshot（つないでいる全員へ）
+    R-->>W: 参加証（同じチームに同じ名前があれば番号を付ける）
     W-->>B: 参加証（localStorage に保存）
-    B->>R: WebSocket /parties/room/{code}（Origin を確かめてからつなぐ。参加証）
+    B->>R: WebSocket /parties/room/{code}（クエリに memberId と token。Origin、部屋番号、連打を確かめてからつなぐ）
+    R->>R: onConnect で参加証を確かめる（合わなければ 4001 で閉じる）
+    R-->>B: room.data（ルームのデータセット。答えは抜く）
     R-->>B: room.snapshot（局面、版番号、serverNow）
-    R-->>A: member.update（全員へ）
   else ゲームが始まっている
-    R-->>W: 参加不可
-    W-->>B: 「途中からは参加できません」
+    R-->>W: 参加不可（started）
+    W-->>B: 「ゲームが始まっているので参加できません」
   end
 ```
 
@@ -379,19 +469,20 @@ sequenceDiagram
   actor H as 司会者モードの端末
   actor P as ほかの端末
   participant R as Room DO（RoomCore）
-  H->>R: admin.showTitle（expectedVersion = 12）
+  H->>R: admin（expectedVersion = 12、showTitle）
   alt 版番号が合う
     R->>R: titleShown へ、版番号 13
-    R-->>H: round.start（歌手、曲、版番号 13）
-    R-->>P: round.start（同じもの）
+    R-->>H: room.snapshot（歌手、曲、版番号 13）
+    R-->>P: room.snapshot（同じもの）
+    R-->>H: admin.accepted（次の操作を送れる）
   else 版番号が古い（ほかの司会者が先に押した）
     R-->>H: admin.rejected（いまの版番号）
   end
-  H->>R: admin.betStart（expectedVersion = 13）
+  H->>R: admin（expectedVersion = 13、betStart）
   R->>R: betting へ。締切時刻 = 受けた時刻 + 制限時間
-  R->>R: SQLite に保存、アラームを締切時刻 + 3秒に
-  R-->>H: round.timer（締切時刻、serverNow）
-  R-->>P: round.timer（締切時刻、serverNow）
+  R->>R: 保存し、アラームを締切時刻 + 3秒に
+  R-->>H: room.snapshot（締切時刻、serverNow）
+  R-->>P: room.snapshot（同じもの）
 ```
 
 ### 5.3 タップで賭ける
@@ -404,13 +495,16 @@ sequenceDiagram
   participant R as Room DO（RoomCore）
   actor O as ほかの端末
   T->>J: pendingOps に追加、チップを飛ばす
-  T->>R: bet.op（opId、wordId、amount）
-  R->>R: 局面、締切時刻 + 3秒、残高、opId の重複を確かめる
+  T->>R: bet.place（opId、wordId、amount）
+  R->>R: 締切時刻 + 3秒を過ぎていれば先に締める
+  R->>R: opId の重複、局面、盤面のワード、残高を確かめる
   alt 受け付けた
-    R-->>T: bet.applied（opId、新しい残高と賭け）
+    R-->>T: bet.applied（置いたチップ、チームの新しい残高）
     R-->>O: bet.applied（同じもの）
-    T->>J: pending を確定へ
+    T->>J: pending を外し、確定したチップとして積む
     O->>O: 他チームのカードにも積み上がる
+  else 同じ opId のチップがもう置かれている
+    R-->>T: bet.applied（前と同じもの。送った端末にだけ）
   else 却下（残高不足、締め切り後、局面違い）
     R-->>T: bet.rejected（opId、理由）
     T->>J: pending を外し、チップを手元へ戻す
@@ -425,12 +519,12 @@ sequenceDiagram
   actor T as 取り消した端末
   participant R as Room DO（RoomCore）
   actor O as ほかの端末
-  T->>T: myPlaced の最後のチップを「取り消し中」に
-  T->>R: bet.op（opId、undo、外す opId）
+  T->>T: lastChip（この端末が最後に置いたチップ）を「取り消し中」に
+  T->>R: bet.undo（opId、target = 外すチップの opId）
   alt 締め切り前で、その端末のチップ
     R-->>T: bet.applied（外した、残高を戻した）
     R-->>O: bet.applied（同じもの）
-  else 締め切り後か、もう外れている
+  else 締め切り後か、もう外れているか、ほかの人のチップ
     R-->>T: bet.rejected（理由）
     T->>T: チップを元に戻す
   end
@@ -445,14 +539,14 @@ sequenceDiagram
   participant A as DO のアラーム
   actor E as 全端末
   E->>E: 残り時間は締切時刻で0（チップを置けなくなる）
-  alt DO が起きている
-    R->>R: betting の timeout（制限時間 + 3秒）で locked へ
-  else DO が休止している
-    A->>R: 締切時刻 + 3秒に起こす
-    R->>R: SQLite から restoreActor で戻し、DEADLINE を送る
+  alt 締切時刻 + 3秒のあとに誰かのメッセージが届いた
+    R->>R: 処理する前にいまの時刻で deadline を通し、locked へ
+  else 誰も送らない
+    A->>R: 締切時刻 + 3秒に起こす（onAlarm）
+    R->>R: 休止していたら保存した状態から戻し、deadline を通して locked へ
   end
-  R->>R: 賭けを確定して SQLite に保存
-  R-->>E: round.lock（確定した全チームの賭け）
+  R->>R: 保存し、アラームを消す
+  R-->>E: room.snapshot（locked、確定した全チームの賭け）
 ```
 
 ### 5.6 答えの開示
@@ -463,12 +557,13 @@ sequenceDiagram
   actor H as 司会者モードの端末
   participant R as Room DO（RoomCore）
   actor E as 全端末
-  H->>H: 確認ダイアログ「答えを開示しますか」
-  H->>R: admin.reveal（expectedVersion）
-  R->>R: 1つ前のスナップショットを取り消し用に残す
-  R->>R: 正解ワードと払い戻しを計算し、残高に足す
-  R-->>E: round.reveal（正解ワード、チームごとの払い戻し、合計）
-  E->>E: PixiJS を読み込み、コインの演出、順位を更新
+  H->>H: 確認ダイアログ「答えを開示しますか？」
+  H->>R: admin（expectedVersion、reveal）
+  R->>R: 開示の前の残高と記録を取り消し用に残す
+  R->>R: 払い戻しを計算し、残高に足す
+  R-->>E: room.snapshot（revealed、正解ワードの ID、払い戻しを足した残高）
+  E->>E: 賭けと正解ワードから結果を出す（settleRound）
+  E->>E: PixiJS を読み込み、コインの雨と効果音、順位を更新
 ```
 
 ### 5.7 つなぎ直す
@@ -479,11 +574,19 @@ sequenceDiagram
   actor T as 端末
   participant S as PartySocket
   participant R as Room DO（RoomCore）
-  S-->>T: close（connection を reconnecting に、チップを押せなくする）
-  S->>R: 自動でつなぎ直す（参加証）
+  alt 切れた
+    S-->>T: close（connection を reconnecting に、チップを押せなくする）
+    S->>R: 自動でつなぎ直す（同じクエリの参加証）
+  else スリープから戻った（5秒より長く裏にいた）か、ネットワークが戻った
+    T->>T: connection を reconnecting に、チップを押せなくする
+    T->>S: reconnect（切れたことに気づいていなくても）
+    S->>R: つなぎ直す（同じクエリの参加証）
+  end
+  R->>R: onConnect で参加証を確かめる
+  R-->>T: room.data（ルームのデータセット。答えは抜く）
   R-->>T: room.snapshot（いまの局面、版番号、serverNow）
-  T->>T: pendingOps をスナップショットと突き合わせる
-  T->>T: 入っている操作は確定、入っていない操作はチップを手元へ
+  T->>T: pendingOps を消す
+  T->>T: 届いていた操作はスナップショットの賭けに入っている。届いていない操作のチップは手元へ
   T->>T: connection を live に
 ```
 
@@ -495,11 +598,12 @@ sequenceDiagram
   actor H1 as 司会者モード 1
   actor H2 as 司会者モード 2
   participant R as Room DO（RoomCore）
-  H1->>R: admin.nextSong（expectedVersion = 20）
-  H2->>R: admin.nextSong（expectedVersion = 20）
+  H1->>R: admin（expectedVersion = 20、nextSong）
+  H2->>R: admin（expectedVersion = 20、nextSong）
   R->>R: 先に届いた方で次の曲へ、版番号 21
-  R-->>H1: round.start（版番号 21）
-  R-->>H2: round.start（版番号 21）
+  R-->>H1: room.snapshot（版番号 21）
+  R-->>H2: room.snapshot（版番号 21）
+  R-->>H1: admin.accepted
   R-->>H2: admin.rejected（版番号が古い）
   H2->>H2: 何もしない（画面はすでに次の曲）
 ```
@@ -512,88 +616,101 @@ sequenceDiagram
   actor M as データを用意する人
   participant L as 手元の PC
   participant B as R2
-  participant G as GitHub Actions
+  participant G as GitHub（main）
+  participant C as Workers Builds
   participant W as Worker
-  M->>L: vp run check-data（案）
+  M->>L: vp run check-data datasets/{artistId}.json
   L->>L: Valibot で形を、続けて ID の参照とオッズを検査
   M->>B: cf r2 objects put（datasets/{artistId}.json）
-  M->>G: Deploy を手で実行
-  G->>B: cf r2 objects list と get で全歌手のデータセットを取る
-  G->>G: 同じ検査をして src/data/ に書き、vp run build（事前生成）
-  G->>W: 公開（ゲームの最中には出さない）
+  M->>G: main にマージ（データだけを変えたときは Workers Build を再実行）
+  G->>C: ビルドを始める
+  C->>B: vp run pull-data（cf r2 objects list と get。R2 を有効にしたらビルドのコマンドに足す）
+  C->>C: vp run build（virtual:datasets が同じ検査をして Worker に埋め込む。事前生成）
+  C->>W: cf deploy --prebuilt（ゲームの最中には出さない）
+  Note over W: 動いているルームは作ったときのデータのまま。新しいデータはこのあと作ったルームから
 ```
 
 ## 6. 実装の状態遷移図
 
 要件定義書の状態遷移図は「ユーザーに見える動き」を描く。ここでは、それをコードにするときの形を描く。サーバーの機械（6.1、6.2）と、端末の Jotai の atom が持つ状態（6.3 から 6.5）と、局面から画面を決める表（6.6）。
 
-### 6.1 ルームの機械（RoomCore の中の XState v6）
+### 6.1 ルームの機械（`src/server/room-machine.ts`、RoomCore が動かす XState v6）
 
 ```mermaid
 stateDiagram-v2
   [*] --> lobby
-  lobby --> waiting: ADMIN.START_GAME（1チーム以上）
-  waiting --> titleShown: ADMIN.SHOW_TITLE
-  waiting --> waiting: ADMIN.CHANGE_ARTIST
-  waiting --> finished: ADMIN.END
-  titleShown --> waiting: ADMIN.UNDO
-  titleShown --> betting: ADMIN.BET_START
-  betting --> locked: DEADLINE（timeout か アラーム）
-  betting --> titleShown: ADMIN.ABORT（賭けを戻す）
-  locked --> revealed: ADMIN.REVEAL
-  locked --> titleShown: ADMIN.ABORT（賭けを戻す）
-  revealed --> locked: ADMIN.UNDO（払い戻しを戻す）
-  revealed --> titleShown: ADMIN.NEXT_SONG（曲数に達していない）
-  revealed --> waiting: ADMIN.CHANGE_ARTIST
-  revealed --> finished: ADMIN.FINAL（曲数を終えた）
-  revealed --> finished: ADMIN.END
-  finished --> waiting: ADMIN.UNDO
-  finished --> lobby: ADMIN.PLAY_AGAIN
-  finished --> closed: ADMIN.CLOSE
+  lobby --> waiting: startGame（1人以上）
+  waiting --> titleShown: showTitle
+  waiting --> waiting: changeArtist
+  waiting --> finished: end
+  titleShown --> waiting: undo
+  titleShown --> betting: betStart
+  betting --> locked: deadline（締切時刻 + 3秒を過ぎた）
+  betting --> titleShown: abort（賭けを戻す）
+  locked --> revealed: reveal
+  locked --> titleShown: abort（賭けを戻す）
+  revealed --> locked: undo（払い戻しを戻す）
+  revealed --> titleShown: nextSong（曲数に達していない）
+  revealed --> waiting: changeArtist
+  revealed --> finished: final（曲数を終えた）
+  revealed --> finished: end
+  finished --> waiting: undo
+  finished --> lobby: playAgain
+  finished --> closed: close
   closed --> [*]
 ```
 
-- **状態が変わらないイベント:** `MEMBER.JOIN` と `SETTINGS.UPDATE`（lobby だけ受け付け、ほかは却下）、`BET.PLACE` と `BET.UNDO`（betting だけ）は、同じ状態のまま context を変える遷移として書く。
-- **版番号:** 遷移が起きるたびに context の `version` を1つ上げる。`ADMIN.*` は `expectedVersion` を持ち、いまの `version` と違えば遷移せず `admin.rejected` を返す。
-- **締め切り:** betting に `after`（制限時間 + 3秒）を付けて locked へ移す。休止に備え、Durable Object のアラームでも締切時刻 + 3秒に起こし、`DEADLINE` を送る。どちらが先でも、2回目は locked では無視される。
-- **取り消し:** `ADMIN.UNDO` の行き先は、いまの状態ごとに1つに決まっている（titleShown なら waiting、revealed なら locked、finished なら waiting）。払い戻しを戻すため、revealed に入るときに1つ前のスナップショットを context に残す。
-- **デモの入口:** lobby、waiting、revealed で `ADMIN.DEMO_START` を受けると、ルームの機械は止めたまま、デモの機械（6.2）を起こす。ルームの機械の状態も取り消しの履歴も変えない。
+- **イベントの名前:** 司会者の操作は、`admin` のメッセージの `action.kind`（`showTitle` など）をそのままイベントの `type` にする。
+- **状態が変わらないイベント:** `join`、`member.update`、`updateSettings`、`addTeam`（lobby だけ）と、`bet.place`、`bet.undo`（betting だけ）は、同じ状態のまま context を変える遷移として書く。受け付けない局面では機械が何も変えないので、RoomCore はそれを見て断る。
+- **版番号:** 版番号は RoomCore が持つ（`RoomView.version`）。司会者の操作で局面か歌手が変わるたびに1つ上げる。設定の変更、チームの追加、デモの操作では上がらない。`admin` のメッセージは `expectedVersion` を持ち、いまの版番号と違えば何もせず `admin.rejected`（`stale`）を返す。
+- **締め切り:** 機械は自分で時計を読まず、`betStart` と `deadline` のイベントで時刻を受け取る。RoomCore は、どのメッセージを処理する前にもいまの時刻で `deadline` を通し、締切時刻 + 3秒を過ぎていれば locked へ移す。休止に備え、Durable Object のアラームを締切時刻 + 3秒に入れ、鳴ったら同じく `deadline` を通す。どちらが先でも、2回目は locked では無視される。
+- **取り消し:** `undo` の行き先は、いまの状態ごとに1つに決まっている（titleShown なら waiting、revealed なら locked、finished なら waiting）。曲名表示の取り消しのため、曲名を出す前の残高を `beforeTitle` に、開示の取り消しのため、開示の前の残高と記録を `beforeReveal` に残す。
+- **デモの入口:** lobby、waiting、revealed（`demoAllowed` の印が付いた局面）で `demoStart` を受けると、RoomCore がルームの機械とは別にデモの機械（6.2）を起こす。ルームの機械の状態も取り消しの履歴も変えない。
 
-### 6.2 デモの機械
+### 6.2 デモの機械（`src/server/demo-machine.ts`）
 
 ```mermaid
 stateDiagram-v2
-  [*] --> practicing: ADMIN.DEMO_START
-  practicing --> practicing: BET.PLACE / BET.UNDO（練習用のコイン）
-  practicing --> practiceRevealed: ADMIN.DEMO_REVEAL
-  practiceRevealed --> practicing: ADMIN.DEMO_RETRY（コインを配り直す）
-  practicing --> [*]: ADMIN.DEMO_END
-  practiceRevealed --> [*]: ADMIN.DEMO_END
+  [*] --> practicing: demoStart（RoomCore が起こす）
+  practicing --> practicing: bet.place / bet.undo（練習用のコイン）
+  practicing --> practiceRevealed: demoReveal
+  practiceRevealed --> practicing: demoRetry（コインを配り直す）
+  practicing --> practicing: addTeam（ロビーのデモ中。足したチームにも練習用のコイン）
+  practiceRevealed --> practiceRevealed: addTeam（同じ）
+  practicing --> [*]: demoEnd（RoomCore が捨てる）
+  practiceRevealed --> [*]: demoEnd（RoomCore が捨てる）
 ```
 
-- デモの機械は別の actor にし、練習用のコインと賭けは自分の context にだけ持つ。終わったら捨てる。ルームの機械の `version` は上げない。
-- デモ中のルームの機械は、`ADMIN.*` のうち `DEMO_*` 以外を却下する（要件定義書の例外41、47）。ロビーからのデモ中だけ `MEMBER.JOIN` を受け付ける。
+- デモの機械は別に持ち、練習用のコインと賭けは自分の context（本番と同じ賭けの台帳 `src/server/room-ledger.ts` の形）にだけ持つ。時間制限はない。終わったら捨てる。版番号は上げない。
+- デモ中は、司会者の操作のうちデモの操作以外を却下する（要件定義書の例外41、47）。ただし次の3つは本番の機械に通し、受け付けるかは本番の局面で決める。
+  - ロビーで開いたデモからの開始（`startGame`）。デモを閉じてから進める。
+  - 開示から入ったデモの中での開示の取り消し（`undo`、例外45）。デモは開いたまま、下の局面だけ locked に戻る。版番号はいつもどおり上がり、デモを終えると locked に戻る。locked の下では、デモを終えるまで本番は進めない。
+  - ロビーのデモ中のチームの追加（`addTeam`、決定18）。足したチームにも練習用のコインを配り、移ったメンバーも練習できる。
+- ロビーからのデモ中も参加（`join`）を受け付ける。
 
-### 6.3 つながり（`connectionAtom`）
+### 6.3 つながり（`atoms.connection`）
 
 ```mermaid
 stateDiagram-v2
-  [*] --> noPass
-  noPass --> joining: 参加する（joinRoom）
-  joining --> connecting: 参加証を受け取った
-  joining --> refused: 参加不可（ゲームが始まっている）
-  [*] --> connecting: 参加証が localStorage にある
+  [*] --> connecting: 参加証がある（参加して受け取ったか、localStorage にある）
   connecting --> syncing: open
   syncing --> live: room.snapshot を受け取った
   live --> reconnecting: close
-  syncing --> reconnecting: close
+  syncing --> reconnecting: close（局面を受け取ったことがある）
+  live --> reconnecting: スリープから戻った、ネットワークが戻った、返事が来ない（自分でつなぎ直す）
   reconnecting --> syncing: open（PartySocket が自動で）
-  connecting --> refused: 参加証が無効
+  syncing --> refused: close 4001（参加証が合わない）
+  live --> refused: close 4001（同じ部屋番号でルームが作り直された）
   refused --> [*]
 ```
 
+- 参加証がない端末は、ルームの画面の代わりに参加の画面（`JoinForm`）を出す。参加を断られたとき（ゲームが始まっている）もそこで知らせる。`atoms.connection` は参加証を持ってルームにつないだあとの状態だけを持つ。
+- refused になったら参加証を消し、PartySocket もつなぎ直さず、参加の画面に戻す。
 - チップを押せるのは live のときだけ。reconnecting では画面の上に「つなぎ直しています」と出す。
-- syncing で受け取ったスナップショットと `pendingOpsAtom` を突き合わせる（4章の9）。
+- live でないときに受け取ったスナップショットで、`atoms.pendingOps` を空にする（4章の9）。
+- 5秒より長く裏に回っていた端末が戻ったとき（`visibilitychange`）と、ネットワークが戻ったとき（`online`）は、refused でなければ reconnecting にして `socket.reconnect()` を呼ぶ。届いたスナップショットで返事待ちの操作と `atoms.adminBusy` が戻る。
+- 画面が出たまま通信だけが切れると close が来ない。画面を見ているあいだはつながっていれば15秒ごとに文字列の `ping` を送り、`ping`、返事待ちの操作、`atoms.adminBusy` のどれかがあるのに4秒何も届かなければ、同じようにつなぎ直す。時計は1つで、サーバーから何か届くたびに掛け直す。ルームは `pong` を休止から起きずに返す（8章）。
+- 最初の局面を受け取る前は自分からつなぎ直さない（つなぎ直しも失敗に数え、3回で unreachable になってしまうため）。最初の接続は PartySocket に任せる。
 
 ### 6.4 チップ1枚の一生
 
@@ -608,13 +725,13 @@ stateDiagram-v2
   placed --> undoing: 取り消し（この端末の最後の1枚）
   undoing --> removed: bet.applied
   undoing --> placed: bet.rejected
-  placed --> settled: round.lock
+  placed --> settled: 締め切りの room.snapshot（locked）
   returned --> [*]
   removed --> [*]
   settled --> [*]
 ```
 
-### 6.5 司会者モード（`hostModeAtom`、この端末だけ）
+### 6.5 司会者モード（`atoms.hostMode`、この端末だけ）
 
 ```mermaid
 stateDiagram-v2
@@ -627,20 +744,20 @@ stateDiagram-v2
     confirming --> ready: やめる
     confirming --> sending: はい
     ready --> sending: ほかの操作
-    sending --> ready: 局面が進んだ、または admin.rejected
+    sending --> ready: admin.accepted か admin.rejected、つなぎ直して最初の room.snapshot
   }
 ```
 
-- オンオフは端末の中だけで、サーバーには伝えない。サーバーは `admin.*` を誰からでも受け付け、版番号で二重を防ぐ。
-- sending のあいだは同じボタンを押せなくする。`admin.rejected` なら「ほかの人が先に進めました」と短く出す。
+- オンオフは端末の中だけで、サーバーには伝えない。サーバーは `admin` のメッセージを参加証を持つ誰からでも受け付け、版番号で二重を防ぐ。
+- sending のあいだ（`atoms.adminBusy`）は司会者の操作を送れなくする（`atoms.canAdmin`）。ほかの人の参加などで届いた `room.snapshot` は返事ではないので、sending のまま。つなぎ直したときは返事が失われているので、最初の `room.snapshot` で ready に戻る。`admin.rejected` なら「ほかの人が先に進めました」（版番号が古い）か「いまはその操作ができません」と短く出す。
 - オフにしても賭けやチップの状態には触れない。
 
-### 6.6 局面から画面を決める（`screenAtom`）
+### 6.6 局面から画面を決める（`atoms.screen`）
 
 | ルームの局面 | つながり | 出す画面 | 重ねるもの |
 | --- | --- | --- | --- |
-| （参加証なし） | noPass、joining | S1 トップ、ルームを作る人は S2 設定 | なし |
-| （参加不可） | refused | S1 に「ゲームが始まっているので参加できません」 | なし |
+| （参加証なし） | （つないでいない） | S1 トップ、ルームを作る人は S2 設定、部屋番号から来た人は参加の画面 | なし |
+| （参加不可） | （つないでいない）か refused | 参加の画面に「ゲームが始まっているので参加できません」（閉じたルームは「ルームが見つかりません」） | なし |
 | lobby | live | S3 ロビー | 司会者モードなら S5（設定、デモ、ゲームを開始） |
 | waiting | live | S4 盤面（曲を待つ表示） | S5（歌手を変える、曲名を表示、デモ、終了） |
 | titleShown | live | S4 盤面（曲名、チップは押せない） | S5（BETスタート、取り消し） |
@@ -648,53 +765,61 @@ stateDiagram-v2
 | locked | live | S4 盤面（BET受付終了） | S5（答えを開示、中断） |
 | revealed | live | S6 ラウンド結果 | S5（次の曲へ、最終結果へ、取り消し、歌手を変える、デモ） |
 | finished、closed | live | S7 最終結果 | S5（取り消し、もう一度遊ぶ、閉じる） |
-| デモ中 | live | S4 盤面に「練習」 | S5（デモの開示、やり直す、デモ終了） |
+| デモ中 | live | S4 盤面に「練習」 | S5（デモの開示、やり直す、デモ終了。下がロビーならチームを追加、開示なら開示の取り消し） |
 | どれでも | reconnecting | 直前の画面のまま | 上に「つなぎ直しています」、チップは押せない |
 
 ## 7. XState v6 で書くときの方針
 
-- **RoomCore に閉じ込める:** 機械、賭けの台帳、時計を `RoomCore` に入れ、Durable Object はメッセージを受けて `core.send()` し、出てきたメッセージを配り、スナップショットを SQLite に書くだけにする。時計は注入できるようにし、テストでは偽の時計を渡す。
-- **遷移は関数で書く:** `{ target, context }` を返す関数で書く。v6 では `assign` や文字列の遷移先がないので、v5 の例はそのまま使えない。全員への配信は `enq`（`emit` など）で出す。
+- **RoomCore に閉じ込める:** ルームの機械（`room-machine.ts`）、デモの機械（`demo-machine.ts`）、賭けの台帳（`room-ledger.ts`）を `RoomCore`（`room-core.ts`）が持つ。actor は作らず、`transition` で次の状態を求める純粋な作りにする。Durable Object（`room.ts`）はメッセージを受けて `core.handle()` を呼び、返ってきたメッセージを配り、保存するだけにする。時計と ID の作り方は注入し、テストでは偽の時計を渡す。
+- **遷移は関数で書く:** `{ target, context }` を返す関数で書く。v6 では `assign` や文字列の遷移先がないので、v5 の例はそのまま使えない。配信は機械の中では出さず、RoomCore が遷移のあとの状態から作って返す（全員への `room.snapshot`、賭けの結果、司会者への却下）。
 - **行き先は書いたとおりに:** 分かれる遷移は `if` で分け、分かれた先ごとに違う状態へ移す。テストで、どの分かれ道を通ったかが状態で見分けられるようにするため（9章）。
-- **形は1か所:** 操作とイベントの形は Valibot で1か所に定義し、XState の `setup` の schemas、サーバー関数とデータセットの検査、端末から送る前の確認の3か所で同じものを使う。
-- **休止から戻る:** SQLite に保存したスナップショットから `restoreActor` で戻す。締切時刻も保存し、アラームで起こす。
+- **形は1か所:** メッセージ、参加証、設定、データセットの形は Valibot で1か所に定義し（`src/shared/protocol.ts`、`rules.ts`、`dataset.ts`）、ルームが受けるメッセージの検査、サーバー関数の引数、データセットの検査で同じものを使う。機械のイベントの型は XState の `types` で書く。
+- **休止から戻る:** 操作のたびに `{ saved, touchedAt }` を Durable Object の SQLite の KV（キー `room`）に書き、起きたら `resolveState` で戻す（`restoreActor` は使わない）。締切時刻も保存し、アラームで起こす。作ったときのデータセットとその版は、作るときに1回だけ同じ KV（キー `data`）に置き、起きたらそれで機械を作り直す。新しいデータを公開しても、動いているルームは作ったときのデータを使い続ける（要件定義書の例外30）。`data` のないルーム（置くようにする前に作ったもの）は続けない。
 - **デモは別の機械:** 本番の状態と取り消しの履歴に触れない。
 - **取り消しは1段階:** 1つ前のスナップショットだけを持って戻す。
 - **版を固定する:** 6.0.0-beta.8 に固定し（^ を付けない）、使う API を少なく保つ。試験段階の `xstate/durable` は使わない。
 
 ## 8. API、WebSocket、データ
 
-### API（案）
+### API
 
-データセットを上げる、消す、再ビルドを始めるための API は作らない（12/4 決定）。データセットは手元から cf CLI で R2 に直接上げ、再ビルドは GitHub Actions を手で実行する（下の「上げ方」）。
+データセットを上げる、消す、再ビルドを始めるための API は作らない（12/4 決定）。データセットは手元から cf CLI で R2 に直接上げ、公開は main へのマージで Workers Builds が行う（下の「上げ方」）。
 
-このためアプリに認証のコードは要らない。R2 に書けるのは、cf CLI で Cloudflare にログインした人と、CI に置いた API トークンだけになる。
+このためアプリに認証のコードは要らない。R2 に書けるのは、cf CLI で Cloudflare にログインした人だけになる（ビルドは読むだけ）。
 
 | メソッドとパス | 用途 |
 | --- | --- |
 | `createRoom`（サーバー関数、POST） | ルームを作る。設定（初期コイン、曲数、制限時間）を受け取り、4桁の部屋番号を返す |
-| `joinRoom`（サーバー関数、POST） | ニックネームとチームを登録して参加する。参加証を返す |
-| `GET /parties/room/{code}` | ルームの WebSocket。hono-party がルームの Durable Object へつなぐ。Origin が自分のサイトでなければ 403 |
+| `peekRoom`（サーバー関数、POST） | 参加する前にルームをのぞく。局面とチームごとの人数を返す。なければ `notFound` |
+| `joinRoom`（サーバー関数、POST） | ニックネームとチームを登録して参加する。参加証（`{ code, memberId, token }`）を返す。ゲームが始まっていれば `started` |
+| `GET /parties/room/{code}?memberId=&token=` | ルームの WebSocket。`routePartykitRequest` がルームの Durable Object へつなぐ。Origin が自分のサイトでなければ 403、部屋番号の形が違えば 404、連打なら 429。参加証が合わなければ、つないだあとに 4001 で閉じる |
 
-サーバー関数の URL は TanStack Start が決めるので、表の2行はパスではなく関数の名前で書く。決まった URL を持つのは WebSocket だけ。PR #1 の `/api/health` と `/api/client-errors` は外す（12/4 決定）。
+サーバー関数の URL は TanStack Start が決めるので、表の3行はパスではなく関数の名前で書く。決まった URL を持つのは WebSocket だけ。PR #1 の `/api/health` と `/api/client-errors` は外す（12/4 決定）。
 
-### WebSocket のメッセージ（案）
+### WebSocket のメッセージ
+
+形は `src/shared/protocol.ts` に定義する（端末から来るものは Valibot の `ClientMessageSchema`、サーバーから送るものは型の `ServerMessage`）。
 
 | 種類 | 向き | 中身 |
 | --- | --- | --- |
-| `room.snapshot` | サーバー → 端末 | 局面、版番号、`serverNow`、チームとメンバー、残高、全チームの賭け、締切時刻。接続直後とつなぎ直したとき |
-| `member.update` | サーバー → 全員 | 参加、チームやニックネームの変更 |
-| `admin.*` | 司会者モードの端末 → サーバー | 歌手を変える、曲名を表示、BETスタート、答えを開示、中断、取り消し、次の曲へ、最終結果へ、終了、デモなど。`expectedVersion` を付ける |
-| `admin.rejected` | サーバー → 送った端末 | 版番号が古かった。いまの版番号 |
-| `round.start` | サーバー → 全員 | 曲名の表示。歌手と曲のID、版番号 |
-| `round.timer` | サーバー → 全員 | BETスタート。締切時刻と `serverNow` |
-| `bet.op` | 端末 → サーバー | 操作番号（端末ID と連番）、ワードのID、チップの額、または取り消しと外す操作番号 |
-| `bet.applied` | サーバー → 全員 | 受け付けた操作、新しい残高と賭け |
-| `bet.rejected` | サーバー → 送った端末 | 却下した操作番号と理由 |
-| `round.lock` | サーバー → 全員 | 締め切り。確定した全チームの賭け |
-| `round.reveal` | サーバー → 全員 | 正解ワードのID、チームごとの払い戻しと合計 |
+| `room.data` | サーバー → つないだ端末（`room.snapshot` より先に） | ルームが使うデータセット（作ったときのもの）。曲の答え（`answers`）は空にして送る（`src/shared/dataset.ts` の `withoutAnswers`）。歌手と曲の一覧、盤面はここから描く |
+| `room.snapshot` | サーバー → 全員（接続直後はつないだ端末へ） | `serverNow` と `view`（部屋番号、版番号、局面、設定、チームと残高、メンバー、歌手、曲、開示した曲の数、流した曲、締切時刻、いまの曲の賭け、開示した曲の正解ワードの ID（`answers`、revealed のときだけ。ほかは null）、最終結果、デモ）。払い戻しと増減は載せず、端末が賭けと正解ワードと `room.data` のオッズから同じ計算（`settleRound`）で出す。賭け以外が変わるたびに、同じものを全員へ |
+| `bet.applied` | サーバー → 全員 | 受け付けた操作（置いたチップか、取り消しの操作番号と外したチップの操作番号）、そのチームの新しい残高、デモかどうか。もう置かれたチップと同じ操作番号の `bet.place` には、送った端末にだけ同じものを返す |
+| `bet.rejected` | サーバー → 送った端末 | 却下した操作番号と理由（`insufficient`、`closed`、`notYours`、`invalid`） |
+| `admin.accepted` | サーバー → 送った端末（全員への `room.snapshot` のあと） | 司会者の操作を受け付けた。端末は次の操作を送れるようになる |
+| `admin.rejected` | サーバー → 送った端末 | いまの版番号と理由（`stale` は版番号が古い、`invalid` はいまはできない） |
+| `bet.place` | 端末 → サーバー | 操作番号（端末で作る UUID）、ワードのID、チップの額 |
+| `bet.undo` | 端末 → サーバー | 操作番号と、外すチップの操作番号（`target`） |
+| `member.update` | 端末 → サーバー | ロビーでのニックネームやチームの変更。受け付けなければ、送った端末にだけ `room.snapshot` を返して表示を戻させる |
+| `ping` | 端末 → サーバー | JSON でない文字列。つながっているかの確かめ。ルームは `setWebSocketAutoResponse` で休止から起きずに `pong` を返す |
+| `admin` | 司会者モードの端末 → サーバー | `expectedVersion` と `action`（`updateSettings`（変えた項目だけ）、`addTeam`、`startGame`、`changeArtist`、`showTitle`、`betStart`、`abort`、`reveal`、`undo`、`nextSong`、`final`、`end`、`playAgain`、`close`、`demoStart`、`demoReveal`、`demoRetry`、`demoEnd`） |
 
-### データセットのJSON（案）
+- **スナップショット方式:** 曲名の表示、BETスタート、締め切り、開示などの局面ごとのメッセージは作らない。参加、設定、局面の切り替え、締め切り、開示、デモなど、賭け以外が変わるたびに、同じ `room.snapshot` を全員に配る。端末は届いたものをまるごと `atoms.snapshot` に入れ、画面はそこから作る。賭けだけは数が多いので、差分の `bet.applied` で配る。
+- **参加証はクエリで送る:** `joinRoom` が返す参加証の `memberId` と `token` を、WebSocket の URL のクエリ（`?memberId=&token=`）に付けてつなぐ。ルームは `onConnect` で確かめ、合わなければ 4001 で閉じる（端末はつなぎ直さず、参加証を消して参加の画面に戻る）。URL のクエリは Workers のログに残さない（`redactQueryString`）。
+- **メッセージのたびに確かめ直す:** 通った接続には参加証を持たせ、メッセージが届くたびにルームの記録と照らし直す。同じ部屋番号でルームを作り直す前の接続から、遅れて届いたものを捨てるため。送った端末にだけ返すときは、接続に持たせた（確かめた）参加証のメンバーの ID で送り先を選ぶ。接続の ID（`_pk`）と札は端末が決められるので、送り先を選ぶのに使わない。
+- **届いたメッセージの検査:** JSON の文字列を `ClientMessageSchema` で確かめ、合わなければ黙って捨てる。
+
+### データセットのJSON
 
 歌手1人分を1つのJSONにまとめる。歌詞の文章は持たず、ワードと曲ごとの正解ワードのIDだけを持つ。例のワードや曲名は形を示すための仮のもの。
 
@@ -720,34 +845,39 @@ stateDiagram-v2
 | `songs[].answers` | その曲のサビに入っている正解ワードのID | 必須 |
 | `songs[].board` | その曲の盤面に並べるワードのID。なければ歌手のワード表全体を使う | 任意 |
 
-- 上げる前に手元で検査する: IDの重複、`answers` と `board` が `words` にないIDを指していないか、`odds` が1より大きい数か。定義は `src/shared/` の Valibot の1つだけを使い、`vp run check-data <ファイル>`（案）で確かめてから上げる。ビルドでも同じ検査をし、だめならビルドを止めて公開しない。
+- 上げる前に手元で検査する: IDの重複、`answers` と `board` が `words` にないIDを指していないか、`board` があるとき `answers` がすべて `board` に入っているか、`odds` が1より大きい数か。ファイル名は `{歌手のID}.json` にそろえる（違えば検査で落ちる）。定義は `src/shared/dataset.ts` の Valibot の1つだけを使い、`vp run check-data <ファイル>`（`scripts/check-data.ts`）で確かめてから上げる。ビルドでも同じ検査をし、だめならビルドを止めて公開しない。
+- 正解ワードは前もって端末に入れない。端末に渡すデータセットは答えを抜いたもので、開示したときにその曲の正解ワードの ID だけを局面に載せる（要件定義書の未決事項13 の「開示のときだけサーバーから送る」の方。「結果発表は正解ワードのIDだけを受け取れば、端末側で点数計算と演出ができる形にする」）。
 
 ### 保存先は R2（12/4 決定）
 
 「JSONを上げて、ビルドでそのまま使う」流れには R2 の方が素直なので R2 にし、D1 は使わない。D1 が合うのは曲やワードを1件ずつ検索・修正したいときで、今回はまとめて差し替えるだけ。ゲーム中の点数や賭けはルームの Durable Object の SQLite が持つ。
+
+R2 はまだアカウントで有効にしていない。それまでは、リポジトリの `src/data/` に架空のサンプル（`sample-a.json`、`sample-b.json`）を置いてビルドする。
 
 ### 上げ方（cf CLI、12/4 決定）
 
 管理API は作らず、手元から cf CLI で R2 を直接操作する。コマンドの形は `cf` 1.0.0-rc.7 に同梱のコマンド一覧で確かめた。
 
 ```sh
-vp run check-data datasets/artist-a.json   # 上げる前の検査（スクリプト名は案）
+vp run check-data datasets/artist-a.json   # 上げる前の検査
 cf r2 objects put datasets/artist-a.json --bucket-name <バケット名> --file datasets/artist-a.json --content-type application/json
 cf r2 objects list --bucket-name <バケット名> --prefix datasets/
 cf r2 objects delete datasets/artist-a.json --bucket-name <バケット名> --force
+DATASETS_BUCKET=<バケット名> vp run pull-data   # R2 の中身で src/data を置き換える（ビルドの前）
 ```
 
-- **ログイン:** 手元は `cf auth login`。CI は PR #1 と同じく `CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` を読む。CI のトークンには R2 を読む権限を足す。
+- **ログイン:** 手元は `cf auth login`。ビルドは Workers Builds の中で動くので、R2 を読む権限はそちらのトークンに要る（13章）。
 - **検査は上げる前とビルドの2回:** R2 は中身を見ずに保存するので、上げる前の検査を飛ばしても、ビルドで同じ検査をして止める。動いている版は前のデータのまま残る。
-- **再ビルド:** PR #1 の Deploy のワークフローは手動実行（本番か検証を選ぶ）ができるので、上げたあとはこれを回す。
-- **版番号:** 管理API が返すはずだった版番号はなくす。どれがいつ上がったかは、R2 の一覧の更新日時で分かる。
+- **再ビルド:** 上げたあとは、Cloudflare のダッシュボードで Workers Build を再実行するか、main にマージして出し直す。
+- **版番号:** 管理API が返すはずだった版番号はなくす。どれがいつ上がったかは、R2 の一覧の更新日時で分かる。ビルドに入っているデータの版は `dataVersion`（全データセットの中身から作る12文字のハッシュ）で、ルームが作ったときに置くデータ（キー `data`）にも入れ、どの版で動いているルームかを確かめられるようにする。
 
 ### ビルド時の読み込み
 
 1. 手元で検査したデータセットを、cf CLI で R2 の `datasets/{artistId}.json` に上げる。
-2. ビルド（GitHub Actions）の最初に、`cf r2 objects list` と `cf r2 objects get` で全歌手のデータセットを取ってきて、Valibot で検査してから `src/data/` に書き出す。だめならビルドを止める。
-3. `vp run build` で画面と Worker を作る。曲の一覧などを事前生成し、オッズもデータのまま埋め込む。ルームの Durable Object も同じファイルを読む。
-4. 公開する。公開すると Durable Object が作り直され、WebSocket がいったん切れる（端末は自動でつなぎ直す）ので、ゲームの最中には公開しない。
+2. ビルドの前に `vp run pull-data`（`scripts/pull-data.ts`、バケット名は環境変数 `DATASETS_BUCKET`）が、`cf r2 objects list` と `cf r2 objects get` で全歌手のデータセットを取ってきて、`src/data/` の JSON を置き換える。全部取れてから置き換えるので、途中で失敗してもいまのファイルが残る。R2 を有効にしたら、Workers Builds のビルドのコマンドの頭にこれを足す（いまは入っていない）。
+3. `vp run build` で画面と Worker を作る。Vite の仮想モジュール `virtual:datasets`（`scripts/datasets-plugin.ts`）が `src/data/*.json` を同じ定義で検査し、`datasets` と `dataVersion` として Worker に埋め込む（画面には入れない）。だめならビルドを止める。
+4. `cf deploy --prebuilt` で公開する。公開すると Durable Object が作り直され、WebSocket がいったん切れる（端末は自動でつなぎ直す）ので、ゲームの最中には公開しない。
+5. データの版が変わっても、動いているルームは作ったときのデータを使い続ける（要件定義書の例外30）。同じルームの「もう一度遊ぶ」も作ったときのデータのままで、新しいデータは公開のあとに作ったルームから使う。端末はつないだときにルームからデータを受け取るので、読み込み直さなくてよい。
 
 ## 9. テスト方針と開発ツール
 
@@ -779,7 +909,9 @@ Skill は開発するパソコンで `npx skills add statelyai/skills --skill mo
 | `vp run test:mutation` | `mutator --since main --reporter agent`。変えたところだけ壊して試す |
 | `vp run doctor` | `react-doctor --scope changed --base main --no-score --no-telemetry` |
 | `vp run test:e2e` | Playwright でモデルのテストを画面に流す |
-| `vp run build` | 画面と Worker を作る |
+| `vp run build` | 画面と Worker を作る（中で `cf build`。出力は `.cloudflare/output`） |
+| `vp run check-data <JSON>...` | データセットを上げる前の検査 |
+| `vp run pull-data` | R2 のデータセットで `src/data` を置き換える（`DATASETS_BUCKET` にバケット名） |
 
 ### テストの層
 
@@ -787,7 +919,7 @@ Skill は開発するパソコンで `npx skills add statelyai/skills --skill mo
 | --- | --- | --- | --- |
 | ルール | `RoomCore`（機械、賭けの台帳、締め切り、取り消し） | @xstate/test のモデルを Node で流す。偽の時計 | 速い、毎回 |
 | 計算 | 払い戻し、順位、データセットの検査 | Vitest の単体テスト | 速い、毎回 |
-| 端末の状態 | Jotai の atom（`cardStackAtom`、`spendableAtom`、`screenAtom`、つなぎ直しの突き合わせ） | Vitest で store を作り、メッセージを `store.set` して確かめる | 速い、毎回 |
+| 端末の状態 | Jotai の atom（`atoms.cardStack`、`atoms.spendable`、`atoms.screen`、つなぎ直しの突き合わせ） | Vitest で store を作り、メッセージを `store.set` して確かめる | 速い、毎回 |
 | 画面 | ユーザーが見て押せるもの（6.6 の表） | 同じモデルを `createPlaywrightSut` で本物の画面に流す | 遅い、PR ごと |
 | テストの強さ | 上の全部 | @mizchi/mutator | 変えたところだけ |
 
@@ -829,10 +961,9 @@ AI は学習した古い書き方（XState v5 など）で書きがちなので�
 | Jotai | 公式の資料（v3） | 専用の Skill はない | v2 の書き方（`jotai/utils` の `atomFamily`）と混ざりやすい |
 | React Aria Components | 公式の llms.txt と、各ページの Markdown 版 | 公式の MCP サーバー（`@react-aria/mcp`）と Agent Skill | 通知（Toast）は試験段階 |
 | TanStack Start、TanStack Router | パッケージに同梱の Skill、公式の llms.txt | `@tanstack/intent` で同梱の Skill の読み方を AGENTS.md に書く | 以前の作り（Vinxi のころ）や Next.js の書き方と混ざりやすい。同梱の Skill を正とする |
-| Hono | 公式の llms.txt | 公式の Skill（`honojs/skills`）と Hono CLI | なし |
 | Valibot | 公式の llms.txt | 公式の Skill（`open-circle/agent-skills`）と MCP サーバー | なし |
-| PixiJS、@pixi/sound | 公式の llms.txt（v8.23） | 公式の Skill（`pixijs/pixijs-skills`） | @pixi/sound まで入っているかは未確認 |
-| PartyServer、hono-party、PartySocket | 各パッケージの README | 専用の Skill はない | API が小さいので README で足りる |
+| PixiJS | 公式の llms.txt（v8.23） | 公式の Skill（`pixijs/pixijs-skills`） | コインの雨だけに使う |
+| PartyServer、PartySocket | 各パッケージの README | 専用の Skill はない | API が小さいので README で足りる |
 | Cloudflare（Workers、Durable Objects、R2） | 公式の TanStack Start の手引きと Durable Objects の資料 | 公式の Skill 集（`cloudflare/skills`） | 手引きと TanStack の同梱の Skill が食い違ったら TanStack 側を正とする |
 | Vite+、mutator、react-doctor | 各パッケージの README | なし | 新しい道具なので、使う前に README で今の版のコマンドを確かめる |
 
@@ -847,34 +978,66 @@ AI は学習した古い書き方（XState v5 など）で書きがちなので�
 | Durable Objects のリクエスト | 10万/日。WebSocket の受信は20通で1リクエスト、送信は数えない | 1曲で約10リクエスト（4章） |
 | Durable Objects の稼働時間 | 13,000 GB-s/日 | Hibernation API なら待ち時間は数えない |
 | Durable Objects の保存 | 5 GB、読み取り500万行/日、書き込み10万行/日 | ルームの状態は小さい |
-| R2 | 10 GB-月、書き込み系100万回/月、読み取り系1,000万回/月 | cf CLI で上げる分とビルド時の読み込みだけ |
-| 静的ファイル | 1つの版に2万ファイル、1ファイル 25 MiB まで | 音のファイルも収まる |
+| R2 | 10 GB-月、書き込み系100万回/月、読み取り系1,000万回/月 | cf CLI で上げる分とビルド時の読み込みだけ（R2 はまだ有効にしていない） |
+| 静的ファイル | 1つの版に2万ファイル、1ファイル 25 MiB まで | 画面のファイルだけ。音はその場で作るのでファイルがない |
 
 ## 12. 既存リポジトリ（PR #1）との整合
 
-PR #1 の Hono の Worker を土台にし、TanStack Start の画面とルームの Durable Object を足して、1つの Worker にまとめるのを勧める。PR #1 には、Cloudflare Workers の土台（Hono、`cf`、`cloudflare.config.ts`）、`/api/*` だけ Worker を動かす設定、ログとエラーの扱い、連打対策、GitHub Actions の検査とデプロイ、本番と検証の2環境がある（2026-12-04 時点、未マージ）。
+PR #1 は取り下げ、このブランチに置き換えた。このブランチは main から始め、PR #1 の土台のコミット（Cloudflare Workers の土台、`cf`、`cloudflare.config.ts`、ログとエラーの扱い、連打対策、本番と検証の2環境）を取り込んで、その上に TanStack Start の画面とルームの Durable Object を足し、1つの Worker にまとめた。
 
-| 食い違い | 合わせ方（案） |
+| PR #1 との違い | どうしたか |
 | --- | --- |
-| 画面（PR #1 は静的 HTML） | TanStack Start の画面を配る。入口の `src/server.ts` は `/parties/*` だけを Hono と hono-party に渡し、残りを TanStack Start に渡す |
-| PR #1 の /api/health と /api/client-errors | 消す（12/4 決定）。ロガーと連打対策のバインディングは TanStack Start のミドルウェアで使い、Hono は WebSocket の受け口だけに残す |
-| Durable Object | PR #1 の Worker にルームの Durable Object を足す |
-| デプロイの道具（PR #1 は `cf`） | `cf` にそろえ、Wrangler は使わない（12/4）。TanStack Start の公式の手順は `@cloudflare/vite-plugin` を使い、その設定は Wrangler の形。PR #1 は `cf` の中のバンドラー用に `wrangler.config.ts` を置いている。`cf build` と `cf deploy` でこのビルドを出せるかは未確認で、試作で最初に確かめる |
-| CI のコマンド | GitHub Actions のコマンドを `vp check`、`vp test`、`vp run build` にそろえる |
+| 画面（PR #1 は静的 HTML） | TanStack Start の画面を配る。入口の `src/server.ts` は `/parties/*` を `routeParty` に、残りを TanStack Start に渡す |
+| PR #1 の Hono、`/api/health`、`/api/client-errors` | 消した（12/4 決定）。ロガーと連打対策のバインディングは、TanStack Start のミドルウェアと `src/server/party.ts` で使う |
+| Durable Object | ルームの Durable Object を足した（`cloudflare.config.ts` の `exports` の `Room`、SQLite）。バインディングは `ROOM` |
+| デプロイの道具（PR #1 は `cf`） | `cf` にそろえ、Wrangler の設定ファイルは使わない（12/4）。`@cloudflare/vite-plugin` が `cloudflare.config.ts` を直接読む。本番は `vp run build`（中で `cf build`）のあと `cf deploy --prebuilt`。検証は `vp build --mode staging` のあと `cf deploy --prebuilt --mode staging`（`cf build` と `cf deploy` は TanStack Start の構成に `--mode` を渡せないため。`vp run deploy:staging` がこの2つを続けて行う） |
+| 公開（PR #1 は GitHub Actions の Deploy） | Cloudflare の GitHub 連携（Workers Builds）にした。main に入ると本番へ出る。ビルドのコマンドは `pnpm install --frozen-lockfile && pnpm exec vp run build`、デプロイのコマンドは `pnpm exec cf deploy --prebuilt`（`docs/cloudflare.md`） |
+| CI のコマンド | `.github/workflows/ci.yml` は検査だけ: `cf workers types`、`vp check`、`vp test`、`vp run build`、`cf deploy --prebuilt --dry-run`（検証環境も同じく `--mode staging` で）。Cloudflare へは何も送らない |
 | フォルダ構成 | 下のとおり |
 
 ```
 src/
-  server.ts        入口（/parties/* は Hono と hono-party へ、残りは TanStack Start へ。Room を書き出す）
-  start.ts         TanStack Start の共通のミドルウェア（リクエスト ID、ログ、見出し、大きさと連打の制限、CSRF の対策）
-  routes/          画面（TanStack Start）
-  client/          Jotai の atom、PartySocket、PixiJS の演出
-  server/          サーバー関数（ルームを作る、参加する）、ロガー、Room（Durable Object）、RoomCore（機械と台帳）
-  shared/          Valibot の定義、払い戻しの計算、型
-  data/            ビルド時に R2 から書き出すデータセット
-scripts/           データの検査（check-data）と、ビルドで R2 から取ってくるスクリプト
+  server.ts            入口（/parties/* は routeParty へ、残りは TanStack Start へ。Room を書き出す）
+  start.ts             TanStack Start の共通のミドルウェア（リクエスト ID、ログ、見出し、大きさと連打の制限、CSRF の対策）
+  router.tsx           TanStack Router の設定
+  routeTree.gen.ts     経路の表（生成物）
+  datasets.d.ts        virtual:datasets の型（読むのは Worker だけ）
+  vite-env.d.ts
+  routes/              画面（__root.tsx、index.tsx、new.tsx、room.$code.tsx）
+  components/          画面の部品（盤面、ワードのカード、チップ、司会者のシート、確認ダイアログ、結果、コインの雨など）
+  client/
+    atoms.ts           Jotai の atom をすべて
+    session.ts         PartySocket でつなぎ、ルームごとの store を作る
+    pass.ts            参加証を localStorage に置く
+    effects/           演出（coins.ts は PixiJS のコインの雨、flight.ts はチップが飛ぶ動き、sound.ts は Web Audio の効果音）
+  server/
+    party.ts           /parties/* を routePartykitRequest でルームへつなぐ
+    common.ts          見出し、大きさと連打の制限、1行のログ
+    log.ts             ロガーとリクエスト ID
+    rooms.ts           サーバー関数（createRoom、peekRoom、joinRoom）
+    room.ts            Room（Durable Object）。RoomCore への橋
+    room-core.ts       RoomCore（ルールの核。I/O を持たない）
+    room-machine.ts    ルームの機械（XState v6）
+    demo-machine.ts    デモの機械
+    room-ledger.ts     賭けの台帳（本番とデモで共通）
+  shared/
+    protocol.ts        メッセージ、参加証、局面の形
+    rules.ts           設定、チップの額、猶予などの決まり
+    dataset.ts         データセットの定義と検査
+    payout.ts          払い戻しと順位
+    demo.ts            練習の盤面
+  data/                Worker のビルドに埋め込むデータセット（いまは架空の sample-a.json、sample-b.json）
+  styles/              app.css
+scripts/
+  datasets.ts          データセットを読んで検査する（check-data とビルドで共通）
+  datasets-plugin.ts   virtual:datasets の Vite プラグイン
+  check-data.ts        上げる前の検査（vp run check-data）
+  pull-data.ts         R2 から src/data へ取ってくる（vp run pull-data）
 test/
-  model/           @xstate/test のモデルと SUT
+  *.test.ts            atoms、common、log、room-core、shared の単体テスト（Node）
+  fixtures.ts          テストで使うデータと偽の時計
+  model/               @xstate/test のモデルのテスト（room、deadline）
+  worker/              workerd の中で動かす、WebSocket の入口とルームのテスト
 ```
 
 ## 13. 設計の未決と未確認
@@ -885,14 +1048,12 @@ test/
 - Vite+ 1.9 で React が二重に読み込まれないか。
 - tsrs が Workers の型と XState v6 の型を正しく読めるか。だめなら `tsc` に戻す。
 - @xstate/test beta.3 の既知の問題（`/paths` からの `failures`、Playwright 1.64 の型、関数の遷移のカバレッジ）が beta.5 で直っているか。
-- `cf build` と `cf deploy` で TanStack Start と Vite のビルドを出せるか。`@cloudflare/vite-plugin` が読む Wrangler 形式の設定と、`cloudflare.config.ts` をどう両立させるか。
-- `cf r2 objects get` の出力の形（中身だけか、見出しも付くか）。ビルドで取ってくるスクリプトの書き方に効く。
-- CI の API トークンに R2 を読む権限を足したとき、`cf r2 objects list` と `get` がそのまま通るか。
+- `cf r2 objects get` の出力の形（中身だけか、見出しも付くか）。`pull-data` は `--quiet` を付けた出力をそのままファイルに書いている。
+- Workers Builds のビルドの中で、`cf r2 objects list` と `get` が通るか（ビルドのトークンに R2 を読む権限が要るか）。
+- Workers Builds の設定（ビルドのコマンド、デプロイのコマンド、Node 24 と pnpm 12.26）を、本物のアカウントでまだ確かめていない。
+- R2 をアカウントで有効にし、本物のデータセットを上げる。そのあと `pull-data` をビルドのコマンドに足し、架空のサンプルを外す。
+- 効果音は Web Audio でその場で作る仮のもの。音源の入手先は未決（要件定義書）。
 - CSP を付けるとき、TanStack Start が埋め込む script と PixiJS が動くか。初版は付けない。
-- 共通のミドルウェアで `next({ context })` に入れた `requestId` と `log` が、サーバー関数の handler の context まで届くか、その型をどこで宣言するか。届かなければ `getRequestHeader('cf-ray')` から作り直す。
-- 共通のミドルウェアで、next() が返した応答の見出しをその場で書き換えられるか。だめなら応答を写して返す。
-- サーバー関数の中で投げた例外が、共通のミドルウェアの catch まで届くか。Start が中でエラーの応答に変えるなら、状態の番号でログの重さを決める。
 - サーバー関数の呼び出しに Content-Length が付くか。付かないと 413 になる。
-- ルームの onConnect で受け取ったリクエストに cf-ray が残るか。
 - Workers Logs の画面で、Ray ID から自分の JSON のログを引けるか。
 - 手元の開発（Vite の Cloudflare プラグイン）のリクエストに `cf-ray` が付くか。付かなければ UUID になる。

@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import * as v from "valibot";
+import { describe, expect, it } from "vite-plus/test";
 import { boardOf, checkDataset } from "../src/shared/dataset";
 import { payout, ranking, settleRound } from "../src/shared/payout";
-import type { Bet } from "../src/shared/protocol";
+import { ClientMessageSchema, JoinRoomInputSchema, type Bet } from "../src/shared/protocol";
 import { CHIPS } from "../src/shared/rules";
 import { artistA, artistB } from "./fixtures";
 
@@ -141,5 +142,18 @@ describe("ranking", () => {
     ]);
     expect(teams.map((t) => t.id)).toEqual(["a", "b", "c", "d", "e"]);
     expect(ranking([])).toEqual([]);
+  });
+});
+
+describe("ニックネームの検査（入口）", () => {
+  it("参加のときも変えるときも、前後の空白を落とし、空白だけの名前は断る", () => {
+    const join = (nickname: string) => v.safeParse(JoinRoomInputSchema, { code: "1234", nickname, teamId: "t1" });
+    expect(join("  たろう ").output).toEqual({ code: "1234", nickname: "たろう", teamId: "t1" });
+    expect(join("   ").success).toBe(false);
+    expect(join("1234567890123").success).toBe(false);
+
+    const update = (nickname: string) => v.safeParse(ClientMessageSchema, { type: "member.update", nickname });
+    expect(update(" はなこ  ").output).toEqual({ type: "member.update", nickname: "はなこ" });
+    expect(update("   ").success).toBe(false);
   });
 });

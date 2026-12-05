@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { createLogger } from "../src/lib/logger";
+import { createLogger } from "../src/server/log";
 import { decorate, logResponse, SERVER_FN_MAX_BYTES, serverFnRejection } from "../src/server/common";
 
 afterEach(() => vi.restoreAllMocks());

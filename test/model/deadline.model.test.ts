@@ -5,16 +5,16 @@
  */
 import { withModelTests } from "@xstate/test/vitest";
 import * as fc from "fast-check";
-import { it as vitestIt } from "vitest";
+import { it as vitestIt } from "vite-plus/test";
 import { createMachine, types, type SnapshotFrom } from "xstate";
 import type { TestSut } from "@xstate/test";
-import { RoomCore } from "../../src/server/room-core";
-import { GRACE_MS } from "../../src/shared/rules";
-import { admin, joinAs, testDeps } from "../fixtures";
+import { DEFAULT_SETTINGS, GRACE_MS, type Settings } from "../../src/shared/rules";
+import { bettingRoom, place, undoChip } from "../fixtures";
 
 const it = withModelTests(vitestIt);
 
-const BET_MS = 15_000;
+const settings: Settings = { ...DEFAULT_SETTINGS, betSeconds: 15 };
+const BET_MS = settings.betSeconds * 1000;
 /** BETスタートからこの時間がたったら締める。ちょうどの時刻は締める側に入れた（契約は「<=」、実装の決め）。 */
 const CLOSES_AT = BET_MS + GRACE_MS;
 
@@ -55,28 +55,14 @@ type Snapshot = SnapshotFrom<typeof deadlineModel>;
 
 const sut: TestSut<Snapshot, Parameters<typeof deadlineModel.transition>[1]> = {
   create: () => {
-    const { deps, clock } = testDeps();
-    const core = RoomCore.create(deps, {
-      code: "0000",
-      settings: { initialCoins: 1000, songCount: 5, betSeconds: 15 },
-    });
-    const member = joinAs(core, "A", "t1");
-    for (const action of [
-      { kind: "startGame" },
-      { kind: "changeArtist", artistId: "artist-b" },
-      { kind: "showTitle", songId: "b1" },
-      { kind: "betStart" },
-    ] as const) {
-      core.handle(member, admin(core, action));
-    }
+    const { core, clock, alice: member } = bettingRoom(settings, "artist-b", "b1");
     let ops = 0;
     return {
       send: (event) => {
         if (event.type === "BET") {
-          core.handle(member, { type: "bet.place", opId: `a:${++ops}`, wordId: "b-love", amount: 10 });
+          core.handle(member, place(`a:${++ops}`, "b-love", 10));
         } else if (event.type === "UNDO_CHIP") {
-          const target = core.view().bets.at(-1)?.opId ?? "none";
-          core.handle(member, { type: "bet.undo", opId: `a:${++ops}`, target });
+          core.handle(member, undoChip(`a:${++ops}`, core.view().bets.at(-1)?.opId ?? "none"));
         } else if (event.type === "ALARM") {
           core.deadline();
         }
