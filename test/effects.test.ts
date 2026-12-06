@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
-import { runEffect } from "../src/client/effects/runner";
+import { bindEffect, runEffect } from "../src/client/effects/runner";
 import type { Scene } from "../src/client/effects/runner";
 import { stageChange } from "../src/client/transition";
-import { FakeScene } from "./fakes";
+import { FakePage, FakeScene, withPage } from "./fakes";
 
 /** 読み込みが済む（または失敗する）までの非同期を流し切る。 */
 const flush = async () =>
@@ -219,6 +219,99 @@ describe("演出の進み方（effects/runner.ts）: 描けなくなったとき
     expect(effect.state).toBe("done");
     expect(scene.commands).toEqual(["play", "finish", "destroy"]);
     expect(settled.count).toBe(1);
+  });
+});
+
+describe("演出を画面につなぐ（effects/runner.ts の bindEffect）", () => {
+  it("画面のどこかをタップしたら早送りし、呼ぶ側にも知らせる", async () => {
+    // Arrange
+    const { scene, effect } = await playing();
+    const page = new FakePage();
+    const skipped = { count: 0 };
+
+    // Act
+    withPage(page, () => {
+      bindEffect(effect, () => {
+        skipped.count += 1;
+      });
+      page.tap();
+    });
+
+    // Assert
+    expect(effect.state).toBe("finishing");
+    expect(scene.commands).toEqual(["play", "finish"]);
+    expect(skipped.count).toBe(1);
+  });
+
+  it("知らせる先がなくても早送りする", async () => {
+    // Arrange
+    const { effect } = await playing();
+    const page = new FakePage();
+
+    // Act
+    withPage(page, () => {
+      bindEffect(effect);
+      page.tap();
+    });
+
+    // Assert
+    expect(effect.state).toBe("finishing");
+  });
+
+  it("画面を隠したら、終わりの形にして片付ける（戻っても続きを動かさない）", async () => {
+    // Arrange
+    const { scene, settled, effect } = await playing();
+    const page = new FakePage();
+
+    // Act
+    withPage(page, () => {
+      bindEffect(effect);
+      page.hide();
+      page.show();
+    });
+
+    // Assert
+    expect(effect.state).toBe("done");
+    expect(scene.commands).toEqual(["play", "destroy"]);
+    expect(settled.count).toBe(1);
+  });
+
+  it("画面を出した知らせだけでは、片付けない", async () => {
+    // Arrange
+    const { effect } = await playing();
+    const page = new FakePage();
+
+    // Act
+    withPage(page, () => {
+      bindEffect(effect);
+      page.show();
+    });
+
+    // Assert
+    expect(effect.state).toBe("playing");
+  });
+
+  it("画面を離れたら片付け、そのあとのタップや隠す知らせは受けない", async () => {
+    // Arrange
+    const { scene, settled, effect } = await playing();
+    const page = new FakePage();
+    const skipped = { count: 0 };
+
+    // Act
+    withPage(page, () => {
+      const unbind = bindEffect(effect, () => {
+        skipped.count += 1;
+      });
+      unbind();
+      page.tap();
+      page.hide();
+    });
+
+    // Assert
+    expect(effect.state).toBe("done");
+    expect(scene.commands).toEqual(["play", "destroy"]);
+    expect(settled.count).toBe(1);
+    expect(skipped.count).toBe(0);
   });
 });
 

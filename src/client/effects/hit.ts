@@ -15,6 +15,7 @@ import coinTiltUrl from "../../assets/coin-tilt.webp";
 import type { WinTier } from "../atoms";
 import type { Scene } from "./runner";
 import { openStage } from "./stage";
+import type { EffectStage } from "./stage";
 
 type Point = { x: number; y: number };
 export type HitTarget = {
@@ -77,15 +78,18 @@ type Coin = {
 };
 
 export async function hitScene(host: HTMLElement, tier: Exclude<WinTier, "none">, target: HitTarget): Promise<Scene> {
-  const stage = await openStage(host, [coinUrl, coinTiltUrl]);
-  const { app } = stage;
+  return coinShower(await openStage(host, [coinUrl, coinTiltUrl]), tier, target);
+}
+
+/** `stage`（絵は真上から見た金貨と、斜めから見た金貨の順）に、当たりのコインを降らせる演出。 */
+export function coinShower(stage: EffectStage, tier: Exclude<WinTier, "none">, target: HitTarget): Scene {
   // 1つの層の粒は同じ絵しか使えないので、寝た金貨は別の層（斜めから見た絵）に移す
   const [texture, tilted] = stage.textures as [Texture, Texture];
   const { count, burst, flow } = TIER[tier];
   const heapLayer = stage.particles(tilted);
   const layer = stage.particles(texture);
 
-  const { width, height } = app.screen;
+  const { width, height } = stage.screen;
   const floor = height - 10;
   const heap = new Float32Array(Math.ceil(width / COLUMN_PX) + 1);
   const origins = target.origins.length > 0 ? target.origins : [{ x: width / 2, y: height / 2 }];

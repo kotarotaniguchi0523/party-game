@@ -7,6 +7,7 @@ import { Container, Graphics, Particle, Texture } from "pixi.js";
 import coinUrl from "../../assets/coin.webp";
 import type { Scene } from "./runner";
 import { openStage } from "./stage";
+import type { EffectStage } from "./stage";
 
 type Point = { x: number; y: number };
 
@@ -32,11 +33,14 @@ type Bit = {
   size: number;
 };
 
-export async function winnerScene(host: HTMLElement, { won, crown }: { won: boolean; crown: Point }): Promise<Scene> {
-  const stage = await openStage(host, [coinUrl]);
-  const { app } = stage;
+export async function winnerScene(host: HTMLElement, who: { won: boolean; crown: Point }): Promise<Scene> {
+  return celebration(await openStage(host, [coinUrl]), who);
+}
+
+/** `stage`（絵は金貨）に、最終結果の光と紙吹雪とコインを降らせる演出。 */
+export function celebration(stage: EffectStage, { won, crown }: { won: boolean; crown: Point }): Scene {
   const [texture] = stage.textures as [Texture];
-  const { width, height } = app.screen;
+  const { width, height } = stage.screen;
   const show = won ? SHOW.won : SHOW.lost;
 
   // 王冠の後ろから差す光。図形は一度だけ作り、回すだけにする
@@ -54,7 +58,7 @@ export async function winnerScene(host: HTMLElement, { won, crown }: { won: bool
   wedges.fill({ color: 0xff_f1_a8, alpha: 0.16 });
   wedges.blendMode = "add";
   rays.addChild(wedges);
-  app.stage.addChild(rays);
+  stage.root.addChild(rays);
 
   const bitsOf = (n: number, tex: Texture, make: (i: number) => Omit<Bit, "particle" | "at">) => {
     const layer = stage.particles(tex);
