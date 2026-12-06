@@ -131,6 +131,20 @@ describe("端末とルームのつながり", () => {
       expect(terminal.socket.closes).toBe(1);
     });
 
+    it("局面が届いたあとに断られても、そのあと切れた知らせで、つなぎ直しを待つ形に戻さない", () => {
+      // Arrange
+      const terminal = synced(lobbyRoom());
+      terminal.closed(CLOSE_REFUSED);
+
+      // Act
+      terminal.closed(RECONNECT_CODE);
+      terminal.closed(CLOSE_REFUSED);
+
+      // Assert
+      expect(terminal.store.get(atoms.connection)).toBe("refused");
+      expect(terminal.socket.closes).toBe(1);
+    });
+
     it("局面が届いたあとに切れたら、つなぎ直しを待つ（閉じない）", () => {
       // Arrange
       const terminal = synced(lobbyRoom());

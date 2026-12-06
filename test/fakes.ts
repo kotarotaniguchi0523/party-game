@@ -279,13 +279,47 @@ export class FakeFrames implements FrameClock {
   }
 }
 
+/** 付いている知らせの受け手を数える EventTarget。DOM と同じく、種類、受け手、capture の組を1つと数える。 */
+class ListenerCount extends EventTarget {
+  readonly #added = new Set<string>();
+  readonly #ids = new Map<EventListenerOrEventListenerObject, number>();
+  get count(): number {
+    return this.#added.size;
+  }
+  override addEventListener(
+    type: string,
+    listener: EventListenerOrEventListenerObject | null,
+    options?: AddEventListenerOptions | boolean,
+  ): void {
+    super.addEventListener(type, listener, options);
+    if (listener) this.#added.add(this.#key(type, listener, options));
+  }
+  override removeEventListener(
+    type: string,
+    listener: EventListenerOrEventListenerObject | null,
+    options?: EventListenerOptions | boolean,
+  ): void {
+    super.removeEventListener(type, listener, options);
+    if (listener) this.#added.delete(this.#key(type, listener, options));
+  }
+  #key(type: string, listener: EventListenerOrEventListenerObject, options?: EventListenerOptions | boolean): string {
+    if (!this.#ids.has(listener)) this.#ids.set(listener, this.#ids.size);
+    const capture = typeof options === "boolean" ? options : (options?.capture ?? false);
+    return `${type}:${this.#ids.get(listener)}:${capture}`;
+  }
+}
+
 /**
  * ブラウザの画面（document と window のイベント）の偽物。`hide`、`show` で画面を隠した、出した知らせ（visibilitychange）を、
  * `tap` で画面のタップ（pointerdown）を送る。`withPage` のあいだだけ、globalThis の document と addEventListener に置く。
  */
 export class FakePage {
-  readonly document = Object.assign(new EventTarget(), { visibilityState: "visible" });
-  readonly window = new EventTarget();
+  readonly document = Object.assign(new ListenerCount(), { visibilityState: "visible" });
+  readonly window = new ListenerCount();
+  /** document と window に付いている知らせの受け手の数（付けたまま忘れていないかを確かめる）。 */
+  get listening(): number {
+    return this.document.count + this.window.count;
+  }
   hide(): void {
     this.document.visibilityState = "hidden";
     this.document.dispatchEvent(new Event("visibilitychange"));

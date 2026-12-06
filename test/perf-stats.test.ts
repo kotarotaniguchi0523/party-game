@@ -126,6 +126,18 @@ describe("計測の数え方", () => {
       // Assert
       expect(log.between(Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY)).toEqual(expected);
     });
+
+    it("古いコマを捨てたあとも、時刻の範囲に入るコマの間隔を返す", () => {
+      // Arrange
+      const log = new FrameLog(0);
+      for (const now of [1000, 6001, 66_001]) log.record(now);
+
+      // Act
+      const intervals = log.between(6001, 66_001);
+
+      // Assert
+      expect(intervals).toEqual([5001, 60_000]);
+    });
   });
 
   describe("行", () => {

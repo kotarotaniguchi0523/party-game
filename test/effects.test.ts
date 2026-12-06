@@ -313,6 +313,24 @@ describe("演出を画面につなぐ（effects/runner.ts の bindEffect）", ()
     expect(settled.count).toBe(1);
     expect(skipped.count).toBe(0);
   });
+
+  it("つないでいるあいだだけ、画面に知らせの受け手（タップと、画面を隠す知らせ）を付ける", async () => {
+    // Arrange
+    const { effect } = await playing();
+    const page = new FakePage();
+
+    // Act
+    const [during, after] = withPage(page, () => {
+      const unbind = bindEffect(effect);
+      const count = page.listening;
+      unbind();
+      return [count, page.listening];
+    });
+
+    // Assert
+    expect(during).toBe(2);
+    expect(after).toBe(0);
+  });
 });
 
 describe("局面の移り変わりの種類（transition.ts）", () => {
