@@ -8,6 +8,7 @@ pnpm vrt --update-snapshots   # 基準の画像を撮り直す
 ```
 
 - テストは `e2e/` にあり、`vp test` では流れない。開発サーバーをポート 5175 で立てて撮る（手元で別の開発サーバーを動かしたままでよい）。
+- `e2e/routing.spec.ts` は画面を撮らない経路のテスト（崩れた部屋番号、`?perf=1`、トップからの参加）で、`pnpm vrt` で一緒に流れる。これだけ流すときは `pnpm vrt routing`。ポートは `E2E_PORT` で変えられる。
 - `@playwright/test` は、入っている Chromium（`PLAYWRIGHT_BROWSERS_PATH`）と同じ版（1.63.0）に固定している。版を上げるときは Chromium も合わせて入れ直し、基準の画像を撮り直す。
 - サーバーにはつながない。`e2e/fixtures.ts` の局面を WebSocket に流して画面を出す（`page.routeWebSocket`）。賭けの opId、残高、部屋番号は決まった値で、残り時間の表示だけ隠して撮る。動きを減らす設定（`reducedMotion: "reduce"`）で、動きは止めて撮る。
 - 撮るもの: チーム数 3 と 8 × 幅 360 / 390 / 430px で、ロビー、賭けの最中の盤面、ラウンド結果、最終結果。トップは幅ごと。

@@ -24,8 +24,8 @@ const RATE = 20;
 
 /** 届いたメッセージ。JSON の文字列でなければ捨てる。 */
 const IncomingSchema = v.pipe(v.string(), v.parseJson(), ClientMessageSchema);
-const depsFor = (datasets: readonly Dataset[]): RoomCoreDeps => ({
-  datasets,
+const depsFor = (own: readonly Dataset[]): RoomCoreDeps => ({
+  datasets: own,
   now: Date.now,
   newId: () => crypto.randomUUID(),
 });

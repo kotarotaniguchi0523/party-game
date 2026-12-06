@@ -481,11 +481,11 @@ function phaseOf(value: StateValue) {
  * 残高はロビーの画面（S3）に出ないので、ロビーでは比べない。
  */
 function project(snapshot: ModelSnapshot) {
-  const { phase, demo } = phaseOf(snapshot.value);
+  const { phase, demo: demoPhase } = phaseOf(snapshot.value);
   const c = snapshot.context;
   return {
     phase,
-    demo: demo && { phase: demo, bets: c.demoBets },
+    demo: demoPhase && { phase: demoPhase, bets: c.demoBets },
     played: c.played,
     members: c.members,
     teams: c.coins.length,
@@ -551,6 +551,8 @@ const sut: TestSut<ModelSnapshot, ModelEvent> = {
     return {
       send: (event) => {
         if (event.type in ADMIN_KIND) return void go({ kind: ADMIN_KIND[event.type as keyof typeof ADMIN_KIND] });
+        // 司会者の操作（ADMIN_KIND）は上で送った。`in` では型が絞られないので、残りの操作だけを並べる
+        // oxlint-disable-next-line typescript/switch-exhaustiveness-check
         switch (event.type) {
           case "JOIN": {
             const names = room.core.view().members.map((m) => m.nickname);
@@ -599,7 +601,6 @@ const sut: TestSut<ModelSnapshot, ModelEvent> = {
           }
           case "RESTORE":
             room.core = RoomCore.restore(room.deps, JSON.parse(JSON.stringify(room.core.save())))!;
-            return;
         }
       },
       read: () => {

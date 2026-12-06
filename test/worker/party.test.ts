@@ -1,12 +1,15 @@
-import { env, runInDurableObject, SELF } from "cloudflare:test";
+import { runInDurableObject } from "cloudflare:test";
+import { env, exports as workerExports } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { roomOf } from "../../src/server/room.server";
 import type { AdminAction, ClientMessage, Pass, ServerMessage } from "../../src/shared/protocol";
 import { DEFAULT_SETTINGS } from "../../src/shared/rules";
 
+// 型（cloudflare.config.ts の入口の型）では default が無いこともある形になる。テストの入口（entry.ts）は default を出す
+const worker = workerExports.default!;
 const origin = "https://example.com";
-const upgrade = (path: string, headers: Record<string, string> = { origin }) =>
-  SELF.fetch(`${origin}${path}`, { headers: { upgrade: "websocket", ...headers } });
+const upgrade = (path: string, headers?: Record<string, string>) =>
+  worker.fetch(`${origin}${path}`, { headers: { upgrade: "websocket", ...(headers ?? { origin }) } });
 
 /** つないで、届いたメッセージを順に取り出せるようにする。`query` は URL に足す（接続の ID の `_pk` など）。 */
 async function connect({ code, memberId, token }: Pass, query = "") {
@@ -24,7 +27,9 @@ async function connect({ code, memberId, token }: Pass, query = "") {
     arrived.push(message.type);
     wake();
   });
-  const closed = new Promise<number>((resolve) => socket.addEventListener("close", (event) => resolve(event.code)));
+  const closed = new Promise<number>((resolve) => {
+    socket.addEventListener("close", (event) => resolve(event.code));
+  });
   socket.accept();
   return {
     socket,
@@ -34,8 +39,12 @@ async function connect({ code, memberId, token }: Pass, query = "") {
     async next<T extends ServerMessage["type"]>(type: T): Promise<Extract<ServerMessage, { type: T }>> {
       for (;;) {
         const index = inbox.findIndex((message) => message.type === type);
-        if (index >= 0) return inbox.splice(index, 1)[0] as Extract<ServerMessage, { type: T }>;
-        await new Promise<void>((resolve) => (wake = resolve));
+        if (index !== -1) return inbox.splice(index, 1)[0] as Extract<ServerMessage, { type: T }>;
+        // 次のメッセージが届いたら起こしてもらう。待つのはいつも1つだけ
+        // oxlint-disable-next-line no-loop-func
+        await new Promise<void>((resolve) => {
+          wake = resolve;
+        });
       }
     },
   };
@@ -72,8 +81,8 @@ describe("ルームの WebSocket の入口", () => {
   });
 
   it("WebSocket でないリクエストはルームを起こさずに 404、知らない party は 400", async () => {
-    expect((await SELF.fetch(`${origin}/parties/room/0001`)).status).toBe(404);
-    expect((await SELF.fetch(`${origin}/parties/nope/0001`)).status).toBe(400);
+    expect((await worker.fetch(`${origin}/parties/room/0001`)).status).toBe(404);
+    expect((await worker.fetch(`${origin}/parties/nope/0001`)).status).toBe(400);
   });
 
   it("ルームがない、または参加証が合わない接続は 4001 で閉じる", async () => {
@@ -111,9 +120,11 @@ describe("ルーム", () => {
     await (await roomOf(code)).create(DEFAULT_SETTINGS);
     const { memberId, token } = await join(code, "たろう", "t1");
     const socket = (await upgrade(`/parties/room/${code}?memberId=${memberId}&token=${token}`)).webSocket!;
-    const pong = new Promise((resolve) =>
-      socket.addEventListener("message", (event) => event.data === "pong" && resolve(event.data)),
-    );
+    const pong = new Promise((resolve) => {
+      socket.addEventListener("message", (event) => {
+        if (event.data === "pong") resolve(event.data);
+      });
+    });
     socket.accept();
     socket.send("ping");
     expect(await pong).toBe("pong");

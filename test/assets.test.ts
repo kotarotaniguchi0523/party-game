@@ -57,17 +57,14 @@ describe("絵", () => {
 
   it("styles が指す絵が、どれも src/assets にある", () => {
     const css = readFileSync("src/styles/app.css", "utf8");
-    for (const [, name] of css.matchAll(/url\("\.\.\/assets\/([\w-]+)\.webp"\)/g))
+    for (const [, name] of css.matchAll(/url\("\.\.\/assets\/([\w-]+)\.webp"\)/gu))
       expect(SIZES).toHaveProperty([name!]);
   });
 
   it("斜めのチップの絵（元の SVG）の縦横の比が、置き方の計算（CHIP_SHAPE）と同じ", () => {
     for (const denom of DENOMS) {
       const svg = readFileSync(`assets-src/chip-${denom}-side.svg`, "utf8");
-      const [, , width, height] = svg
-        .match(/viewBox="([^"]+)"/)![1]!
-        .split(" ")
-        .map(Number);
+      const [width, height] = /viewBox="([^"]+)"/u.exec(svg)![1]!.split(" ").slice(2).map(Number);
       expect(height! / width!).toBeCloseTo(chipHeight(denom) / CHIP_SHAPE[denom].size, 3);
     }
   });
@@ -76,14 +73,11 @@ describe("絵", () => {
     expect(COIN_VIEW.face / 2).toBe(2 * COIN_VIEW.thickness);
     const css = readFileSync("src/styles/app.css", "utf8");
     const ratio = (name: string) =>
-      css
-        .match(new RegExp(`${name}:\\s*calc\\(var\\(--coin\\) \\* (\\d+) / (\\d+)\\)`))!
-        .slice(1)
-        .map(Number);
+      new RegExp(`${name}:\\s*calc\\(var\\(--coin\\) \\* (\\d+) / (\\d+)\\)`, "u").exec(css)!.slice(1).map(Number);
     expect(ratio("--coin-face")).toEqual([COIN_VIEW.face, COIN_VIEW.width]);
     expect(ratio("--coin-thickness")).toEqual([COIN_VIEW.thickness, COIN_VIEW.width]);
     // 斜めから見た金貨1枚（.pile-coin と .hoard-coin）の縦横の比は coin-tilt の絵の比
-    const [, w, h] = css.match(/\.hoard-coin \{\s*aspect-ratio: (\d+) \/ (\d+);/)!.map(Number);
+    const [, w, h] = /\.hoard-coin \{\s*aspect-ratio: (\d+) \/ (\d+);/u.exec(css)!.map(Number);
     expect([w, h]).toEqual([COIN_VIEW.width, COIN_VIEW.face + COIN_VIEW.thickness]);
   });
 });

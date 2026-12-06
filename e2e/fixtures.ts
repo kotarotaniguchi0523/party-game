@@ -11,7 +11,7 @@ export const CODE = "1234";
 const PASS: Pass = { code: CODE, memberId: "m1", token: "token" };
 
 /** src/data は Workers KV の中身で置き換わるので、ここに固定のデータセットを持つ。オッズは熱さの5段階をすべて含む。 */
-export const DATASET: Dataset = {
+const DATASET: Dataset = {
   schemaVersion: 1,
   artist: { id: "vrt", name: "テスト歌手" },
   words: [
@@ -134,7 +134,7 @@ export async function openRoom(page: Page, view: RoomView) {
     ([key, pass]) => localStorage.setItem(key!, pass!),
     [`party-game:pass:${CODE}`, JSON.stringify(PASS)],
   );
-  await page.routeWebSocket(/\/parties\/room\//, (socket) => {
+  await page.routeWebSocket(/\/parties\/room\//u, (socket) => {
     const send = (message: ServerMessage) => socket.send(JSON.stringify(message));
     socket.onMessage((message) => {
       if (message === "ping") socket.send("pong");

@@ -8,6 +8,8 @@ export const SITE_TITLE = "歌詞ワード・ベッティング";
 export const Route = createRootRoute({
   head: () => ({
     meta: [
+      // HTML の文字コードの名前。Node のエンコーディング名（utf8）の規則は当てはまらない
+      // oxlint-disable-next-line unicorn/text-encoding-identifier-case
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { name: "theme-color", content: "#0d4a2c" },

@@ -1,6 +1,6 @@
 import * as v from "valibot";
 
-const IdSchema = v.pipe(v.string(), v.regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/, "半角の英数字、-、_ で40文字まで"));
+const IdSchema = v.pipe(v.string(), v.regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/u, "半角の英数字、-、_ で40文字まで"));
 const TextSchema = v.pipe(v.string(), v.trim(), v.minLength(1, "空にできません"));
 
 const WordSchema = v.object({

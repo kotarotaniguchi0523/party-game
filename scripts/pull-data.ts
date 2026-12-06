@@ -32,7 +32,7 @@ let cursor = "";
 do {
   const page = cf("list", "--prefix", PREFIX, ...(cursor ? ["--cursor", cursor] : []));
   keys.push(...(JSON.parse(page.stdout.toString()) as { name: string }[]).map((key) => key.name));
-  const info = /^result_info: (.*)$/m.exec(page.stderr)?.[1];
+  const info = /^result_info: (.*)$/mu.exec(page.stderr)?.[1];
   cursor = info ? ((JSON.parse(info) as { cursor?: string }).cursor ?? "") : "";
 } while (cursor);
 const jsonKeys = keys.filter((key) => key.endsWith(".json"));

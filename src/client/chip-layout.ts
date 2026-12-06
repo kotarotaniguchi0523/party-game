@@ -81,7 +81,7 @@ const LOOSE_AT = [1000, 2000, 5000];
 export const LOOSE_DROP = 0.2;
 
 export type PileChip = { opId: string; teamId: string; amount: number; pending: boolean };
-export type PlacedChip = {
+type PlacedChip = {
   key: string;
   /** 元のチップ（置いたときの opId か、両替した印）と、その何枚目の絵か。 */
   unit: string;
@@ -101,7 +101,7 @@ export type PlacedChip = {
 /**
  * チップの列。`w` は足もとの幅、`top` はいちばん上のチップの上の端。`last` はチームの最後の列（次のチップが積まれる列）。
  */
-export type PileColumn = {
+type PileColumn = {
   key: string;
   teamId: string;
   team: number;
@@ -112,12 +112,12 @@ export type PileColumn = {
   last: boolean;
 };
 /** 足もとに散らすもの。寝かせたチップ（chip、高さ h）か金貨（coin、高さは絵の比で styles が決める）。 */
-export type LooseItem = { key: string; team: number; x: number; y: number; w: number; rotation: number } & (
+type LooseItem = { key: string; team: number; x: number; y: number; w: number; rotation: number } & (
   | { kind: "chip"; h: number }
   | { kind: "coin" }
 );
 /** 飛んでくるチップの行き先（x と、床からの高さ y）。 */
-export type Landing = { x: number; y: number };
+type Landing = { x: number; y: number };
 export type PileLayout = {
   chips: PlacedChip[];
   columns: PileColumn[];
@@ -146,7 +146,7 @@ function colourUp(stack: Stacked[]): boolean {
     // 両替したチップは、いちばん古いチップのあった段に置く
     const [first, ...rest] = picked as [number, ...number[]];
     stack[first] = { key: `${stack[first]!.key}>${rule.to}`, denom: rule.to, pending: false };
-    for (const i of rest.reverse()) stack.splice(i, 1);
+    for (const i of rest.toReversed()) stack.splice(i, 1);
     return true;
   }
   return false;
@@ -155,6 +155,8 @@ function colourUp(stack: Stacked[]): boolean {
 /** 文字列から決まる 0〜1 の数を2つ（FNV-1a）。 */
 export function noise(text: string): [number, number] {
   let hash = 0x811c9dc5;
+  // UTF-16 の単位ごとに混ぜる。codePointAt だとサロゲートペアを2回数え、置き場所が今と変わる
+  // oxlint-disable-next-line unicorn/prefer-code-point
   for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
   return [(hash & 0xffff) / 0xffff, (hash >>> 16) / 0xffff];
 }
@@ -177,7 +179,7 @@ export function layoutPile(chips: readonly PileChip[], teamIds: readonly string[
   }
   // 並びにないチーム（届いたばかり）は最後に置く
   const colourOf = (teamId: string) => (teamIds.includes(teamId) ? teamIds.indexOf(teamId) : teamIds.length);
-  const teams = [...byTeam.keys()].sort((a, b) => colourOf(a) - colourOf(b));
+  const teams = [...byTeam.keys()].toSorted((a, b) => colourOf(a) - colourOf(b));
   const share = Math.max(1, Math.min(CARD_BUDGET.teamColumns, Math.floor(CARD_BUDGET.columns / teams.length)));
 
   // チームごとに積んで、絵の1枚ずつにして、列に分ける

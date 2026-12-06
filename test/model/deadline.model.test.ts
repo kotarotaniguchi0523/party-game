@@ -114,7 +114,7 @@ const beforeAfter = ({ previousSnapshot, snapshot }: { previousSnapshot?: Snapsh
 const closedBy =
   (type: "BET" | "ALARM" | "RESTORE") =>
   (step: { event?: { type: string }; previousSnapshot?: Snapshot; snapshot: Snapshot }) =>
-    step.event?.type === type && !!beforeAfter(step) && step.snapshot.matches("locked");
+    step.event?.type === type && beforeAfter(step) !== undefined && step.snapshot.matches("locked");
 
 const temporal = [
   {
@@ -122,7 +122,11 @@ const temporal = [
     id: "例外12: 猶予のうちのチップを受け付けた",
     predicate: (step: { previousSnapshot?: Snapshot; snapshot: Snapshot }) => {
       const pair = beforeAfter(step);
-      return !!pair && pair.before.context.elapsed >= BET_MS && pair.after.context.bets > pair.before.context.bets;
+      return (
+        pair !== undefined &&
+        pair.before.context.elapsed >= BET_MS &&
+        pair.after.context.bets > pair.before.context.bets
+      );
     },
   },
   { type: "sometimes" as const, id: "例外10: 猶予を過ぎたチップで締まった", predicate: closedBy("BET") },

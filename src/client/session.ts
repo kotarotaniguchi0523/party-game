@@ -30,7 +30,11 @@ export function openRoom(pass: Pass) {
     // 切れている間の操作はためない。つなぎ直したら、届いた局面に合わせる
     maxEnqueuedMessages: 0,
   });
-  store.set(atoms.outbox, { post: (message: ClientMessage) => socket.send(JSON.stringify(message)) });
+  store.set(atoms.outbox, {
+    post: (message: ClientMessage) => {
+      socket.send(JSON.stringify(message));
+    },
+  });
 
   let failures = 0;
   socket.addEventListener("open", () => store.set(atoms.connection, "syncing"));
@@ -85,14 +89,14 @@ export function openRoom(pass: Pass) {
   let overdue: ReturnType<typeof setTimeout> | undefined;
   const watch = () => {
     const waiting = pinged || store.get(atoms.pendingOps).length > 0 || store.get(atoms.adminBusy);
-    if (!waiting) {
-      clearTimeout(overdue);
-      overdue = undefined;
-    } else {
+    if (waiting) {
       overdue ??= setTimeout(() => {
         overdue = undefined;
         wake();
       }, REPLY_MS);
+    } else {
+      clearTimeout(overdue);
+      overdue = undefined;
     }
   };
   const unwatch = [store.sub(atoms.pendingOps, watch), store.sub(atoms.adminBusy, watch)];

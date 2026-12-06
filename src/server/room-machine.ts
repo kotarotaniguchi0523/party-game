@@ -62,6 +62,8 @@ const team = (index: number) => ({ id: `t${index + 1}`, name: `チーム${index 
 function uniqueName(members: readonly Member[], teamId: string, nickname: string): string {
   const taken = new Set(members.filter((m) => m.teamId === teamId).map((m) => m.nickname));
   let name = nickname;
+  // 文字（コードポイント）ごとに分けることを Array.from ではっきり書く（文字列の ... は no-misused-spread が止める）
+  // oxlint-disable-next-line unicorn/prefer-spread
   const chars = Array.from(nickname);
   for (let n = 2; taken.has(name); n++) {
     // 番号を付けても文字数の上限（UTF-16 の単位で数える）に収まるよう、元の名前の後ろを削る。
@@ -73,10 +75,12 @@ function uniqueName(members: readonly Member[], teamId: string, nickname: string
 }
 
 function roundRecord(bets: Ledger["bets"], dataset: Dataset, song: Song, deltas: RoundResult["deltas"]): RoundRecord {
+  const oddsOf = new Map(dataset.words.map((w) => [w.id, w.odds]));
+  const answers = new Set(song.answers);
   let bestHit: RoundRecord["bestHit"] = null;
   for (const bet of bets) {
-    const odds = dataset.words.find((w) => w.id === bet.wordId)?.odds ?? 0;
-    if (song.answers.includes(bet.wordId) && odds > (bestHit?.odds ?? 0)) {
+    const odds = oddsOf.get(bet.wordId) ?? 0;
+    if (answers.has(bet.wordId) && odds > (bestHit?.odds ?? 0)) {
       bestHit = { teamId: bet.teamId, artistId: dataset.artist.id, wordId: bet.wordId, odds };
     }
   }

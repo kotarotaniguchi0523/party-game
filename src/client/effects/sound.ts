@@ -2,19 +2,19 @@
  * 効果音は音源のファイルを持たず、Web Audio でその場で作る（音源の入手先が未決のため）。
  * iPhone は最初のタップまで音が出ないので、参加ボタンや最初のタップで `unlockAudio` を呼ぶ。
  */
-let context: AudioContext | null = null;
-let master: GainNode | null = null;
+let sharedContext: AudioContext | null = null;
+let sharedMaster: GainNode | null = null;
 let noise: AudioBuffer | null = null;
 
 function output() {
-  if (!context || !master) {
-    context = new AudioContext();
+  if (!sharedContext || !sharedMaster) {
+    sharedContext = new AudioContext();
     // 重ねて鳴らしても割れないよう、全体の音量に上限を付けてからコンプレッサーを通す
-    const limiter = new DynamicsCompressorNode(context, { threshold: -14, knee: 6, ratio: 12 });
-    master = new GainNode(context, { gain: 0.5 });
-    master.connect(limiter).connect(context.destination);
+    const limiter = new DynamicsCompressorNode(sharedContext, { threshold: -14, knee: 6, ratio: 12 });
+    sharedMaster = new GainNode(sharedContext, { gain: 0.5 });
+    sharedMaster.connect(limiter).connect(sharedContext.destination);
   }
-  return { context, master };
+  return { context: sharedContext, master: sharedMaster };
 }
 
 /** タップの中で呼ぶ。止まっていれば（suspended、iPhone の interrupted）鳴らせるように戻す。 */

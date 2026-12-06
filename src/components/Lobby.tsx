@@ -140,6 +140,8 @@ function NicknameForm({ close }: { close: () => void }) {
       }}
     >
       <Heading slot="title">ニックネーム変更</Heading>
+      {/* 開いたダイアログの入力欄へフォーカスを移す（ダイアログを開いたのは本人の操作） */}
+      {/* oxlint-disable-next-line jsx-a11y/no-autofocus */}
       <NicknameField value={nickname} onChange={setNickname} autoFocus />
       <div className="confirm-buttons">
         <Button className="button plain" slot="close">

@@ -22,6 +22,8 @@ export function NicknameField({
       onChange={onChange}
       maxLength={NICKNAME_MAX}
       isRequired
+      // 呼ぶ側（ニックネーム変更のダイアログ）が決める
+      // oxlint-disable-next-line jsx-a11y/no-autofocus
       autoFocus={autoFocus}
     >
       <Label>ニックネーム（{NICKNAME_MAX}文字まで）</Label>

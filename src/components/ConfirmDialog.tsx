@@ -45,7 +45,13 @@ export function ConfirmDialog() {
           やめる
         </Button>
         {/* 押すと返事待ちになってダイアログが閉じる。閉じる動きのあいだも無効にしない（フォーカスが外れる） */}
-        <Button className="button primary" isDisabled={!live} onPress={() => action && admin(action)}>
+        <Button
+          className="button primary"
+          isDisabled={!live}
+          onPress={() => {
+            if (action) admin(action);
+          }}
+        >
           はい
         </Button>
       </div>

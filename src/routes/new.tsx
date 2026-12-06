@@ -1,7 +1,10 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useState, useTransition } from "react";
 import { Button } from "react-aria-components";
+import * as v from "valibot";
+import { RoomCodeParamSchema } from "../client/room-url";
+import { ButtonLink } from "../components/ButtonLink";
 import { SettingsFields } from "../components/SettingsFields";
 import { createRoom } from "../server/rooms.functions";
 import { DEFAULT_SETTINGS } from "../shared/rules";
@@ -34,9 +37,9 @@ function NewRoom() {
         </p>
       )}
       <div className="page-actions">
-        <Link to="/" className="button plain">
+        <ButtonLink to="/" className="button plain">
           戻る
-        </Link>
+        </ButtonLink>
         {/* ルームを作ってから、そのルームの画面が出るまで押せない */}
         <Button
           className="button primary big"
@@ -46,7 +49,7 @@ function NewRoom() {
               setError(null);
               try {
                 const { code } = await create({ data: settings });
-                await navigate({ to: "/room/$code", params: { code } });
+                await navigate({ to: "/room/$code", params: { code: v.parse(RoomCodeParamSchema, code) } });
               } catch {
                 setError("ルームを作れませんでした。もう一度押してください");
               }

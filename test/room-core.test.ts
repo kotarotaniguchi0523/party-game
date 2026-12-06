@@ -234,7 +234,7 @@ describe("1曲の流れ", () => {
   it("正解ワードは開示の局面でだけ載せ、取り消しや次の曲では消す。端末に渡すデータセットに答えはない", () => {
     const room = bettingRoom();
     const { core, go } = room;
-    expect(core.data()).toEqual({ type: "room.data", datasets: datasets.map(withoutAnswers) });
+    expect(core.data()).toEqual({ type: "room.data", datasets: datasets.map((each) => withoutAnswers(each)) });
     expect(JSON.stringify(core.data())).not.toContain('a-summer","a-bike');
     expect(core.view().answers).toBeNull();
     lock(room);

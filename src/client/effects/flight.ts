@@ -63,7 +63,7 @@ function fly(from: Element, to: Element, amount: number, volume: number) {
       .catch(() => {});
     return done.then(() => outer.remove());
   });
-  return { firstAt: time, stagger, count, landed: Promise.all(flights).then(() => {}) };
+  return { firstAt: time, stagger, count, landed: Promise.all(flights).then(() => undefined) };
 }
 
 /** カードの山の、自チームの次のチップが積まれる場所（まだ山がなければ、最初のチップが立つ列の足もと。ChipPile）。 */

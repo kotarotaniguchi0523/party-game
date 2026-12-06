@@ -115,7 +115,7 @@ export function Hoard({
           {sides.map(
             (items, i) =>
               items.length > 0 && (
-                <div key={i} className="hoard-side" data-side={i === 0 ? "left" : "right"}>
+                <div key={i === 0 ? "left" : "right"} className="hoard-side" data-side={i === 0 ? "left" : "right"}>
                   {items.map((item) => (
                     <Item key={item.key} item={item} />
                   ))}
