@@ -29,8 +29,21 @@ local linters = new Mapping<String, Step> {
     glob = scripts + List("doctor.config.jsonc")
     check = "pnpm run --silent doctor --staged"
   }
-  // GitHub Actions のワークフローと composite action（jactionlint。mise.toml で入れる）
-  ["jactionlint"] = Builtins.jactionlint
+  // GitHub Actions のワークフローと composite action（jactionlint。mise.toml で入れる）。
+  // CI と同じく、知らせ（warn、info）でも止める（--strict-exit）
+  ["jactionlint"] = (Builtins.jactionlint) {
+    check {
+      command { argv = List("jactionlint", "--strict-exit", "--format", "gcc", "{{files}}") }
+    }
+    check_diff {
+      command {
+        argv = List("hk", "util", "sarif-diff", "--", "jactionlint", "--strict-exit", "--format", "sarif", "{{files}}")
+      }
+    }
+    fix {
+      command { argv = List("jactionlint", "--strict-exit", "--fix", "{{files}}") }
+    }
+  }
 }
 
 // mutator の対象（mutator.config.json の include）と、それを確かめるテスト
