@@ -1,0 +1,348 @@
+/**
+ * 端末とルームのつながり（src/client/room-link.ts）。届くメッセージは本物の RoomCore が作ったもの。
+ * 偽物は外の境界だけ: WebSocket（FakeSocket）、タイマー（FakeTimers）、画面の切り替え（届いた change を覚えて、そのまま入れる）。
+ */
+import { describe, expect, it } from "vite-plus/test";
+import * as atoms from "../src/client/atoms";
+import { linkRoom } from "../src/client/room-link";
+import type { StageChange } from "../src/client/transition";
+import { CLOSE_REFUSED } from "../src/shared/protocol";
+import type { AdminAction, ServerMessage } from "../src/shared/protocol";
+import { FakeSocket, FakeTimers } from "./fakes";
+import { bettingRoom, lobbyRoom } from "./fixtures";
+
+type Room = ReturnType<typeof lobbyRoom>;
+
+/** `memberId` の端末をつなぐ（まだ何も届いていない）。 */
+function link(memberId = "m1") {
+  const socket = new FakeSocket();
+  const timers = new FakeTimers();
+  const changes: (StageChange | null)[] = [];
+  const room = linkRoom(memberId, {
+    socket,
+    after: timers.after,
+    show: (change, update) => {
+      changes.push(change);
+      update();
+    },
+  });
+  const deliver = (message: ServerMessage) => room.received(JSON.stringify(message));
+  return { ...room, socket, timers, changes, deliver };
+}
+
+/** つないで、ルームのデータセットと局面が届いた端末。 */
+function synced(room: Room, memberId = room.alice) {
+  const terminal = link(memberId);
+  terminal.opened();
+  terminal.deliver(room.core.data());
+  terminal.deliver(room.core.snapshot());
+  return terminal;
+}
+
+const RECONNECT_CODE = 1006;
+
+describe("端末とルームのつながり", () => {
+  describe("届いたもの", () => {
+    it("つながったら局面を待ち、局面が届いたら画面を出す", () => {
+      // Arrange
+      const room = lobbyRoom();
+      const terminal = link(room.alice);
+      terminal.opened();
+      const waiting = terminal.store.get(atoms.connection);
+
+      // Act
+      terminal.deliver(room.core.data());
+      terminal.deliver(room.core.snapshot());
+
+      // Assert
+      expect(waiting).toBe("syncing");
+      expect(terminal.store.get(atoms.connection)).toBe("live");
+      expect(terminal.store.get(atoms.snapshot)).toEqual(room.core.view());
+      expect(terminal.store.get(atoms.myId)).toBe(room.alice);
+    });
+
+    it("つないだ直後の最初の局面と、データセットは、画面の切り替えにしない", () => {
+      // Arrange
+      const room = lobbyRoom();
+
+      // Act
+      const terminal = synced(room);
+
+      // Assert
+      expect(terminal.changes).toEqual([null, null]);
+    });
+
+    it.for<[string, AdminAction, StageChange | null]>([
+      ["ロビーから始めると進む", { kind: "startGame" }, "stage-forward"],
+      ["同じ局面のまま（チームを足した）は切り替えにしない", { kind: "addTeam" }, null],
+    ])("局面が変わったときだけ画面の切り替えにする: %s", ([, action, expected]) => {
+      // Arrange
+      const room = lobbyRoom();
+      const terminal = synced(room);
+      room.go(action);
+
+      // Act
+      terminal.deliver(room.core.snapshot());
+
+      // Assert
+      expect(terminal.changes.at(-1)).toBe(expected);
+      expect(terminal.store.get(atoms.snapshot)).toEqual(room.core.view());
+    });
+
+    it("pong は局面に入れない", () => {
+      // Arrange
+      const room = lobbyRoom();
+      const terminal = synced(room);
+
+      // Act
+      terminal.received("pong");
+
+      // Assert
+      expect(terminal.changes).toHaveLength(2);
+      expect(terminal.store.get(atoms.connection)).toBe("live");
+    });
+
+    it("画面の操作は WebSocket に JSON で載せる", () => {
+      // Arrange
+      const room = bettingRoom();
+      const terminal = synced(room);
+
+      // Act
+      terminal.store.set(atoms.placeBet, "a-summer");
+
+      // Assert
+      expect(terminal.socket.sent.map((text) => JSON.parse(text) as unknown)).toEqual([
+        { type: "bet.place", opId: expect.any(String), wordId: "a-summer", amount: 10 },
+      ]);
+    });
+  });
+
+  describe("切れたとき", () => {
+    it("断られたら（参加証が合わない）、もうつなぎ直さない", () => {
+      // Arrange
+      const terminal = link();
+
+      // Act
+      terminal.closed(CLOSE_REFUSED);
+      terminal.closed(RECONNECT_CODE);
+
+      // Assert
+      expect(terminal.store.get(atoms.connection)).toBe("refused");
+      expect(terminal.socket.closes).toBe(1);
+    });
+
+    it("局面が届いたあとに切れたら、つなぎ直しを待つ（閉じない）", () => {
+      // Arrange
+      const terminal = synced(lobbyRoom());
+
+      // Act
+      terminal.closed(RECONNECT_CODE);
+
+      // Assert
+      expect(terminal.store.get(atoms.connection)).toBe("reconnecting");
+      expect(terminal.socket.closes).toBe(0);
+    });
+
+    it.for([
+      [2, "connecting", 0],
+      [3, "unreachable", 1],
+    ] as const)("一度もつながらないまま %i 回切れたら %s（閉じた回数 %i）", ([times, expected, closes]) => {
+      // Arrange
+      const terminal = link();
+
+      // Act
+      for (let i = 0; i < times; i += 1) terminal.closed(RECONNECT_CODE);
+
+      // Assert
+      expect(terminal.store.get(atoms.connection)).toBe(expected);
+      expect(terminal.socket.closes).toBe(closes);
+    });
+  });
+
+  describe("切れたことに気づく", () => {
+    it("ネットワークが戻ったら、つなぎ直して局面を取り直す", () => {
+      // Arrange
+      const terminal = synced(lobbyRoom());
+
+      // Act
+      terminal.online();
+
+      // Assert
+      expect(terminal.store.get(atoms.connection)).toBe("reconnecting");
+      expect(terminal.socket.reconnects).toBe(1);
+    });
+
+    it("最初の局面が届く前は、つなぎ直さない（最初の接続は PartySocket に任せる）", () => {
+      // Arrange
+      const terminal = link();
+      terminal.opened();
+
+      // Act
+      terminal.online();
+
+      // Assert
+      expect(terminal.store.get(atoms.connection)).toBe("syncing");
+      expect(terminal.socket.reconnects).toBe(0);
+    });
+
+    it("断られたあとは、つなぎ直さない", () => {
+      // Arrange
+      const terminal = synced(lobbyRoom());
+      terminal.closed(CLOSE_REFUSED);
+
+      // Act
+      terminal.online();
+
+      // Assert
+      expect(terminal.store.get(atoms.connection)).toBe("refused");
+      expect(terminal.socket.reconnects).toBe(0);
+    });
+
+    it.for([
+      [5001, 1],
+      [5000, 0],
+    ] as const)("裏に回っていた長さが %i ミリ秒なら、戻ったときにつなぎ直す回数は %i", ([away, reconnects]) => {
+      // Arrange
+      const terminal = synced(lobbyRoom());
+      terminal.hidden(10_000);
+
+      // Act
+      terminal.shown(10_000 + away);
+
+      // Assert
+      expect(terminal.socket.reconnects).toBe(reconnects);
+    });
+
+    it("隠していないのに出た（最初の表示）ときは、つなぎ直さない", () => {
+      // Arrange
+      const terminal = synced(lobbyRoom());
+
+      // Act
+      terminal.shown(1_000_000);
+
+      // Assert
+      expect(terminal.socket.reconnects).toBe(0);
+    });
+  });
+
+  describe("返事を見張る", () => {
+    it("ping を送り、4秒たっても何も届かなければつなぎ直す", () => {
+      // Arrange
+      const terminal = synced(lobbyRoom());
+      terminal.beat();
+      terminal.timers.advance(3999);
+      const before = terminal.socket.reconnects;
+
+      // Act
+      terminal.timers.advance(1);
+
+      // Assert
+      expect(terminal.socket.sent).toEqual(["ping"]);
+      expect(before).toBe(0);
+      expect(terminal.socket.reconnects).toBe(1);
+      expect(terminal.store.get(atoms.connection)).toBe("reconnecting");
+    });
+
+    it("ping の返事（pong）が届いたら、つなぎ直さない", () => {
+      // Arrange
+      const terminal = synced(lobbyRoom());
+      terminal.beat();
+      terminal.timers.advance(3000);
+
+      // Act
+      terminal.received("pong");
+      terminal.timers.advance(60_000);
+
+      // Assert
+      expect(terminal.socket.reconnects).toBe(0);
+    });
+
+    it("見張りは1つだけ掛ける（続けて ping を送っても、最初の ping から4秒で1回つなぎ直す）", () => {
+      // Arrange
+      const terminal = synced(lobbyRoom());
+      terminal.beat();
+      terminal.timers.advance(2000);
+      terminal.beat();
+
+      // Act
+      terminal.timers.advance(2000);
+
+      // Assert
+      expect(terminal.socket.reconnects).toBe(1);
+    });
+
+    it("置いたチップの返事が来ないまま4秒たったら、つなぎ直す", () => {
+      // Arrange
+      const terminal = synced(bettingRoom());
+      terminal.store.set(atoms.placeBet, "a-summer");
+
+      // Act
+      terminal.timers.advance(4000);
+
+      // Assert
+      expect(terminal.socket.reconnects).toBe(1);
+    });
+
+    it("返事を待っているあいだに別のものが届いても、まだ待つものがあれば見張り直す", () => {
+      // Arrange
+      const room = bettingRoom();
+      const terminal = synced(room);
+      terminal.store.set(atoms.placeBet, "a-summer");
+      terminal.timers.advance(3000);
+
+      // Act
+      terminal.received("pong");
+      terminal.timers.advance(3999);
+      const before = terminal.socket.reconnects;
+      terminal.timers.advance(1);
+
+      // Assert
+      expect(before).toBe(0);
+      expect(terminal.socket.reconnects).toBe(1);
+    });
+
+    it("司会者の操作の返事が来ないまま4秒たったら、つなぎ直す", () => {
+      // Arrange
+      const terminal = synced(lobbyRoom());
+      terminal.store.set(atoms.requestAdmin, { kind: "startGame" });
+      terminal.store.set(atoms.admin, { kind: "startGame" });
+
+      // Act
+      terminal.timers.advance(4000);
+
+      // Assert
+      expect(terminal.store.get(atoms.adminBusy)).toBe(true);
+      expect(terminal.socket.reconnects).toBe(1);
+    });
+
+    it("返事が届いて待つものがなくなったら、見張りを外す", () => {
+      // Arrange
+      const room = bettingRoom();
+      const terminal = synced(room);
+      terminal.store.set(atoms.placeBet, "a-summer");
+      const [sent] = terminal.socket.sent;
+      for (const { message } of room.core.handle(room.alice, JSON.parse(sent!))) terminal.deliver(message);
+
+      // Act
+      terminal.timers.advance(60_000);
+
+      // Assert
+      expect(terminal.store.get(atoms.pendingOps)).toEqual([]);
+      expect(terminal.socket.reconnects).toBe(0);
+    });
+
+    it("やめたら、見張りを外し、そのあとの操作も見張らない", () => {
+      // Arrange
+      const terminal = synced(bettingRoom());
+      terminal.store.set(atoms.placeBet, "a-summer");
+
+      // Act
+      terminal.stop();
+      terminal.store.set(atoms.placeBet, "a-tears");
+      terminal.timers.advance(60_000);
+
+      // Assert
+      expect(terminal.socket.reconnects).toBe(0);
+    });
+  });
+});
