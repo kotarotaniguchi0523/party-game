@@ -5,7 +5,8 @@ import * as v from "valibot";
 import * as atoms from "../client/atoms";
 import { NicknameSchema } from "../shared/rules";
 import { CenteredDialog } from "./ConfirmDialog";
-import { Hoard, LOBBY_HOARD } from "./Dressing";
+import { Hoard } from "./Dressing";
+import { LOBBY_HOARD } from "./hoards";
 import { NicknameField, TeamRadio } from "./MemberFields";
 import { formatCoins } from "./team";
 

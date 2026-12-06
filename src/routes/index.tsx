@@ -4,7 +4,8 @@ import { Button, Disclosure, DisclosurePanel, Form, Heading, Input, Label, TextF
 import * as v from "valibot";
 import { RoomCodeParamSchema } from "../client/room-url";
 import { ButtonLink } from "../components/ButtonLink";
-import { EDGE_HOARD, Hoard, Sparkles, StageDressing, TOP_HOARD } from "../components/Dressing";
+import { Hoard, Sparkles, StageDressing } from "../components/Dressing";
+import { EDGE_HOARD, TOP_HOARD } from "../components/hoards";
 import { CHIPS } from "../shared/rules";
 
 // ビルド時に事前生成する（tanstackStart の prerender）

@@ -6,7 +6,8 @@ import { ChipTray } from "./ChipTray";
 import { MemberButtons } from "./Lobby";
 import { useTimeUp } from "./clock";
 import { CoinRain } from "./CoinRain";
-import { FOOT_HOARD, Hoard } from "./Dressing";
+import { Hoard } from "./Dressing";
+import { FOOT_HOARD } from "./hoards";
 import { RankingTable } from "./RankingTable";
 import { WordCard } from "./WordCard";
 
