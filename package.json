@@ -17,6 +17,8 @@
     "vrt": "playwright test -c e2e/playwright.config.ts",
     "render-assets": "node scripts/render-assets.mjs",
     "knip": "knip",
+    "test:mutation": "mutator --since main",
+    "test:mutation:all": "mutator",
     "gaps": "oracle-gaps --package . --config vitest.oracle.config.ts --source src/server/room-ledger.ts,src/server/room-machine.ts,src/server/demo-machine.ts,src/server/room-core.ts,src/client/chip-layout.ts,src/client/coin-layout.ts"
   },
   "dependencies": {
@@ -36,6 +38,7 @@
   "devDependencies": {
     "@cloudflare/vite-plugin": "2.0.0-rc.9",
     "@cloudflare/vitest-plugin": "^1.10.3",
+    "@mizchi/mutator": "0.5.7",
     "@playwright/test": "1.63.0",
     "@tanstack/eslint-plugin-router": "1.162.0",
     "@tanstack/oracles": "^0.0.1",

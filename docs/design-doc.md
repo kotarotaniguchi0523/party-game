@@ -947,7 +947,7 @@ DATASETS_KV=<名前空間の ID> vp run pull-data   # KV の中身で src/data �
 | Vitest | 5.1.2（Vite+ に同梱） | 単体テストとモデルのテスト |
 | @xstate/test | 2.0.0-beta.5 | モデルベースのテスト。fast-check と xstate 6 が要る |
 | model-based-testing の Skill | `statelyai/skills` | XState の作者の Stately が出しているテストの書き方。中身を読んで下の方針にした |
-| @mizchi/mutator | 0.5.7 | ミューテーションテスト。コードをわざと壊して、テストが落ちるかを見る |
+| @mizchi/mutator | 0.5.7 | ミューテーションテスト。コードをわざと壊して、Node で流すテストの全部が落ちるかを見る。設定は `mutator.config.json`（12/6。`docs/testing.md`） |
 | @tanstack/oracles | 0.0.1（アルファ） | オラクル（法則、モデル、駆動、判定を1つにした性質のテスト）と、抜けの検査 `oracle-gaps`（12/6。`docs/testing.md`） |
 | react-doctor | 0.9.23 | React のコードの問題（無駄な描き直し、effect の誤用など）を見つける |
 | tsrs | 7.1.0（ベータ） | 速い型検査。`vp check` と `typecheck` で使う |
@@ -966,7 +966,8 @@ Skill は開発するパソコンで `npx skills add statelyai/skills --skill mo
 | `vp test` | 単体テストとモデルのテスト（Node だけで動く分） |
 | `vp run typecheck` | `tsrs --noEmit` |
 | `vp run gaps` | `oracle-gaps`。ルームのルールとチップと金貨の山の置き方を壊し、オラクルが断るかを1つずつ確かめる（数十分。`docs/testing.md`） |
-| `vp run test:mutation` | `mutator --since main --reporter agent`。変えたところだけ壊して試す |
+| `vp run test:mutation` | `mutator --since main`。main から変えたところだけ壊して試す（手元で。`docs/testing.md`） |
+| `vp run test:mutation:all` | `mutator`。`src` の全部を壊す（作り置きがなければ約35分。2回目からは変わった分だけ） |
 | `vp run doctor` | `react-doctor --no-telemetry --no-supply-chain --yes`。全体を見る。設定は `doctor.config.jsonc`（外へは何も送らない） |
 | `vp run test:e2e` | Playwright でモデルのテストを画面に流す |
 | `vp run build` | 画面と Worker を作る（中で `cf build`。出力は `.cloudflare/output`） |
@@ -983,7 +984,7 @@ Skill は開発するパソコンで `npx skills add statelyai/skills --skill mo
 | 端末の状態 | Jotai の atom（`atoms.cardStack`、`atoms.spendable`、`atoms.screen`、つなぎ直しの突き合わせ） | Vitest で store を作り、メッセージを `store.set` して確かめる | 速い、毎回 |
 | 法則（オラクル） | 賭けの台帳、ルームとデモの機械、RoomCore（保存と復元、断り、入口）、チップと金貨の山の置き方 | `test/oracles/` の `oracleProperty`。要件から書いたモデルと不変条件で、生成した履歴と作った履歴を判定する | 速い、毎回 |
 | 画面 | ユーザーが見て押せるもの（6.6 の表） | 同じモデルを `createPlaywrightSut` で本物の画面に流す | 遅い、PR ごと |
-| テストの強さ | 上の全部 | @mizchi/mutator | 変えたところだけ |
+| テストの強さ | 上の全部のうち Node で流すもの（workerd の中のテストは除く） | @mizchi/mutator（`vp run test:mutation`） | 変えたところだけ。手元と、PR ごと（警告だけ） |
 | テストの強さ（法則） | オラクルの持ち主の6つのファイル | `oracle-gaps`（`vp run gaps`）。生き残りを種類で分けて出す | 手元で、法則やルールを変えたとき |
 
 ### モデルベースのテストの書き方（Skill から）
@@ -1021,7 +1022,7 @@ Skill は開発するパソコンで `npx skills add statelyai/skills --skill mo
 ### 単体テストとミューテーションテスト
 
 - 払い戻し、順位、データセットの検査は、純粋な関数にして Vitest で書く。
-- mutator は `--since main` で変えたファイルだけを壊す。落ちなかった壊し方が出たら、テストを足すか、要らないコードを消す。出力の `.mutator/` は `.gitignore` に入れる。
+- mutator（12/6）は `vp run test:mutation`（`--since main`）で、main から変えたところだけを壊す。Node だけの設定（`vitest.oracle.config.ts`）で流し、workerd の中のテストは使わない。落ちなかった壊し方が出たら、テストを足すか、要らないコードを消すか、同じ動きなら `mutator accept` で理由を付けて `mutator.accepted.json` に残す（コミットする）。作り置きと報告の `.mutator/` は `.gitignore` に入れた。CI ではプルリクエストのときだけ `mutator --since origin/<base>` を流す（落ちなかった壊し方は警告の注釈で、止めない。8分で打ち切る）。測った値と生き残りは `docs/testing.md`。
 - react-doctor は CI で毎回全体を見て、警告が1件でもあれば止める（0件を保つ）。
 - オラクル（`test/oracles/`、12/6）は `@tanstack/oracles` の `oracleProperty` で書き、`vp test` で毎回流す。`oracle-gaps`（`vp run gaps`）はオラクルだけを判定に使い、ふつうのテスト（モデルのテストを含む）は情報として流すだけなので、`test/model/` はそのまま残して、オラクルを上に足した。CI には入れない（数十分かかる）。測り方、生き残りの読み方、測った値は `docs/testing.md`。
 
@@ -1067,7 +1068,7 @@ PR #1 は取り下げ、このブランチに置き換えた。このブラン�
 | Durable Object | ルームの Durable Object を足した（`cloudflare.config.ts` の `exports` の `Room`、SQLite）。バインディングは `ROOM` |
 | デプロイの道具（PR #1 は `cf`） | `cf` にそろえ、Wrangler の設定ファイルは使わない（12/4）。`@cloudflare/vite-plugin` が `cloudflare.config.ts` を直接読む。本番は `vp run build`（中で `cf build`）のあと `cf deploy --prebuilt`。検証は `vp build --mode staging` のあと `cf deploy --prebuilt --mode staging`（`cf build` と `cf deploy` は TanStack Start の構成に `--mode` を渡せないため。`vp run deploy:staging` がこの2つを続けて行う） |
 | 公開（PR #1 は GitHub Actions の Deploy） | Cloudflare の GitHub 連携（Workers Builds）にした。main に入ると本番へ出る。ビルドのコマンドは `pnpm install --frozen-lockfile && pnpm exec vp run build`、デプロイのコマンドは `pnpm exec cf deploy --prebuilt`（`docs/cloudflare.md`） |
-| CI のコマンド | `.github/workflows/ci.yml` は検査だけ: `cf workers types`、`vp check`、`knip`、`vp run doctor`、`vp test`、`vp run build`、`cf deploy --prebuilt --dry-run`（検証環境も同じく `--mode staging` で）。Cloudflare へは何も送らない |
+| CI のコマンド | `.github/workflows/ci.yml` は検査だけ: `cf workers types`、`vp check`、`knip`、`vp run doctor`、`vp test`、`vp run build`、`cf deploy --prebuilt --dry-run`（検証環境も同じく `--mode staging` で）。プルリクエストのときだけ、別の job で `mutator --since origin/<base>`（警告だけ）。Cloudflare へは何も送らない |
 | フォルダ構成 | 下のとおり |
 
 ```
@@ -1124,7 +1125,7 @@ test/
 ## 13. 設計の未決と未確認
 
 - `@xstate/test/vitest` の `it.model` が Vitest 5 で動くか。動くが、カバレッジを返さないので門を掛けられず、いまは使っていない（9章）。
-- mutator が Cloudflare の Workers のテスト環境で動くか。動かなければ、RoomCore と計算だけを Node で壊す。
+- ~~mutator が Cloudflare の Workers のテスト環境で動くか。~~ 動かない（12/6、0.5.7）。最初の流し（dry run）は通るが、時間切れの流し直しで mutator がテストの流し手を作り直すと、`@cloudflare/vitest-plugin` が `Message received from Worker before initialisation` で落ちる。Node の設定（`vitest.oracle.config.ts`）だけで、`src` の全部を壊すことにした（`docs/testing.md`）。
 - Cloudflare の Vitest の環境（workers pool）が Vitest 5 に対応しているか。
 - Vite+ 1.9 で React が二重に読み込まれないか。
 - tsrs が Workers の型と XState v6 の型を正しく読めるか。だめなら `tsc` に戻す。

@@ -174,3 +174,5 @@ vite.config.ts.timestamp-*
 # Playwright（見た目の回帰テストの結果）
 test-results/
 playwright-report/
+# mutator（ミューテーションテスト）の作り置きと報告。mutator.accepted.json はコミットする
+.mutator/

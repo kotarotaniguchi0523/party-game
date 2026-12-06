@@ -1,0 +1,114 @@
+{
+  "11v1blxg8gg": {
+    "reason": "正解ワード（answers）はサーバーが開示の局面にだけ載せるので、局面が revealed かを見なくても同じ（同じ動き）",
+    "where": "src/client/atoms.ts:140:10 current === \"revealed\" -> true"
+  },
+  "136dein57cd": {
+    "reason": "版の確かめを外しても、xstate/persist の restoreActor が版の違う保存を error の局面にし、次の行の status の確かめで null になる（同じ動き）",
+    "where": "src/server/room-core.ts:153:9 !sameVersion(machine, saved.room) || (saved.demo && !sameVe… -> (!sameVersion(machine, saved.room) && (saved.demo && !sameV…"
+  },
+  "15itqihv9rt": {
+    "reason": "版の確かめを外しても、xstate/persist の restoreActor が版の違う保存を error の局面にし、次の行の status の確かめで null になる（同じ動き）",
+    "where": "src/server/room-core.ts:69:3 persisted.machine?.version === machine.version -> true"
+  },
+  "16nbmt1cfdz": {
+    "reason": "取り消し中の集合に、どのチップの操作番号とも重ならない値が1つ増えるだけ（同じ動き）",
+    "where": "src/client/atoms.ts:198:107 [] -> [\"Stryker was here!\"]"
+  },
+  "190ko5os9j9": {
+    "reason": "曲はデータセットの中の物なので、同じ曲なら同じデータセット。曲がないときは盤面も結果も空（同じ動き）",
+    "where": "src/client/atoms.ts:121:13 a.dataset === b.dataset -> true"
+  },
+  "1axwxalt6yi": {
+    "reason": "道具の限界: ルームの機械はデータセットの組ごとに1回だけ作る（room-core の machines）ので、mutator は最初に機械を作ったテストだけが通ると見る。手で壊すと test/room-core.test.ts の「機械の版が違う保存や、前の形の保存は戻さずに捨てる」が落ちる",
+    "where": "src/server/room-machine.ts:182:14 \"1\" -> \"\""
+  },
+  "1bx68t1ceb8": {
+    "reason": "版の確かめを外しても、xstate/persist の restoreActor が版の違う保存を error の局面にし、次の行の status の確かめで null になる（同じ動き）",
+    "where": "src/server/room-core.ts:153:47 saved.demo && !sameVersion(demoMachine, saved.demo) -> false"
+  },
+  "1ink163s7k4": {
+    "reason": "デモは待機、ロビー、開示のあとにしか開けない（demoAllowed）ので、片方だけデモの局面で本番の側の比べ方に回っても、受付中か受付終了にはならない（同じ動き）",
+    "where": "src/client/atoms.ts:306:3 before.demo || after.demo -> (before.demo && after.demo)"
+  },
+  "1k1f6ky6qgv": {
+    "reason": "接続元の IP がないときの数える鍵の名前が変わるだけ（どちらも1つの鍵にまとめる）",
+    "where": "src/server/common.server.ts:37:60 \"unknown\" -> \"\""
+  },
+  "1kslqn4sbxi": {
+    "reason": "合言葉（tokens）は参加のとき、版番号はルームの局面か歌手が変わったときだけ変わり、どちらも room も変わるので dirty は同じ（同じ動き）",
+    "where": "src/server/room-core.ts:133:7 this.tokens !== saved.tokens -> false"
+  },
+  "1s0noi3b7ud": {
+    "reason": "開示の演出は revealed のときにしか見ず、開示に入るときは流した曲の数がいつも1つ増えて演出の曲が決め直されるので、開示の外で消すか、局面の種類も比べるかは見えない（同じ動き）",
+    "where": "src/client/atoms.ts:370:27 before.phase !== \"revealed\" -> false"
+  },
+  "1s6wkkijo2x": {
+    "reason": "合言葉（tokens）は参加のとき、版番号はルームの局面か歌手が変わったときだけ変わり、どちらも room も変わるので dirty は同じ（同じ動き）",
+    "where": "src/server/room-core.ts:134:7 this.version !== saved.version -> false"
+  },
+  "1v8r3vyo7pw": {
+    "reason": "開示の結果があるときは曲があり、曲の盤面は空でないので、盤面が空かの確かめは結果がないときにしか真にならない（同じ動き）",
+    "where": "src/client/atoms.ts:251:19 words.length === 0 -> false"
+  },
+  "1wxm26mkzt2": {
+    "reason": "最初の絵では below が 0 なので、割ると Infinity になり、Math.min で squeeze は 1 のまま（同じ動き）",
+    "where": "src/client/chip-layout.ts:234:11 below > 0 -> below >= 0"
+  },
+  "1xh8yby1ad5": {
+    "reason": "行き先を出すための試しのチップ。行き先は列の位置だけを使い、操作番号（揺らぎの種）と返事待ちかは列の位置を変えない（同じ動き）",
+    "where": "src/client/chip-layout.ts:306:29 \"landing\" -> \"\""
+  },
+  "223pzwjnea1": {
+    "reason": "戻すチップが0枚のときに足しても中身は同じで、配列が作り直されるだけ（同じ動き）",
+    "where": "src/client/atoms.ts:360:15 lost.length > 0 -> lost.length >= 0"
+  },
+  "22wb6ryroo2": {
+    "reason": "戻すチップが0枚のときに足しても中身は同じで、配列が作り直されるだけ（同じ動き）",
+    "where": "src/client/atoms.ts:360:15 lost.length > 0 -> true"
+  },
+  "2agleet3k59": {
+    "reason": "自分がメンバーにいないときの、どのチームの ID とも重ならない値が変わるだけ（同じ動き）",
+    "where": "src/client/atoms.ts:203:39 \"\" -> \"Stryker was here!\""
+  },
+  "2bbkikxnwgz": {
+    "reason": "開示の演出は revealed のときにしか見ず、開示に入るときは流した曲の数がいつも1つ増えて演出の曲が決め直されるので、開示の外で消すか、局面の種類も比べるかは見えない（同じ動き）",
+    "where": "src/client/atoms.ts:369:11 view.phase !== \"revealed\" -> false"
+  },
+  "2ep39lfq1hp": {
+    "reason": "valibot の brand の名前は型だけのもので、実行時の値は変わらない",
+    "where": "src/client/room-url.ts:9:67 \"RoomCode\" -> \"\""
+  },
+  "3lyrnjf9d0": {
+    "reason": "最初の絵では below が 0 なので、割ると Infinity になり、Math.min で squeeze は 1 のまま（同じ動き）",
+    "where": "src/client/chip-layout.ts:234:11 below > 0 -> true"
+  },
+  "3wn367cq8o": {
+    "reason": "局面の順番の数はどれも違い、前と後が同じ局面のときは先に null を返すので、> と >= は同じ答え",
+    "where": "src/client/transition.ts:37:10 ORDER[after] > ORDER[before] -> ORDER[after] >= ORDER[before]"
+  },
+  "dx9ym5ht6p": {
+    "reason": "道具の限界: ルームの機械はデータセットの組ごとに1回だけ作る（room-core の machines）ので、mutator は最初に機械を作ったテストだけが通ると見る。手で壊すと 51 のテストが落ちる",
+    "where": "src/server/room-machine.ts:266:50 { deadline: null } -> {}"
+  },
+  "mrjoryuutn": {
+    "reason": "外すものがないときに filter しても中身は同じで、配列が作り直されるだけ（同じ動き）",
+    "where": "src/client/atoms.ts:344:48 op.opId === opId -> true"
+  },
+  "my3w4hscio": {
+    "reason": "曲ごとの盤面の作り置きを使わなくても、作る盤面は同じ（出力は同じで計算だけ増える。oracle-gaps の計算の量の法則が断る）",
+    "where": "src/server/room-machine.ts:118:9 !board -> true"
+  },
+  "pwd9xb2inh": {
+    "reason": "外すものがないときに filter しても中身は同じで、配列が作り直されるだけ（同じ動き）",
+    "where": "src/client/atoms.ts:344:31 ops.some((op) => op.opId === opId) -> true"
+  },
+  "zanwarow45": {
+    "reason": "版の確かめを外しても、xstate/persist の restoreActor が版の違う保存を error の局面にし、次の行の status の確かめで null になる（同じ動き）",
+    "where": "src/server/room-core.ts:153:9 !sameVersion(machine, saved.room) || (saved.demo && !sameVe… -> false"
+  },
+  "zuo8g0zr97": {
+    "reason": "行き先を出すための試しのチップ。行き先は列の位置だけを使い、操作番号（揺らぎの種）と返事待ちかは列の位置を変えない（同じ動き）",
+    "where": "src/client/chip-layout.ts:306:82 true -> false"
+  }
+}

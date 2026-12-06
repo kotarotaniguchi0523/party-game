@@ -15,6 +15,7 @@ vp check                     # 書式・lint・型（先に一度 `vp run types`
 vp run doctor                # React Doctor（React と TanStack Start の書き方。外へは何も送らない）
 vp test                      # Node の単体テストと、workerd の中の Worker のテスト
 pnpm knip                    # 使っていないファイル・export・依存を探す（設定は knip.jsonc。CI でも流す）
+vp run test:mutation         # main から変えたところだけ壊して、テストが落ちるかを見る（mutator。docs/testing.md）
 vp run build                 # 画面と Worker のビルド（事前生成を含む。出力は .cloudflare/output）
 vp run check-data <JSON>...  # データセットを上げる前の検査
 ```

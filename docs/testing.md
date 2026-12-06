@@ -103,6 +103,8 @@ expect(alice.store.get(atoms.cardStack("a-summer"))).toMatchObject([{ pending: f
 
 ## テストの強さの測り方（オラクルと抜けの検査）
 
+道具は2つある。オラクルだけで判定する `oracle-gaps`（このページの前半）と、Node で流すテストの全部で判定する mutator（後半の「mutator（Node のテストの全部で測る）」）。
+
 ルームのルール（賭け、取り消し、締め切り、払い戻し、デモ、保存と復元）と、チップと金貨の山の置き方を、どこまでテストが確かめているかを測る手順。道具は TanStack Oracles（`@tanstack/oracles` 0.0.1。アルファ版）。コードをわざと少しずつ壊し（ミューテーション）、壊したコードをオラクルが断るかを1つずつ確かめる。断らなかった壊し方（生き残り）は、テストの抜けか、要らないコードか、決まっていない約束を指す。
 
 ### オラクルとは
@@ -237,9 +239,126 @@ expect(alice.store.get(atoms.cardStack("a-summer"))).toMatchObject([{ pending: f
 - 取り消し（`bet.undo`）の同じ操作番号の送り直しは、置く（`bet.place`）と違って重ねて受け付けない仕組みがない。
 - 計算の量の法則（`work: { ratio: 1 }`）は、最終結果の同じ値の選び方（`>` と `>=`）のように、法則では許している違いでも、計算が増える壊し方を断ることがある。
 
-### 限界
+## mutator（Node のテストの全部で測る）
+
+`@mizchi/mutator` 0.5.7（2026-12-04 公開の最新版。pnpm の公開からの日数の決まり `minimumReleaseAge` を緩めずに入る）。`src` のコードを少しずつ壊し、壊したまま Node で流すテストの全部（`test/*.test.ts`、`test/model/`、`test/oracles/`）を流して、どれかが落ちるかを見る。`oracle-gaps` との違いは次のとおり。
+
+|                  | `oracle-gaps`（`vp run gaps`）                 | mutator（`vp run test:mutation`）                                                                 |
+| ---------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| 判定に使うテスト | オラクルだけ（ふつうのテストは情報として流す） | Node で流すテストの全部（オラクルも、ふつうのテストも、モデルのテストも）                         |
+| 壊すファイル     | オラクルの持ち主の6つ                          | `src/**/*.ts` の全部（`mutator.config.json`）                                                     |
+| 計算の量         | `work` の法則で、計算が増える壊し方も断る      | 見ない。出力が同じなら生き残る                                                                    |
+| 壊し方           | 道具の壊し方。型の合わないものも流す           | Stryker と同じ種類。型の合わない壊し方は TypeScript で先に外す（`CompileError`。流さない）        |
+| 生き残りの分け方 | 種類（not-judged、not-observed など）で出す    | Survived（通るテストがあるのに落ちない）と NoCoverage（どのテストも通らない）だけ                 |
+| 同じ動きの壊し方 | 逃げ道はない                                   | `mutator accept <key> --reason` で理由を付けて `mutator.accepted.json` に残す（Ignored になる）   |
+| 時間（4コア）    | 6つのファイルで約 65 分                        | 全部で約 35 分（作り置きなし）。2回目からは、変わったコードと、変わったテストが通るところだけ流す |
+
+### 流し方
+
+| コマンド                                         | すること                                                                                                    | 時間（4コア）                                                             |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `vp run test:mutation`（`mutator --since main`） | main からの差分にある壊し方だけ                                                                             | 作り置きなしで、2ファイルの小さな差分 57 秒、30 ファイルの差分 4 分 26 秒 |
+| `vp run test:mutation:all`（`mutator`）          | `src` の全部                                                                                                | 作り置きなしで 35 分（`-j 3`）。テストを足したあとの2回目からは 6〜17 分  |
+| `npx mutator --only <key> --only <key>`          | 選んだ壊し方だけ（テストを足したあとの確かめ）。key は `--reporter agent` か `--reporter json` の出力にある | 20〜30 秒                                                                 |
+| `npx mutator accept <key> --reason "..."`        | 同じ動きの壊し方を `mutator.accepted.json` に残す（コミットする）                                           | -                                                                         |
+
+- 設定は `mutator.config.json`。`vitestConfig` に `vitest.oracle.config.ts`（projects のない、Node だけの設定。`oracle-gaps` と同じ）を渡す。knip には、この設定を入口として足した（`knip.jsonc`）。
+- **workerd の中のテスト（`test/worker/`）は流せない。** Worker の層を含む `vitest.config.ts` でも最初の流し（dry run）は通るが、時間切れの壊し方を流し直すときに mutator がテストの流し手を作り直すと、`@cloudflare/vitest-plugin` が `AssertionError: Message received from Worker before initialisation` で落ちる（mutator は終了コード 7）。そのため、Worker の入口（`room.server.ts`、`party.server.ts`、`rooms.functions.ts`、`server.ts`、`start.ts`）は、どのテストも通らない（NoCoverage）。
+- 作り置き（`.mutator/snapshot.json`）と報告（`.mutator/report/`）は `.gitignore` に入れた。作り置きは include と exclude の組ごとに分かれる。
+- CI では、プルリクエストのときだけ、別の job（`mutation`）で `mutator --since origin/<base> --time-budget 480` を流す。作り置きはブランチごとに `actions/cache` で残す。落ちなかった壊し方は差分の注釈（警告）に出すだけで、止めない（`--fail-on-survived` も `thresholds.break` も付けていない）。main への push では流さない。
+
+### 結果（2026-12-06、4コア、`-j 3`）
+
+前は、mutator を入れた時点のテストで、全部を流した1回目。後は、テストを足して、同じ動きの壊し方を受け入れたあと。点は「落ちた（Killed と Timeout）÷（落ちた + Survived + NoCoverage）」で、`CompileError`（型の合わない壊し方）と `Ignored`（ログだけの行と、受け入れた壊し方）は数えない。
+
+| ファイル                  | 壊し方 | 前の点 | 前の Survived / NoCoverage | 後の点 | 後の Survived / NoCoverage | 受け入れた |
+| ------------------------- | ------ | ------ | -------------------------- | ------ | -------------------------- | ---------- |
+| `server/room-ledger.ts`   | 63     | 100.0% | 0 / 0                      | 100.0% | 0 / 0                      | 0          |
+| `server/room-machine.ts`  | 292    | 96.8%  | 6 / 0                      | 99.5%  | 1 / 0                      | 3          |
+| `server/demo-machine.ts`  | 29     | 100.0% | 0 / 0                      | 100.0% | 0 / 0                      | 0          |
+| `server/room-core.ts`     | 422    | 94.4%  | 9 / 2                      | 98.4%  | 1 / 2                      | 6          |
+| `server/common.server.ts` | 63     | 91.7%  | 3 / 0                      | 100.0% | 0 / 0                      | 1          |
+| `server/log.server.ts`    | 70     | 55.0%  | 11 / 7                     | 90.0%  | 0 / 4                      | 0          |
+| `client/atoms.ts`         | 679    | 75.2%  | 72 / 14                    | 100.0% | 0 / 0                      | 12         |
+| `client/chip-layout.ts`   | 293    | 78.4%  | 48 / 0                     | 88.5%  | 25 / 0                     | 4          |
+| `client/coin-layout.ts`   | 158    | 53.7%  | 63 / 0                     | 53.7%  | 63 / 0                     | 0          |
+| `client/pass.ts`          | 25     | 0.0%   | 0 / 13                     | 100.0% | 0 / 0                      | 0          |
+| `client/room-url.ts`      | 7      | 50.0%  | 1 / 0                      | 100.0% | 0 / 0                      | 1          |
+| `client/transition.ts`    | 65     | 67.9%  | 2 / 7                      | 74.1%  | 0 / 7                      | 1          |
+| `components/team.ts`      | 10     | 0.0%   | 1 / 8                      | 100.0% | 0 / 0                      | 0          |
+| `shared/dataset.ts`       | 101    | 94.0%  | 4 / 0                      | 100.0% | 0 / 0                      | 0          |
+| `shared/demo.ts`          | 37     | 30.8%  | 18 / 0                     | 100.0% | 0 / 0                      | 0          |
+| `shared/payout.ts`        | 34     | 100.0% | 0 / 0                      | 100.0% | 0 / 0                      | 0          |
+| `shared/protocol.ts`      | 48     | 22.9%  | 27 / 0                     | 100.0% | 0 / 0                      | 0          |
+| `shared/rules.ts`         | 16     | 100.0% | 0 / 0                      | 100.0% | 0 / 0                      | 0          |
+| 合計（`src` の 34）       | 3882   | 43.9%  | 265 / 1182                 | 51.6%  | 90 / 1144                  | 28         |
+
+- 合計の点が低いのは、Node のテストが通らないファイル（NoCoverage）を含むから。画面の演出（`effects/` の hit、flight、sound、winner、stage と、runner の DOM の部分）、つなぎ方（`session.ts`。WebSocket と document）、計測（`perf.ts`）、`dom.ts`、`tokens.ts`、`components/clock.ts`、Worker の入口（上）。どれも画面のテスト（Playwright）か workerd の中のテストでだけ通る。
+- 上の表のファイルに残る NoCoverage: `log.server.ts` の `requestIdOf` とリクエストごとのロガー（Worker の入口からだけ呼ぶ）、`room-core.ts` の「受け付けた賭けが台帳にない」の例外の文（本番で通らない守り）、`transition.ts` の `showChange`（document と React の Transition）。
+- 時間: 1回目の全部の流しは 2114 秒（型で外した残りの 1200 ほどを流した）。テストを足したあとの2回目は 1040 秒（`oracle-gaps` を同時に流していた）、受け入れたあとの3回目は 369 秒。最初の流し（dry run、37 のテストファイル）は約 33 秒。
+- `vp test` は 18 → 39 のファイル、1098 → 1189 のテスト（約 29 秒）。
+
+### 足したテスト
+
+どれも新しいファイルで、ふるまいの名前を付けた（前からあるテストのファイルは変えていない）。ルームの画面の store は `test/room-store.ts`、ルームは `test/fixtures.ts` で作る。偽物は外の境界（時計、`localStorage`、`console`）だけ。前からあるファイルへ寄せるなら、右の列のファイルが候補。
+
+| ファイル                        | 確かめること                                                                                                                       | 寄せる先の候補        |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| `client-message-schema.test.ts` | 端末から届くメッセージの形（司会者の操作の全部、要る項目、断る値）。`safeParse` は断っても `output` を入れるので、`success` も見る | `shared.test.ts`      |
+| `dataset-format.test.ts`        | データセットの ID の文字と長さ、オブジェクトでないもの、デモのデータセット                                                         | `shared.test.ts`      |
+| `team-format.test.ts`           | チームの残高の書き方と色                                                                                                           | -                     |
+| `room-best-hit.test.ts`         | 最終結果の最高配当ワード（高いオッズを先に当てたら、あとの低いオッズで置き換えない）                                               | `room-core.test.ts`   |
+| `room-song-choice.test.ts`      | 開示まで済んだ曲は次の曲に選べない                                                                                                 | `room-core.test.ts`   |
+| `song-id-per-artist.test.ts`    | 流した曲は歌手ごとに覚える（`src/data` の2つは、どちらも `s001` から始まる）                                                       | `room-core.test.ts`   |
+| `room-undo-reply.test.ts`       | 取り消しの返事は、外したチップのチームの残高を載せる                                                                               | `room-core.test.ts`   |
+| `room-demo-undo.test.ts`        | デモの中で開示を取り消しても、デモの台帳はそのまま                                                                                 | `room-core.test.ts`   |
+| `room-restore-version.test.ts`  | 機械の版が違う保存（ルームとデモ）は戻さない                                                                                       | `room-core.test.ts`   |
+| `server-fn-guard.test.ts`       | content-length のない GET を通す、HSTS の値                                                                                        | `common.test.ts`      |
+| `log-format.test.ts`            | ログの重さ、cause のたどり方、Error でないもの                                                                                     | `log.test.ts`         |
+| `stage-change-abort.test.ts`    | 受付中と受付終了から曲名表示へは「戻る」                                                                                           | `effects.test.ts`     |
+| `pass-storage.test.ts`          | 参加証を端末に置いて読む、保存を切った端末                                                                                         | -                     |
+| `chip-pile-geometry.test.ts`    | 列を左右同じに散らす、小さくしても縦横の比と縁の厚みの比は同じ、2000 で寝かせたチップと金貨を同じ数、散らすものは自分の列の近く    | `chip-layout.test.ts` |
+| `win-tier.test.ts`              | 開示の演出の段階（300 で medium、1000 で large、いちばん高いオッズを当てたら jackpot）                                             | `atoms.test.ts`       |
+| `bet-deadline-clock.test.ts`    | 締切の1ミリ秒前は置け、ちょうどからは置けない。サーバーの時計とのずれ                                                              | `atoms.test.ts`       |
+| `bet-replies.test.ts`           | 置いた、外したの知らせ、返事待ち、却下の印と知らせ                                                                                 | `atoms.test.ts`       |
+| `admin-request-flow.test.ts`    | 確認ダイアログを開く操作、取り消せない操作、返事を待つあいだ                                                                       | `atoms.test.ts`       |
+| `reconnect-chips.test.ts`       | つなぎ直したときに手元へ戻すチップ（練習の最中のまま、同じ曲の受付中か受付終了のときだけ。ほかの歌手の同じ ID の曲では戻さない）   | `atoms.test.ts`       |
+| `result-celebrations.test.ts`   | 開示の演出と最終結果の演出を1回だけ出す                                                                                            | `atoms.test.ts`       |
+| `room-screen-state.test.ts`     | 自分と自チーム、置けない局面、ラウンドの番号、デモの印、盤面とカードの山の作り直し                                                 | `atoms.test.ts`       |
+
+### 受け入れた壊し方（`mutator.accepted.json`、28）
+
+どんな入力でも見える違いが出ないもの（同じ動き）か、道具が見誤るもの。1つずつの理由はファイルに書いた。
+
+- 同じ動き（26）: `room-core.ts` の機械の版の確かめ（4。`xstate/persist` の `restoreActor` も版の違う保存を error の局面にし、次の行で null になる）、`dirty` の合言葉と版番号の比べ（2。どちらも room と一緒に変わる）、`room-machine.ts` の盤面の作り置き（1。計算だけ増える。`oracle-gaps` は計算の量の法則で断る）、`atoms.ts` の 12（作り直した配列の中身が同じ、届かない枝、サーバーが守る決まりで出ない組み合わせ）、`chip-layout.ts` の 4（最初の絵で割る数が 0、行き先を出すための試しのチップ）、`common.server.ts`、`room-url.ts`、`transition.ts` の 1 ずつ。
+- 道具の限界（2）: `room-machine.ts` の機械の版の文字（`version: "1"`）と、締め切りの `context: { deadline: null }`。ルームの機械はデータセットの組ごとに1回だけ作るので（`room-core.ts` の `machines`）、mutator は最初に機械を作ったテストしか通らないと見て、そのテストだけを流す。手で壊すと、前者は `room-core.test.ts` の1つ、後者は 51 のテストが落ちる。
+
+### 残っている生き残り（Survived 90）
+
+| 場所                                           | 壊し方                                                                                                   | 残す理由                                                                                                                                                                                  |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `room-machine.ts:82`                           | 最高配当の `odds >` → `>=`                                                                               | 同じ曲の中で、いちばん高いオッズの当たりに2チーム以上が賭けたとき、最高配当にどのチームを出すかは決まっていない（上の `room-machine.ts:84` の、同じ増減のチームの選び方と同じ種類の問い） |
+| `room-core.ts:313`                             | `message.type === "bet.place" &&` → `true &&`                                                            | 取り消し（`bet.undo`）の操作番号が、置いたチップの操作番号と同じだったときにどうするかは決まっていない（上の「見つけた約束の問い」の取り消しの送り直しと同じ）                            |
+| `chip-layout.ts:249`、`253`、`289`（6）        | 列の揺らぎの x と傾き、散らすものの傾きの式（`*` → `/`、符号）                                           | 揺らぎの幅と向きは決めていない数（「小さな揺らぎ」の上限の中に収まる）                                                                                                                    |
+| `chip-layout.ts:160`、`279`（2）               | 揺らぎの種（ハッシュの繰り返しを1回増やす、散らすものの種の文字を空に）                                  | 揺らぎの値そのものは決めていない                                                                                                                                                          |
+| `chip-layout.ts:280`、`281`（4）               | 散らすもののチップと金貨の順（`i % 2 === 0` → `!==`）と大きさ                                            | どちらを先に置くか、寝かせたものの大きさは決めていない（同じ数ずつ置くことは確かめている）                                                                                                |
+| `chip-layout.ts:282`、`286`（9）               | 散らすものの x（端の余白、左右に振る順、振る幅）                                                         | 散らす位置は決めていない（自分の最初の列の近くに置くことは確かめている）                                                                                                                  |
+| `chip-layout.ts:210`、`213`、`220`、`258`（4） | 列の端の余白 `- 0.002`、3列までの描く順、奥の列の高さ `DEPTH * scale`、列の上の位置の `edge * squeeze`   | 丸めの余白、重ならない列の描く順、奥の列の下げ幅、詰めたときの列の上の位置は決めていない数                                                                                                |
+| `coin-layout.ts`（63）                         | 柱の数と高さ、傾いた山、散らばり、立てかけた金貨の割合、チップの額面と山の数の境目、揺らぎの種と幅と向き | 上の `coin-layout.ts` の 20 と同じく、冒頭の説明 1〜4 が決めていない数。mutator の壊し方のほうが多い（`*` → `/`、繰り返しの回数、種の文字）                                               |
+
+### `oracle-gaps` と比べて
+
+- **同じ種類の問いを指した:** 同じ値のときの選び方の `>` と `>=`（`room-machine.ts`。`oracle-gaps` は1曲の増減、mutator は最高配当）、金貨の山の決めていない数（`coin-layout.ts`）。どちらも決まっていない約束で、テストを足しても落とせない。
+- **mutator だけが見つけた:** オラクルの持ち主でないファイル（`atoms.ts`、`shared/`、`pass.ts`、`log.server.ts`、`common.server.ts`、`components/team.ts`）の抜け。端末の状態にはオラクルがないので、`oracle-gaps` では測れない。オラクルの持ち主の中では、`room-machine.ts:124` の「流した曲は歌手ごと」（テストのデータセットには、歌手をまたいで同じ ID の曲がなかった）と、`room-core.ts` の保存の版の確かめが `restoreActor` と重なっていること。
+- **`oracle-gaps` だけが断った:** `chip-layout.ts` の 25 の生き残りの行を、`oracle-gaps` はほとんど計算の量の法則（bounded work。`chip-layout.ts` の 250 のうち 103 を最初に断った）で断っていて、出力の約束では断っていない。mutator には計算の量を見る仕組みがない。`*` → `/` のような壊し方は `oracle-gaps` にない。
+- **`oracle-gaps` で終わらなかった2つ**（`chip-layout.ts:152` の両替の `return false` → `true`、`194` の `&&` → `||`）は、mutator では呼ばれた回数の上限で止め、落ちた（Killed）に数える。
+- 壊し方の数が違う（`chip-layout.ts` で mutator 293、`oracle-gaps` 250）。mutator は型の合わない 71 を流さない。
+- 2つは代わりにならない。オラクルの持ち主の6つのファイルの約束は `oracle-gaps` で、ほかのファイルと、変えたところの抜けは mutator で見る。
+
+## 限界
 
 - 生成する履歴の数は、ふだんの `vp test` で決めた数（ルーム 40、ルームの核 40、チップ 60、金貨 100）。重い試しは `ORACLE_RUNS_MULTIPLIER` で増やす。
-- 端末の状態（`src/client/atoms.ts`）のオラクルはまだない。
+- 端末の状態（`src/client/atoms.ts`）のオラクルはまだない（ふつうのテストは mutator で測った）。
+- mutator は workerd の中のテストを流せないので、Worker の入口と、画面でだけ動くコード（演出、つなぎ方）は測れていない。
 - オラクルの ESLint の規則（`@tanstack/eslint-plugin-oracles`）は入れていない。このリポジトリの lint は oxlint で ESLint がなく、型検査も tsrs（TypeScript 7）なので、ESLint と @typescript-eslint を足すことになるため。
 - 金貨の山の見た目の決めごと（上の表）と、データセットが入れ替わったときの扱いは、決まるまで生き残りとして残る。
