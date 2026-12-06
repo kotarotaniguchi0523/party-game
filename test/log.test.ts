@@ -1,33 +1,70 @@
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { createLogger, serializeError } from "../src/server/log.server";
-
-afterEach(() => vi.restoreAllMocks());
+import { captureConsole } from "./fakes";
 
 describe("logger", () => {
-  it("LOG_LEVEL 未満のログは出さない", () => {
-    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  it("LOG_LEVEL 未満のログは出さず、出すログには共通の項目を付ける", async () => {
+    // Arrange
     const logger = createLogger("info", { requestId: "r1" });
-    logger.debug("hidden");
-    logger.info("shown", { a: 1 });
-    expect(log).toHaveBeenCalledTimes(1);
-    expect(log).toHaveBeenCalledWith({ level: "info", message: "shown", requestId: "r1", a: 1 });
+
+    // Act
+    const lines = await captureConsole(() => {
+      logger.debug("hidden");
+      logger.info("shown", { a: 1 });
+    });
+
+    // Assert
+    expect(lines).toEqual([{ level: "log", entry: { level: "info", message: "shown", requestId: "r1", a: 1 } }]);
   });
 
-  it("warn と error は console.warn / console.error に出す（Workers Logs のレベルと Issues に拾わせる）", () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  it("warn は console.warn に出す（Workers Logs のレベルに拾わせる）", async () => {
+    // Arrange
     const logger = createLogger("info", { room: "0421" });
-    logger.warn("rejected", { code: "late" });
-    logger.error("failed", new Error("boom"));
-    expect(warn).toHaveBeenCalledWith({ level: "warn", message: "rejected", room: "0421", code: "late" });
-    expect(error).toHaveBeenCalledWith(
-      expect.objectContaining({ level: "error", room: "0421", error: expect.objectContaining({ message: "boom" }) }),
-    );
+
+    // Act
+    const lines = await captureConsole(() => logger.warn("rejected", { code: "late" }));
+
+    // Assert
+    expect(lines).toEqual([
+      { level: "warn", entry: { level: "warn", message: "rejected", room: "0421", code: "late" } },
+    ]);
   });
 
+  it("error は console.error に、例外を直列化して出す（Workers Issues に拾わせる）", async () => {
+    // Arrange
+    const logger = createLogger("info", { room: "0421" });
+
+    // Act
+    const lines = await captureConsole(() => logger.error("failed", new Error("boom")));
+
+    // Assert
+    expect(lines).toEqual([
+      {
+        level: "error",
+        entry: expect.objectContaining({
+          level: "error",
+          room: "0421",
+          error: expect.objectContaining({ message: "boom" }),
+        }),
+      },
+    ]);
+  });
+});
+
+describe("serializeError", () => {
   it("cause をたどって直列化する", () => {
+    // Act
     const out = serializeError(new Error("outer", { cause: new Error("inner") }));
+
+    // Assert
     expect(out).toMatchObject({ message: "outer", cause: { message: "inner" } });
-    expect(serializeError("text")).toMatchObject({ name: "NonError", message: "text" });
+  });
+
+  it("Error でない値は NonError として文字にする", () => {
+    // Act
+    const out = serializeError("text");
+
+    // Assert
+    expect(out).toMatchObject({ name: "NonError", message: "text" });
   });
 });
