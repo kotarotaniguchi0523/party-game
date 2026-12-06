@@ -5,6 +5,7 @@ import type { Denom } from "../src/client/chip-layout";
 import { HOARD_MAX, layoutHoard, pillarHeight } from "../src/client/coin-layout";
 import type { Hoard } from "../src/client/coin-layout";
 import { EDGE_HOARD, FOOT_HOARD, LOBBY_HOARD, TOP_HOARD } from "../src/components/hoards";
+import { expectFills } from "./fixtures";
 
 const tallest = (hoard: Hoard) =>
   Math.max(...hoard.items.map((item) => (item.kind === "pillar" ? pillarHeight(item.n) : 0)));
@@ -93,13 +94,6 @@ const innerOf = (level: number) => 0.15 + [2, 2, 3, 3, 3][level - 1]! * 0.66;
 /** すべての種とすべての大きさで、`pick` で選んだ物の値。 */
 const across = (pick: (hoard: Hoard, level: number) => number[]) =>
   LEVELS.flatMap((level) => SEEDS.flatMap((seed) => pick(layoutHoard(seed, level), level)));
-/** 値が [low, high] に収まり、両端の `margin` の近くまで届く。 */
-function expectFills(values: number[], low: number, high: number, margin: number) {
-  expect(Math.min(...values)).toBeGreaterThanOrEqual(low - EPS);
-  expect(Math.max(...values)).toBeLessThanOrEqual(high + EPS);
-  expect(Math.min(...values)).toBeLessThan(low + margin);
-  expect(Math.max(...values)).toBeGreaterThan(high - margin);
-}
 
 describe("金貨の山の形（layoutHoard の説明 1〜4）", () => {
   it.for(LEVELS)("大きさ %i: 柱、傾いた山、金貨、チップの山の数と額面", (level) => {

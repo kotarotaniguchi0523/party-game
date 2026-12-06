@@ -2,15 +2,18 @@
  * 最終結果の演出（src/client/effects/winner.ts の celebration）。canvas の代わりに FakeStage を渡し、コマを進めて、
  * 光と紙吹雪とコインの場所と見え方を確かめる。粒の動きは乱数で決まるので、どの乱数でも成り立つことを確かめる。
  */
-import type { Container, Particle, ParticleContainer } from "pixi.js";
+import type { Container, Graphics, Particle, ParticleContainer } from "pixi.js";
 import { describe, expect, it } from "vite-plus/test";
 import { celebration } from "../src/client/effects/winner";
 import { FakeStage } from "./fakes";
+import { expectFills } from "./fixtures";
 
 const FRAME = 16;
 const WIDTH = 390;
 const HEIGHT = 844;
 const TEXTURE_PX = 64;
+/** コインの重さ（px/ms²）。 */
+const GRAVITY = 0.0012;
 const CROWN = { x: 195, y: 160 };
 const CONFETTI_TINTS = new Set([0xf2_c9_4c, 0xff_f3_b0, 0xd6_2f_3c, 0x2f_6b_d8, 0x8b_47_c8, 0xff_ff_ff, 0xe6_9f_00]);
 /** 優勝チームと、ほかのチーム。紙吹雪とコインの数、降らせ続ける長さ、全体の長さ。 */
@@ -45,6 +48,44 @@ function celebrate(won: boolean) {
   };
   return { stage, scene, rays, confetti, coins, step, until, runOut, elapsed: () => elapsed };
 }
+
+type Pose = { x: number; y: number; scaleX: number; scaleY: number; rotation: number };
+const poseOf = (bit: Particle): Pose => ({
+  x: bit.x,
+  y: bit.y,
+  scaleX: bit.scaleX,
+  scaleY: bit.scaleY,
+  rotation: bit.rotation,
+});
+
+/**
+ * 優勝チームの演出を `runs` 回用意し、粒ごとに、降り始める前の姿と、降り始めてからの3コマの姿（4つ）を集める。
+ * 乱数で決まる幅を、粒の数を増やして確かめるため。
+ */
+function firstFrames(runs = 3) {
+  const tracks = { confetti: [] as Pose[][], coins: [] as Pose[][] };
+  for (let run = 0; run < runs; run += 1) {
+    const { confetti, coins, step } = celebrate(true);
+    const layers = [
+      [confetti, tracks.confetti],
+      [coins, tracks.coins],
+    ] as const;
+    const seen = new Map<Particle, Pose[]>();
+    for (const [layer] of layers) for (const bit of layer.particleChildren) seen.set(bit, [poseOf(bit)]);
+    for (let frame = 0; frame < SHOW.won.spawn / FRAME + 4; frame += 1) {
+      step();
+      for (const [bit, poses] of seen) if (bit.alpha > 0 && poses.length < 4) poses.push(poseOf(bit));
+    }
+    for (const [layer, into] of layers) for (const bit of layer.particleChildren) into.push(seen.get(bit)!);
+  }
+  return tracks;
+}
+
+/** 3コマの cos の値から、1コマに回る角度の cos（cos(θ-δ) + cos(θ+δ) = 2cosθ·cosδ）。真ん中が 0 に近いものは除く。 */
+const turnsOf = (cosines: [number, number, number][]) =>
+  cosines
+    .filter(([, middle]) => Math.abs(middle) > 0.2)
+    .map(([before, middle, after]) => (before + after) / (2 * middle));
 
 describe("最終結果の演出（celebration）", () => {
   describe("降らせるもの", () => {
@@ -222,6 +263,155 @@ describe("最終結果の演出（celebration）", () => {
 
       // Assert
       expect(ended).toBe(Math.ceil(3400 / FRAME) * FRAME);
+    });
+  });
+
+  describe("粒の動きの幅（乱数の幅いっぱいに散る）", () => {
+    const { confetti, coins } = firstFrames();
+
+    it("降り始める場所は、横は画面の幅いっぱい、縦は画面の上の 20〜60px 外", () => {
+      // Act
+      const starts = [...confetti, ...coins].map(([start]) => start!);
+
+      // Assert
+      expectFills(
+        starts.map((pose) => pose.x),
+        0,
+        WIDTH,
+        WIDTH * 0.05,
+      );
+      expectFills(
+        starts.map((pose) => pose.y),
+        -60,
+        -20,
+        4,
+      );
+    });
+
+    it("紙吹雪は、そのコマの傾き（rad）と同じ px だけ横へ流れ、傾きは左右とも 0.6 rad まで", () => {
+      // Act
+      const drifts = confetti.flatMap((poses) =>
+        poses.slice(1).map((pose, i) => [pose.x - poses[i]!.x, pose.rotation]),
+      );
+
+      // Assert
+      expect(drifts.every(([drift, tilt]) => Math.abs(drift! - tilt!) < 1e-9)).toBe(true);
+
+      expectFills(
+        drifts.map(([, tilt]) => tilt!),
+        -0.6,
+        0.6,
+        0.05,
+      );
+    });
+
+    it("紙吹雪の揺れは 1ms に 0.004 rad 進む", () => {
+      // Act
+      const sways = turnsOf(
+        confetti.map(([, one, two, three]) => [one!.rotation / 0.6, two!.rotation / 0.6, three!.rotation / 0.6]),
+      );
+
+      // Assert
+      expect(sways.length).toBeGreaterThan(100);
+      expect(sways.every((sway) => Math.abs(sway - Math.cos(0.004 * FRAME)) < 1e-6)).toBe(true);
+    });
+
+    it("紙吹雪は縦が横の2倍の細長い紙で、表も裏も見せ、1ms に 0.006〜0.016 rad 裏返る", () => {
+      // Act
+      const widths = confetti.map(
+        ([, ...poses]) => poses.map((pose) => pose.scaleX / pose.scaleY) as [number, number, number],
+      );
+
+      // Assert
+      expectFills(
+        widths.map(([first]) => first),
+        -0.5,
+        0.5,
+        0.05,
+      );
+      expectFills(
+        turnsOf(widths.map(([one, two, three]) => [one * 2, two * 2, three * 2])),
+        Math.cos(0.016 * FRAME),
+        Math.cos(0.006 * FRAME),
+        0.002,
+      );
+    });
+
+    it("コインは 22〜32px で、横に ±0.05 px/ms で流れ、0.1〜0.3 px/ms から重さで速く落ちる", () => {
+      // Act
+      const moves = coins.map(([start, one, two, three]) => ({
+        dx: [one!.x - start!.x, two!.x - one!.x, three!.x - two!.x],
+        dy: [one!.y - start!.y, two!.y - one!.y],
+        size: one!.scaleY,
+      }));
+
+      // Assert
+      expect(moves.every(({ dx }) => Math.abs(dx[1]! - dx[0]!) < 1e-9 && Math.abs(dx[2]! - dx[0]!) < 1e-9)).toBe(true);
+      expect(moves.every(({ dy }) => Math.abs(dy[1]! - dy[0]! - GRAVITY * FRAME * FRAME) < 1e-9)).toBe(true);
+
+      expectFills(
+        moves.map(({ size }) => size * TEXTURE_PX),
+        22,
+        32,
+        1,
+      );
+      expectFills(
+        moves.map(({ dx }) => dx[0]! / FRAME),
+        -0.05,
+        0.05,
+        0.015,
+      );
+      expectFills(
+        moves.map(({ dy }) => dy[0]! / FRAME - GRAVITY * FRAME),
+        0.1,
+        0.3,
+        0.02,
+      );
+    });
+
+    it("コインは表も裏も見せて、1ms に 0.01〜0.022 rad 回る", () => {
+      // Act
+      const widths = coins.map(
+        ([, ...poses]) => poses.map((pose) => pose.scaleX / pose.scaleY) as [number, number, number],
+      );
+
+      // Assert
+      expectFills(
+        widths.map(([first]) => first),
+        -1,
+        1,
+        0.1,
+      );
+      expectFills(turnsOf(widths), Math.cos(0.022 * FRAME), Math.cos(0.01 * FRAME), 0.006);
+    });
+  });
+
+  describe("光の形", () => {
+    it("14 本の楔を、王冠から画面の対角線の長さまで、等しい間隔でぐるりと一周に描き、淡い黄色で足し合わせる", () => {
+      // Arrange
+      const { rays } = celebrate(true);
+      const wedges = rays.getChildAt<Graphics>(0);
+
+      // Act
+      const [fill, ...rest] = wedges.context.instructions;
+
+      // Assert
+      const path = fill?.action === "fill" ? fill.data.path.instructions : [];
+      const starts = path.filter((each) => each.action === "moveTo").map((each) => each.data);
+      const tips = path.filter((each) => each.action === "lineTo").map((each) => each.data as [number, number]);
+      const reach = Math.hypot(WIDTH, HEIGHT);
+      const half = Math.PI / 14 / 2;
+      const expected = Array.from({ length: 14 }, (_, i) => [
+        (i / 14) * Math.PI * 2 - half,
+        (i / 14) * Math.PI * 2 + half,
+      ]).flat();
+
+      expect(rest).toEqual([]);
+      expect(fill?.action === "fill" && [fill.data.style.color, fill.data.style.alpha]).toEqual([0xff_f1_a8, 0.16]);
+      expect(wedges.blendMode).toBe("add");
+      expect(starts).toEqual(Array.from({ length: 14 }, () => [0, 0]));
+      expect(tips.every(([x, y]) => Math.abs(Math.hypot(x, y) - reach) < 1e-6)).toBe(true);
+      expect(tips.every(([x, y], i) => Math.abs(Math.cos(Math.atan2(y, x) - expected[i]!) - 1) < 1e-9)).toBe(true);
     });
   });
 

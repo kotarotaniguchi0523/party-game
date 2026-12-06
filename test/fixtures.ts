@@ -5,6 +5,7 @@
  * 偽物は外の境界だけ（test/fakes.ts の時計と ID、ここの `FakeNetwork` の WebSocket）。
  */
 import { createStore } from "jotai/vanilla";
+import { expect } from "vite-plus/test";
 import * as atoms from "../src/client/atoms";
 import type { Dataset } from "../src/shared/dataset";
 import { DEFAULT_SETTINGS } from "../src/shared/rules";
@@ -63,6 +64,17 @@ export const undoChip = (opId: string, target: string): ClientMessage => ({ type
 /** 組み立てを足さない（表の行で、そのままの局面を確かめるとき）。 */
 export function asIs(): void {
   // 足すものがない
+}
+
+/**
+ * 値が [low, high] に収まり、両端の `margin` の近くまで届く（乱数や揺らぎで散らす値が、決めた幅いっぱいに散ること）。
+ * 散らす数が多いときに使う（どちらかの端に届かない確率が無視できるだけの数）。
+ */
+export function expectFills(values: readonly number[], low: number, high: number, margin: number): void {
+  expect(Math.min(...values)).toBeGreaterThanOrEqual(low - 1e-9);
+  expect(Math.max(...values)).toBeLessThanOrEqual(high + 1e-9);
+  expect(Math.min(...values)).toBeLessThan(low + margin);
+  expect(Math.max(...values)).toBeGreaterThan(high - margin);
 }
 
 /** 返したメッセージの種類。 */

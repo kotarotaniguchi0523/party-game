@@ -12,6 +12,7 @@ import {
 } from "../src/client/chip-layout";
 import type { PileChip, PileLayout } from "../src/client/chip-layout";
 import { CHIPS } from "../src/shared/rules";
+import { expectFills } from "./fixtures";
 
 const TEAMS = ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8"];
 
@@ -441,13 +442,6 @@ const towers = (count: number) =>
     const teamId = `w${index}`;
     return { teamId, layout: layoutPile(many(teamId, 500, 10), [teamId]) };
   });
-/** 値が [low, high] に収まり、両端の `margin` の近くまで届く。 */
-function expectFills(values: number[], low: number, high: number, margin: number) {
-  expect(Math.min(...values)).toBeGreaterThanOrEqual(low - 1e-9);
-  expect(Math.max(...values)).toBeLessThanOrEqual(high + 1e-9);
-  expect(Math.min(...values)).toBeLessThan(low + margin);
-  expect(Math.max(...values)).toBeGreaterThan(high - margin);
-}
 
 describe("揺らぎ（noise）", () => {
   it.for([
