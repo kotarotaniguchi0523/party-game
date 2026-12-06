@@ -40,6 +40,8 @@ export async function winnerScene(host: HTMLElement, { won, crown }: { won: bool
     wedges.moveTo(0, 0).lineTo(Math.cos(a - w) * reach, Math.sin(a - w) * reach);
     wedges.lineTo(Math.cos(a + w) * reach, Math.sin(a + w) * reach).closePath();
   }
+  // PixiJS の Graphics#fill（塗り）で、配列の fill ではない
+  // oxlint-disable-next-line unicorn/no-array-fill-with-reference-type
   wedges.fill({ color: 0xfff1a8, alpha: 0.16 });
   wedges.blendMode = "add";
   rays.addChild(wedges);
@@ -95,8 +97,9 @@ export async function winnerScene(host: HTMLElement, { won, crown }: { won: bool
     for (const group of groups) {
       // 重い端末では、まだ降り始めていない粒を、降り始めの遅い方から半分まで捨てる
       if (slow && group.bits.length > 20) {
-        const waiting = group.bits.findIndex((bit) => bit.at > elapsed);
-        const keep = waiting < 0 ? group.bits.length : Math.max(waiting, Math.floor(group.bits.length / 2));
+        const now = elapsed;
+        const waiting = group.bits.findIndex((bit) => bit.at > now);
+        const keep = waiting === -1 ? group.bits.length : Math.max(waiting, Math.floor(group.bits.length / 2));
         group.layer.removeParticles(keep);
         group.bits.length = keep;
       }

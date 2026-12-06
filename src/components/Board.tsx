@@ -91,6 +91,8 @@ export function CardGrid({ answers, live }: { answers?: string[]; live: boolean 
   const board = useAtomValue(atoms.board);
   // 自チーム（チップが飛んでいく先の山）は、カードごとに読まずにここで1回だけ読んで渡す
   const myTeamId = useAtomValue(atoms.me)?.teamId;
+  // 正解ワードが何番目に開くか。カードごとに配列を探さずに引く
+  const answerOrder = new Map<string, number>(answers?.map((id, index) => [id, index]));
   // 受付中、受付終了、結果で同じ盤面を見せる。画面が変わっても盤面は名前でつなぎ、入れ替えずに位置を移す
   return (
     <ViewTransition name="board">
@@ -101,8 +103,8 @@ export function CardGrid({ answers, live }: { answers?: string[]; live: boolean 
             word={word}
             myTeamId={myTeamId}
             live={live}
-            hit={answers?.includes(word.id)}
-            order={answers?.indexOf(word.id)}
+            hit={answers && answerOrder.has(word.id)}
+            order={answers && (answerOrder.get(word.id) ?? -1)}
           />
         ))}
       </div>

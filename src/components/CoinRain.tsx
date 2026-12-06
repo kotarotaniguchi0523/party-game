@@ -39,7 +39,7 @@ export function CoinRain({ tier, paid }: { tier: WinTier; paid: number }) {
     // 読み込みが済む前に画面を離れても、用意した canvas を片付けられるよう、置き場所は先に取っておく
     const layer = host.current!;
     const target = {
-      origins: [...document.querySelectorAll('[data-hit="true"]')].map(centerOf),
+      origins: [...document.querySelectorAll('[data-hit="true"]')].map((element) => centerOf(element)),
       ceiling: document.querySelector(".result-head, .song")?.getBoundingClientRect().bottom ?? 0,
       hand: centerOf(badge),
       credit,

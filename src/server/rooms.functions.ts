@@ -17,6 +17,8 @@ const CODE_TRIES = 5;
 export const createRoom = createServerFn({ method: "POST" })
   .validator(SettingsSchema)
   .handler(async ({ data, context }) => {
+    // 空いている番号が見つかったところでやめるので、1つずつ順に試す
+    /* oxlint-disable no-await-in-loop */
     for (let i = 0; i < CODE_TRIES; i++) {
       const code = randomCode();
       const room = await roomOf(code);
@@ -25,6 +27,7 @@ export const createRoom = createServerFn({ method: "POST" })
         return { code };
       }
     }
+    /* oxlint-enable no-await-in-loop */
     throw new Error("no free room code");
   });
 

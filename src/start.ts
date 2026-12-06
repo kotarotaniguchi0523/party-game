@@ -17,6 +17,8 @@ const common = createMiddleware().server(async ({ next, request, pathname, handl
       // 投げた Response を Start はそのまま応答にする（サーバー関数なら呼び出し側で例外になる）
       if (status !== undefined) throw decorate(new Response(null, { status }), requestId);
     }
+    // Start のミドルウェアの next は結果を返す関数で、Node のコールバックではない（返す前にログを書く）
+    // oxlint-disable-next-line node/callback-return
     const result = await next({ context: { requestId, log } });
     decorate(result.response, requestId);
     logResponse(log, { ...route, status: result.response.status, ms: Date.now() - started });

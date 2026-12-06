@@ -111,10 +111,10 @@ export class RoomCore {
   private readonly machine: RoomMachine;
   private room: RoomSnapshot;
 
-  private constructor(
-    private readonly deps: RoomCoreDeps,
-    toRoom: (machine: RoomMachine) => RoomSnapshot,
-  ) {
+  private readonly deps: RoomCoreDeps;
+
+  private constructor(deps: RoomCoreDeps, toRoom: (machine: RoomMachine) => RoomSnapshot) {
+    this.deps = deps;
     this.machine = machineFor(deps.datasets);
     this.room = toRoom(this.machine);
   }
@@ -171,7 +171,8 @@ export class RoomCore {
   }
 
   save(): SavedRoom {
-    const { room, demo, tokens, version } = (this.saved = this.durable());
+    this.saved = this.durable();
+    const { room, demo, tokens, version } = this.saved;
     return {
       version,
       room: this.machine.getPersistedSnapshot(room),
@@ -315,19 +316,28 @@ export class RoomCore {
     const event = { ...message, memberId, teamId };
     // 機械が理由を付けて断ったら、その理由を返す
     const checked = this.demo ? this.demo.check(event) : this.room.check(event);
-    if (checked.status === "rejected") return reply(rejected(message.opId, checked.rejections[0]!.reasons[0]!.type));
+    if (checked.status === "rejected") return reply(rejected(message.opId, checked.rejections[0].reasons[0].type));
     // 受付中でない局面は機械が受け付けない。記録せずに断る
     if (!(this.demo ? this.stepDemo(event) : this.step(event))) return reply(rejected(message.opId, "closed"));
     const after = (this.demo ?? this.room).context;
     if (message.type === "bet.place") {
-      const placed = after.bets.find((b) => b.opId === message.opId)!;
+      const placed = after.bets.find((b) => b.opId === message.opId);
+      // 機械が受け付けた賭けは、受け付けたあとの台帳に必ずある
+      if (!placed) throw new Error(`accepted bet is missing: ${message.opId}`);
       return [{ to: "all", message: applied({ kind: "place", bet: placed }, teamId, after.coins, demo) }];
     }
-    const owner = before.bets.find((b) => b.opId === message.target)!.teamId;
+    const undone = before.bets.find((b) => b.opId === message.target);
+    // 機械が取り消しを受け付けたなら、取り消す前の台帳に元の賭けがある
+    if (!undone) throw new Error(`undone bet is missing: ${message.target}`);
     return [
       {
         to: "all",
-        message: applied({ kind: "undo", opId: message.opId, target: message.target }, owner, after.coins, demo),
+        message: applied(
+          { kind: "undo", opId: message.opId, target: message.target },
+          undone.teamId,
+          after.coins,
+          demo,
+        ),
       },
     ];
   }
@@ -340,7 +350,7 @@ export class RoomCore {
     switch (action.kind) {
       case "demoStart":
         if (this.demo || !this.room.hasTag("demoAllowed")) return reject("invalid");
-        [this.demo] = initialTransition(demoMachine, { teamIds: this.room.context.teams.map((t) => t.id) });
+        this.demo = initialTransition(demoMachine, { teamIds: this.room.context.teams.map((t) => t.id) })[0];
         break;
       case "demoReveal":
       case "demoRetry":
@@ -386,7 +396,7 @@ export class RoomCore {
     if (!this.demo) return false;
     const result = transition(demoMachine, this.demo, event);
     if (isUnhandled(this.demo, result)) return false;
-    [this.demo] = result;
+    this.demo = result[0];
     return true;
   }
 

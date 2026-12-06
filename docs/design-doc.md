@@ -965,7 +965,7 @@ Skill は開発するパソコンで `npx skills add statelyai/skills --skill mo
 | `vp test` | 単体テストとモデルのテスト（Node だけで動く分） |
 | `vp run typecheck` | `tsrs --noEmit` |
 | `vp run test:mutation` | `mutator --since main --reporter agent`。変えたところだけ壊して試す |
-| `vp run doctor` | `react-doctor --scope changed --base main --no-score --no-telemetry` |
+| `vp run doctor` | `react-doctor --no-telemetry --no-supply-chain --yes`。全体を見る。設定は `doctor.config.jsonc`（外へは何も送らない） |
 | `vp run test:e2e` | Playwright でモデルのテストを画面に流す |
 | `vp run build` | 画面と Worker を作る（中で `cf build`。出力は `.cloudflare/output`） |
 | `vp run check-data <JSON>...` | データセットを上げる前の検査 |
@@ -1018,7 +1018,7 @@ Skill は開発するパソコンで `npx skills add statelyai/skills --skill mo
 
 - 払い戻し、順位、データセットの検査は、純粋な関数にして Vitest で書く。
 - mutator は `--since main` で変えたファイルだけを壊す。落ちなかった壊し方が出たら、テストを足すか、要らないコードを消す。出力の `.mutator/` は `.gitignore` に入れる。
-- react-doctor は PR ごとに変えたところだけを見る。
+- react-doctor は CI で毎回全体を見て、警告が1件でもあれば止める（0件を保つ）。
 
 ## 10. AIで書く準備
 
@@ -1062,7 +1062,7 @@ PR #1 は取り下げ、このブランチに置き換えた。このブラン�
 | Durable Object | ルームの Durable Object を足した（`cloudflare.config.ts` の `exports` の `Room`、SQLite）。バインディングは `ROOM` |
 | デプロイの道具（PR #1 は `cf`） | `cf` にそろえ、Wrangler の設定ファイルは使わない（12/4）。`@cloudflare/vite-plugin` が `cloudflare.config.ts` を直接読む。本番は `vp run build`（中で `cf build`）のあと `cf deploy --prebuilt`。検証は `vp build --mode staging` のあと `cf deploy --prebuilt --mode staging`（`cf build` と `cf deploy` は TanStack Start の構成に `--mode` を渡せないため。`vp run deploy:staging` がこの2つを続けて行う） |
 | 公開（PR #1 は GitHub Actions の Deploy） | Cloudflare の GitHub 連携（Workers Builds）にした。main に入ると本番へ出る。ビルドのコマンドは `pnpm install --frozen-lockfile && pnpm exec vp run build`、デプロイのコマンドは `pnpm exec cf deploy --prebuilt`（`docs/cloudflare.md`） |
-| CI のコマンド | `.github/workflows/ci.yml` は検査だけ: `cf workers types`、`vp check`、`knip`、`vp test`、`vp run build`、`cf deploy --prebuilt --dry-run`（検証環境も同じく `--mode staging` で）。Cloudflare へは何も送らない |
+| CI のコマンド | `.github/workflows/ci.yml` は検査だけ: `cf workers types`、`vp check`、`knip`、`vp run doctor`、`vp test`、`vp run build`、`cf deploy --prebuilt --dry-run`（検証環境も同じく `--mode staging` で）。Cloudflare へは何も送らない |
 | フォルダ構成 | 下のとおり |
 
 ```

@@ -13,11 +13,11 @@
 /** 用意が済んで、動かせる演出。 */
 export type Scene = {
   /** 動かし始める。終わったとき、または描けなくなったときに `done` を呼ぶ。 */
-  play(done: () => void): void;
+  play: (done: () => void) => void;
   /** 早送り。短い仕上げのあと `done` を呼ぶ。 */
-  finish(): void;
+  finish: () => void;
   /** canvas、絵、リスナーをすべて片付ける。 */
-  destroy(): void;
+  destroy: () => void;
   /** 計測（?perf=1）の記録に添える値。粒の数（最初と、重い端末で減らしたあと）と描き方（webgl など）。 */
   readonly info: { particles: number; kept: number; renderer: string };
 };
@@ -41,6 +41,8 @@ export function runEffect(name: string, load: () => Promise<Scene>, settle: () =
     if (playing) performance.measure(`effect:${name}`, { start: started, detail: playing.info });
     settle();
   };
+  // 読み込みに失敗したときだけ end を呼ぶ。catch にすると、再生の後片付けで投げたものまで受けてしまう
+  // oxlint-disable-next-line promise/prefer-catch
   load().then((loaded) => {
     // 用意しているあいだに早送りか片付けがあった
     if (state !== "loading") return loaded.destroy();

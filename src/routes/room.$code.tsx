@@ -10,10 +10,10 @@ import { SITE_TITLE } from "./__root";
 
 // ゲームの画面は端末だけで描く（PixiJS と WebSocket は端末でしか動かない）。loader も端末だけで動き、localStorage を読める
 export const Route = createFileRoute("/room/$code")({
-  ssr: false,
   // 4桁の数字でない部屋番号は、loader を流さずにこの経路の「見つかりません」にする
   params: { parse: parseRoomParams },
   validateSearch: RoomSearchSchema,
+  ssr: false,
   // 参加証があればそれでつなぐ。なければルームをのぞいて、参加の画面にチームを出す。
   // 読むだけなので、トップの入力で先に流しておける（preloadRoute）
   loader: async ({ params: { code } }) => {
@@ -49,8 +49,8 @@ function RoomPage() {
   const perf = Route.useSearch({ select: (search) => search.perf === 1 });
   const router = useRouter();
   // 参加証を置くか消すかしてから loader を流し直し、ルームの画面と参加の画面を切り替える
-  const joined = (pass: Pass) => {
-    savePass(pass);
+  const joined = (next: Pass) => {
+    savePass(next);
     return router.invalidate();
   };
   // 参加証が断られたら消して、参加の画面（ゲームが始まっていれば、参加できない知らせ）に戻す

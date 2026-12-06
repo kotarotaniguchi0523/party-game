@@ -152,7 +152,7 @@ const teams = atom((get) => {
 export const teamIds = selectAtom(
   snapshot,
   (view) => view?.teams.map((team) => team.id) ?? [],
-  (a, b) => a.join() === b.join(),
+  (a, b) => a.join(",") === b.join(","),
 );
 
 export const me = atom((get) => get(members)?.find((member) => member.id === get(myId)) ?? null);
@@ -200,10 +200,10 @@ const undoing = atom((get) => new Set(get(pendingOps).flatMap((op) => (op.kind =
 const chips = atom((get): StackChip[] => {
   const pending = get(pendingOps);
   const undo = get(undoing);
-  const teamId = get(me)?.teamId ?? "";
+  const myTeamId = get(me)?.teamId ?? "";
   return [
     ...get(bets).map(({ opId, wordId, teamId, amount }) => ({ opId, wordId, teamId, amount, pending: undo.has(opId) })),
-    ...pending.flatMap((op) => (op.kind === "place" ? [{ ...op, teamId, pending: true }] : [])),
+    ...pending.flatMap((op) => (op.kind === "place" ? [{ ...op, teamId: myTeamId, pending: true }] : [])),
   ];
 });
 
@@ -253,9 +253,9 @@ export const myWin = atom((get): { coins: number; paid: number; tier: WinTier } 
   // いちばん高いオッズのワードが複数あれば、そのどれを当てても大穴
   const top = Math.max(...words.map((word) => word.odds));
   const tops = new Set(words.filter((word) => word.odds === top).map((word) => word.id));
+  const hitIds = new Set(settled.answers);
   const jackpot =
-    coins > 0 &&
-    get(bets).some((bet) => bet.teamId === teamId && tops.has(bet.wordId) && settled.answers.includes(bet.wordId));
+    coins > 0 && get(bets).some((bet) => bet.teamId === teamId && tops.has(bet.wordId) && hitIds.has(bet.wordId));
   const tier = jackpot ? "jackpot" : coins >= 1000 ? "large" : coins >= 300 ? "medium" : coins > 0 ? "small" : "none";
   return { coins, paid: settled.payouts[teamId] ?? 0, tier };
 });
@@ -321,15 +321,15 @@ function applyBet(
   { op, teamId, coins, demo }: Extract<ServerMessage, { type: "bet.applied" }>,
 ): RoomView {
   // 同じチップの知らせが2回届いても、2枚にはしない
-  const next = (bets: Bet[]) =>
+  const next = (list: Bet[]) =>
     op.kind === "undo"
-      ? bets.filter((bet) => bet.opId !== op.target)
-      : bets.some((bet) => bet.opId === op.bet.opId)
-        ? bets
-        : [...bets, op.bet];
+      ? list.filter((bet) => bet.opId !== op.target)
+      : list.some((bet) => bet.opId === op.bet.opId)
+        ? list
+        : [...list, op.bet];
   if (!demo) {
-    const teams = view.teams.map((team) => (team.id === teamId ? { ...team, coins } : team));
-    return { ...view, bets: next(view.bets), teams };
+    const updated = view.teams.map((team) => (team.id === teamId ? { ...team, coins } : team));
+    return { ...view, bets: next(view.bets), teams: updated };
   }
   if (!view.demo) return view;
   return {
@@ -357,7 +357,7 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
         if (before && sameTable(before, view)) {
           const kept = new Set([...view.bets, ...(view.demo?.bets ?? [])].map((bet) => bet.opId));
           const lost = get(pendingOps).flatMap((op) => (op.kind === "place" && !kept.has(op.opId) ? [op] : []));
-          if (lost.length > 0) set(returned, (chips) => [...chips, ...lost]);
+          if (lost.length > 0) set(returned, (prev) => [...prev, ...lost]);
         }
         set(pendingOps, []);
         if (get(adminBusy)) set(adminRequest, { status: "idle" });
@@ -387,7 +387,7 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
       const op = get(pendingOps).find((each) => each.opId === message.opId);
       if (op?.kind === "place") {
         set(rejection, { id: ++serial, wordId: op.wordId });
-        set(returned, (chips) => [...chips, op]);
+        set(returned, (prev) => [...prev, op]);
       }
       settle(message.opId);
       // 本人あての返事は同じ参加証のすべての接続に届く。ほかのタブで送った操作の却下は、ここでは知らせない

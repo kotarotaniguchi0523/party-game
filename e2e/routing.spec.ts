@@ -20,6 +20,8 @@ test("?perf=1 のときだけ計測の表示を出し、ほかの値では出さ
   await openRoom(page, viewOf(3, "lobby"));
   const overlay = page.getByRole("region", { name: "計測" });
 
+  // 同じページで URL を順に開いて確かめるので、並べて流せない
+  /* oxlint-disable no-await-in-loop */
   for (const [query, shown] of [
     ["?perf=1", true],
     ["?perf=0", false],
@@ -31,9 +33,9 @@ test("?perf=1 のときだけ計測の表示を出し、ほかの値では出さ
     await expect(page.locator(".room-code")).toBeVisible();
 
     // Assert
-    if (shown) await expect(overlay, query).toBeVisible();
-    else await expect(overlay, query).toHaveCount(0);
+    await (shown ? expect(overlay, query).toBeVisible() : expect(overlay, query).toHaveCount(0));
   }
+  /* oxlint-enable no-await-in-loop */
 });
 
 test("トップで部屋番号を打つと、そのルームを1回だけのぞいておき、参加するで入れる", async ({ page, browser }) => {
@@ -43,7 +45,7 @@ test("トップで部屋番号を打つと、そのルームを1回だけのぞ�
   // 画面が動き出す（hydration）前に押すと何も起きないので、読み込みが落ち着くまで待つ
   await host.waitForLoadState("networkidle");
   await host.getByRole("button", { name: "ルームを作る" }).click();
-  await host.waitForURL(/\/room\/\d{4}$/);
+  await host.waitForURL(/\/room\/\d{4}$/u);
   const code = host.url().slice(-4);
   await host.close();
   const calls: string[] = [];
@@ -64,7 +66,7 @@ test("トップで部屋番号を打つと、そのルームを1回だけのぞ�
   await page.getByRole("button", { name: "参加する" }).click();
 
   // Assert: のぞいたのは4桁がそろったときの1回だけで、参加の画面はそれで出る
-  await expect(page).toHaveURL(new RegExp(`/room/${code}$`));
+  await expect(page).toHaveURL(new RegExp(`/room/${code}$`, "u"));
   await expect(page.getByRole("heading", { name: code })).toBeVisible();
   await expect(page.getByLabel("ニックネーム")).toBeVisible();
   expect(beforeFourth).toBe(0);

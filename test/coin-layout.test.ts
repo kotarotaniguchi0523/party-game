@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 import { chipHeight, CHIP_SHAPE, round } from "../src/client/chip-layout";
 import { HOARD_MAX, layoutHoard, pillarHeight, type Hoard } from "../src/client/coin-layout";

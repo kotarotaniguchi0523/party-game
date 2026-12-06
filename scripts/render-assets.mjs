@@ -11,25 +11,25 @@
  */
 import { chromium } from "@playwright/test";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { basename, join, resolve as resolvePath } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const SRC = resolve("assets-src");
-const OUT = resolve("src/assets");
+const SRC = resolvePath("assets-src");
+const OUT = resolvePath("src/assets");
 
 /** 描き出す幅（px）と WebP の画質。高さは SVG の viewBox の比で決める。画面での大きさの 3 倍（DPR 3）を目安にする。 */
 const WIDTH = [
-  [/^chip-\d+-side$/, 96, 0.9],
-  [/^chip-\d+$/, 192, 0.9],
-  [/^coin(-tilt|-edge)?$/, 96, 0.9],
-  [/^frame-gold$/, 120, 0.92],
-  [/^mic$/, 96, 0.9],
-  [/^crown$/, 192, 0.9],
-  [/^laurel$/, 480, 0.88],
-  [/^felt$/, 192, 0.45],
-  [/^sprig$/, 72, 0.9],
-  [/^curtain$/, 270, 0.88],
-  [/^chandelier$/, 240, 0.88],
+  [/^chip-\d+-side$/u, 96, 0.9],
+  [/^chip-\d+$/u, 192, 0.9],
+  [/^coin(-tilt|-edge)?$/u, 96, 0.9],
+  [/^frame-gold$/u, 120, 0.92],
+  [/^mic$/u, 96, 0.9],
+  [/^crown$/u, 192, 0.9],
+  [/^laurel$/u, 480, 0.88],
+  [/^felt$/u, 192, 0.45],
+  [/^sprig$/u, 72, 0.9],
+  [/^curtain$/u, 270, 0.88],
+  [/^chandelier$/u, 240, 0.88],
 ];
 
 /** SVG の width と height にかかわらず、画面いっぱい（＝描き出す大きさ）に描く。 */
@@ -53,6 +53,8 @@ const encoder = await browser.newPage();
 async function toWebp(png, quality, black) {
   const out = await encoder.evaluate(
     async ([base64, q, blackBase64]) => {
+      // ブラウザの中で動くので、外の関数は使えない
+      // oxlint-disable-next-line unicorn/consistent-function-scoping
       const load = async (data) => {
         const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
         const canvas = document.createElement("canvas");
@@ -75,10 +77,12 @@ async function toWebp(png, quality, black) {
         }
         context.putImageData(image, 0, 0);
       }
-      const webp = await new Promise((done) => canvas.toBlob(done, "image/webp", q));
+      const webp = await new Promise((resolve) => {
+        canvas.toBlob(resolve, "image/webp", q);
+      });
       const bytes = new Uint8Array(await webp.arrayBuffer());
       let text = "";
-      for (const byte of bytes) text += String.fromCharCode(byte);
+      for (const byte of bytes) text += String.fromCodePoint(byte);
       return btoa(text);
     },
     [png.toString("base64"), quality, black?.toString("base64")],
@@ -88,10 +92,7 @@ async function toWebp(png, quality, black) {
 
 /** SVG を描き出した大きさで撮る（透明のまま）。 */
 async function shoot(file, width, css = "") {
-  const [, , vw, vh] = readFileSync(file, "utf8")
-    .match(/viewBox="([^"]+)"/)[1]
-    .split(/\s+/)
-    .map(Number);
+  const [vw, vh] = /viewBox="([^"]+)"/u.exec(readFileSync(file, "utf8"))[1].split(/\s+/u).slice(2).map(Number);
   const height = Math.round((width * vh) / vw);
   await page.setViewportSize({ width, height });
   await page.goto(pathToFileURL(file).href);
@@ -104,9 +105,11 @@ async function shoot(file, width, css = "") {
   return { png: await page.screenshot({ omitBackground: true, type: "png" }), height };
 }
 
+// 1つのページを使い回して撮るので、1枚ずつ順に描き出す
+/* oxlint-disable no-await-in-loop */
 for (const entry of readdirSync(SRC)
   .filter((each) => each.endsWith(".svg"))
-  .sort()) {
+  .toSorted()) {
   const name = basename(entry, ".svg");
   const rule = WIDTH.find(([pattern]) => pattern.test(name));
   if (!rule) throw new Error(`${entry} の大きさが WIDTH にありません`);
@@ -118,4 +121,5 @@ for (const entry of readdirSync(SRC)
   writeFileSync(join(OUT, `${name}.webp`), webp);
   console.log(`${name}.webp ${width}x${height} ${webp.length} bytes`);
 }
+/* oxlint-enable no-await-in-loop */
 await browser.close();

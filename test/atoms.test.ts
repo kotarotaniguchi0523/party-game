@@ -58,7 +58,11 @@ function setup(view: RoomView = base) {
   const store = createStore();
   const sent: ClientMessage[] = [];
   store.set(atoms.myId, "m1");
-  store.set(atoms.outbox, { post: (message) => sent.push(message) });
+  store.set(atoms.outbox, {
+    post: (message) => {
+      sent.push(message);
+    },
+  });
   const receive = (message: ServerMessage) => store.set(atoms.receive, message);
   // ルームからは答えを抜いたデータセットが局面より先に届く
   receive({ type: "room.data", datasets: [withoutAnswers(dataset)] });
@@ -69,6 +73,7 @@ function setup(view: RoomView = base) {
 
 describe("atoms", () => {
   let room: ReturnType<typeof setup>;
+
   beforeEach(() => {
     room = setup();
   });

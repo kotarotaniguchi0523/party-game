@@ -29,6 +29,8 @@ export function Room({ pass, perf, onRefused }: { pass: Pass; perf: boolean; onR
     const unsubscribe = room.store.sub(atoms.connection, () => {
       if (room.store.get(atoms.connection) === "refused") refused();
     });
+    // つなぐ（WebSocket を開く）のは描画の外でしかできない。開いたルームの store を、開いたあとで描画に渡す
+    // oxlint-disable-next-line react/set-state-in-effect
     setStore(room.store);
     // 再読み込みで参加ボタンを通らなかった端末も、タップで音を出せるようにする。
     // 画面のロックやほかのアプリから戻ると音が止まる（iPhone は interrupted）ので、一度きりにせずタップのたびに確かめる。

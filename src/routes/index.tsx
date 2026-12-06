@@ -59,7 +59,7 @@ function Home() {
             className="field"
             value={code}
             onChange={(value) => {
-              const next = value.normalize("NFKC").replace(/\D/g, "").slice(0, 4);
+              const next = value.normalize("NFKC").replaceAll(/\D/gu, "").slice(0, 4);
               setCode(next);
               // 4桁そろったら、そのルームの loader（参加証を読むか、ルームをのぞくだけ）を先に流し、参加するで待つ時間を減らす。
               // 番号が変わったときだけ流す（数字でない文字を打っても流し直さない）

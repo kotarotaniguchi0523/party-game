@@ -25,7 +25,8 @@ export function RoundResult() {
   const myColor = ranking.find(({ team }) => team.id === myTeam?.id)?.color;
   const level = HOARD[win?.tier ?? "none"];
   const answers = result?.answers ?? [];
-  const hits = board.filter((word) => answers.includes(word.id));
+  const answerIds = new Set(answers);
+  const hits = board.filter((word) => answerIds.has(word.id));
   return (
     <main className="screen result">
       <header className="result-head">

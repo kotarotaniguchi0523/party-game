@@ -82,58 +82,72 @@ function Act({ action, tone, isDisabled, children }: ActProps) {
       isDisabled={!live}
       isPending={busy}
       aria-disabled={isDisabled || undefined}
-      onPress={() => isDisabled || request(action)}
+      onPress={() => {
+        if (!isDisabled) request(action);
+      }}
     >
       {children}
     </Button>
   );
 }
 
+// デモ中にも出すもの（ロビーのチーム追加、開示の取り消し）
+function AddTeam() {
+  const teamCount = useAtomValue(atoms.teamIds).length;
+  return (
+    <Act action={{ kind: "addTeam" }} isDisabled={teamCount >= MAX_TEAMS}>
+      チームを追加
+    </Act>
+  );
+}
+
+function UndoReveal() {
+  return <Act action={{ kind: "undo" }}>取り消し（開示の前に戻す）</Act>;
+}
+
+/** デモ中の操作。デモを始めた局面（ロビーか開示のあと）の操作も残す。 */
+function PracticeActions({ revealed }: { revealed: boolean }) {
+  const phase = useAtomValue(atoms.phase);
+  const noMembers = useAtomValue(atoms.members)!.length === 0;
+  return (
+    <div className="actions">
+      <p className="sheet-note">練習中です。本番の点数には数えません。</p>
+      {revealed ? (
+        <Act action={{ kind: "demoRetry" }} tone="primary">
+          やり直す
+        </Act>
+      ) : (
+        <Act action={{ kind: "demoReveal" }} tone="primary">
+          答えを開示（デモ）
+        </Act>
+      )}
+      {phase === "lobby" && (
+        <>
+          <Act action={{ kind: "startGame" }} isDisabled={noMembers}>
+            デモを終了して開始
+          </Act>
+          <AddTeam />
+        </>
+      )}
+      {phase === "revealed" && <UndoReveal />}
+      <Act action={{ kind: "demoEnd" }}>デモ終了</Act>
+    </div>
+  );
+}
+
 function HostActions() {
   const stage = useAtomValue(atoms.stage);
-  const phase = useAtomValue(atoms.phase);
   const settings = useAtomValue(atoms.settings)!;
   const noMembers = useAtomValue(atoms.members)!.length === 0;
-  const teamCount = useAtomValue(atoms.teamIds).length;
   const played = useAtomValue(atoms.played)!;
   const request = useSetAtom(atoms.requestAdmin);
   const live = useAtomValue(atoms.live);
 
   const more = songsLeft(played, settings);
-  // デモ中にも出すもの（ロビーのチーム追加、開示の取り消し）
-  const addTeam = (
-    <Act action={{ kind: "addTeam" }} isDisabled={teamCount >= MAX_TEAMS}>
-      チームを追加
-    </Act>
-  );
-  const undoReveal = <Act action={{ kind: "undo" }}>取り消し（開示の前に戻す）</Act>;
   switch (stage) {
     case "practicing":
     case "practiceRevealed":
-      return (
-        <div className="actions">
-          <p className="sheet-note">練習中です。本番の点数には数えません。</p>
-          {stage === "practicing" ? (
-            <Act action={{ kind: "demoReveal" }} tone="primary">
-              答えを開示（デモ）
-            </Act>
-          ) : (
-            <Act action={{ kind: "demoRetry" }} tone="primary">
-              やり直す
-            </Act>
-          )}
-          {phase === "lobby" && (
-            <>
-              <Act action={{ kind: "startGame" }} isDisabled={noMembers}>
-                デモを終了して開始
-              </Act>
-              {addTeam}
-            </>
-          )}
-          {phase === "revealed" && undoReveal}
-          <Act action={{ kind: "demoEnd" }}>デモ終了</Act>
-        </div>
-      );
+      return <PracticeActions revealed={stage === "practiceRevealed"} />;
     case "lobby":
       return (
         <div className="actions">
@@ -141,9 +155,9 @@ function HostActions() {
           <SettingsFields
             value={settings}
             isDisabled={!live}
-            onChange={(settings) => request({ kind: "updateSettings", settings })}
+            onChange={(change) => request({ kind: "updateSettings", settings: change })}
           />
-          {addTeam}
+          <AddTeam />
           <Act action={{ kind: "demoStart" }}>デモ（ルール説明）</Act>
           <Act action={{ kind: "startGame" }} tone="primary" isDisabled={noMembers}>
             ゲームを開始
@@ -208,7 +222,7 @@ function HostActions() {
               最終結果へ
             </Act>
           )}
-          {undoReveal}
+          <UndoReveal />
           <Act action={{ kind: "demoStart" }}>デモ（ルール説明）</Act>
           {more && (
             <Act action={{ kind: "end" }} tone="danger">
@@ -231,6 +245,8 @@ function HostActions() {
       );
     case "closed":
       return <p className="sheet-note">このルームは閉じました。</p>;
+    case undefined:
+      return null;
   }
 }
 
@@ -245,7 +261,7 @@ function ArtistPicker() {
       className="picker"
       value={artistId}
       isDisabled={!live}
-      onChange={(artistId) => request({ kind: "changeArtist", artistId })}
+      onChange={(next) => request({ kind: "changeArtist", artistId: next })}
     >
       <Label>{artistId ? "歌手を変える" : "歌手を選ぶ"}</Label>
       {datasets.map(({ artist }) => (
@@ -257,11 +273,11 @@ function ArtistPicker() {
   );
 }
 
-function SongPicker(props: { kind: "showTitle" | "nextSong"; label: string }) {
+function SongPicker({ kind, label }: { kind: "showTitle" | "nextSong"; label: string }) {
   const { dataset } = useAtomValue(atoms.table);
   if (!dataset) return <p className="sheet-note">先に歌手を選んでください。</p>;
   // 曲の ID は歌手ごとに付いている。歌手を変えたら、選びかけの曲は捨てる
-  return <Songs key={dataset.artist.id} dataset={dataset} {...props} />;
+  return <Songs key={dataset.artist.id} dataset={dataset} kind={kind} label={label} />;
 }
 
 function Songs({ dataset, kind, label }: { dataset: Dataset; kind: "showTitle" | "nextSong"; label: string }) {

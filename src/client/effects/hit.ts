@@ -166,7 +166,8 @@ export async function hitScene(host: HTMLElement, tier: Exclude<WinTier, "none">
     p.texture = tilted;
     heapLayer.addParticle(p);
     coin.layer = heapLayer;
-    p.scaleX = p.scaleY = coin.size;
+    p.scaleX = coin.size;
+    p.scaleY = coin.size;
     p.rotation = (Math.random() - 0.5) * 0.5;
     for (const [offset, depth] of [
       [0, LAYER_PX],
@@ -181,14 +182,16 @@ export async function hitScene(host: HTMLElement, tier: Exclude<WinTier, "none">
 
   const flyIn = (coin: Coin) => {
     const { p } = coin;
-    const from = (coin.from ??= { x: p.x, y: p.y });
+    coin.from ??= { x: p.x, y: p.y };
+    const from = coin.from;
     const t = Math.min(1, (elapsed - coin.departAt) / coin.fly);
     const e = t * t;
     // 2次ベジェ曲線。曲がり方を決める点は、出た所の真上、残高との高さの中ほど（横は出た所のままなので、式が縮む）
     const midY = (from.y + target.hand.y) / 2;
     p.x = from.x + (target.hand.x - from.x) * e * e;
     p.y = (1 - e) ** 2 * from.y + 2 * (1 - e) * e * midY + e * e * target.hand.y;
-    p.scaleX = p.scaleY = coin.size * (1 - 0.4 * e);
+    p.scaleX = coin.size * (1 - 0.4 * e);
+    p.scaleY = p.scaleX;
     p.rotation = 0;
     if (t < 1) return;
     coin.arrived = true;

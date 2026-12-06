@@ -8,7 +8,8 @@ import { routeTree } from "../../src/routeTree.gen";
 function leafAt(url: string) {
   const history = createMemoryHistory({ initialEntries: [url] });
   const router = createRouter({ routeTree, history });
-  return router.matchRoutes(router.parseLocation(history.location)).at(-1)!;
+  const { pathname, search } = router.parseLocation(history.location);
+  return router.matchRoutes(pathname, search).at(-1)!;
 }
 
 describe("/room/$code の経路", () => {
@@ -46,7 +47,7 @@ describe("/room/$code の経路", () => {
 
     // Assert
     expect(on.search).toEqual({ perf: 1 });
-    expect(off.search.perf).toBeUndefined();
+    expect(off.search).toEqual({});
   });
 
   it("perf のほかの値や崩れた値は捨て、経路をエラーにしない", () => {
@@ -55,7 +56,7 @@ describe("/room/$code の経路", () => {
       const leaf = leafAt(`/room/1234?${query}`);
 
       // Assert
-      expect(leaf.search.perf, query).toBeUndefined();
+      expect(leaf.search, query).toEqual({});
       expect(leaf.searchError, query).toBeUndefined();
     }
   });

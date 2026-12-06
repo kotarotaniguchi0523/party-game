@@ -25,7 +25,7 @@ export function checkFile(path: string): DatasetCheck {
 export function loadDatasets(dir: string): { files: string[]; datasets: Dataset[]; version: string } {
   const files = readdirSync(dir)
     .filter((name) => name.endsWith(".json"))
-    .sort()
+    .toSorted()
     .map((name) => join(dir, name));
   const datasets: Dataset[] = [];
   const problems: string[] = [];

@@ -125,12 +125,12 @@ export function startPerf() {
 
   panel.addEventListener("click", (event) => {
     const button = (event.target as Element).closest("button");
-    if (button?.hasAttribute("data-clear")) {
+    if (button?.dataset.clear !== undefined) {
       runs.length = 0;
       list.replaceChildren();
     }
     text.value = summary();
-    if (!button?.hasAttribute("data-copy")) return;
+    if (button?.dataset.copy === undefined) return;
     // http の端末（LAN の開発サーバー）では Clipboard API が使えない。欄を選んでおき、手で写せるようにする
     navigator.clipboard?.writeText(text.value).catch(() => {});
     text.select();

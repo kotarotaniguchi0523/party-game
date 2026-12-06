@@ -29,13 +29,16 @@ function fakeScene() {
   return scene satisfies Scene;
 }
 
-const flush = () => new Promise((resolve) => setTimeout(resolve));
+const flush = () =>
+  new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
 
 function setup() {
   const scene = fakeScene();
   // 読み込みを外から済ませる（または失敗させる）
   const load = Promise.withResolvers<Scene>();
-  const settle = vi.fn();
+  const settle = vi.fn<() => void>();
   const effect = runEffect("test", () => load.promise, settle);
   return { scene, load, settle, effect };
 }

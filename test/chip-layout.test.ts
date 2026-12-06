@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 import {
   CARD_BUDGET,
@@ -12,6 +12,8 @@ import {
 import { CHIPS } from "../src/shared/rules";
 
 const TEAMS = ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8"];
+// 操作番号を重ならないようにするだけで、どのテストも値そのものには頼らない
+// oxlint-disable-next-line vitest/require-hook
 let serial = 0;
 const chip = (teamId: string, amount: number, pending = false): PileChip => ({
   opId: `op${++serial}`,
@@ -159,7 +161,7 @@ describe("layoutPile", () => {
           expect(shown(layout, team)).toBe(stake);
         });
         expect(layout.total).toBe(chips.reduce((sum, each) => sum + each.amount, 0));
-        for (const each of chips.filter((each) => each.pending)) {
+        for (const each of chips.filter((item) => item.pending)) {
           expect(layout.chips.find((placed) => placed.key === each.opId)).toMatchObject({
             pending: true,
             denom: each.amount,
