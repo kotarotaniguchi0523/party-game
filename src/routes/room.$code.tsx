@@ -49,7 +49,7 @@ function RoomPage() {
   const perf = Route.useSearch({ select: (search) => search.perf === 1 });
   const router = useRouter();
   // 参加証を置くか消すかしてから loader を流し直し、ルームの画面と参加の画面を切り替える
-  const joined = (next: Pass) => {
+  const joined = async (next: Pass) => {
     savePass(next);
     return router.invalidate();
   };
@@ -61,7 +61,7 @@ function RoomPage() {
   if (pass) return <Room key={pass.token} pass={pass} perf={perf} onRefused={refuse} />;
   return (
     <Entrance>
-      <JoinForm code={code} room={room} onJoined={joined} onRefresh={() => router.invalidate()} />
+      <JoinForm code={code} room={room} onJoined={joined} onRefresh={async () => router.invalidate()} />
     </Entrance>
   );
 }
@@ -83,7 +83,7 @@ function RoomError() {
   return (
     <Entrance>
       <Stop text="つながりませんでした">
-        <Retry onRetry={() => router.invalidate()}>もう一度確かめる</Retry>
+        <Retry onRetry={async () => router.invalidate()}>もう一度確かめる</Retry>
         <HomeLink />
       </Stop>
     </Entrance>

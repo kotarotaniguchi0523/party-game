@@ -1,5 +1,5 @@
 import { defineConfig } from "@playwright/test";
-import { resolve } from "node:path";
+import path from "node:path";
 
 // 別のポートで流したいとき（ほかの開発サーバーと並べるとき）は E2E_PORT で変える
 const PORT = Number(process.env.E2E_PORT ?? 5175);
@@ -26,7 +26,7 @@ export default defineConfig({
   webServer: {
     // 手元で開発サーバーを動かしたままでも流せるよう、Vite+ の「1つのプロジェクトに開発サーバーは1つ」の確かめを外す
     command: `vp dev --host 127.0.0.1 --port ${PORT} --strictPort --bypass-lock`,
-    cwd: resolve(import.meta.dirname, ".."),
+    cwd: path.resolve(import.meta.dirname, ".."),
     url: `http://127.0.0.1:${PORT}/`,
     reuseExistingServer: false,
     timeout: 120_000,

@@ -1,4 +1,4 @@
-import { resolve } from "node:path";
+import path from "node:path";
 import type { Plugin } from "vite";
 import { DATA_DIR, loadDatasets } from "./datasets.ts";
 
@@ -17,7 +17,7 @@ export function datasetsPlugin(): Plugin {
       if (id !== RESOLVED) return;
       const { files, datasets, version } = loadDatasets(DATA_DIR);
       // 相対パスは import として解決されかねないので、絶対パスで渡す
-      for (const file of files) this.addWatchFile(resolve(file));
+      for (const file of files) this.addWatchFile(path.resolve(file));
       // 大きなオブジェクトのリテラルより、JSON の文字列を JSON.parse する方が読み込みが速い
       const json = JSON.stringify(JSON.stringify(datasets));
       return `export const dataVersion = ${JSON.stringify(version)};\nexport const datasets = JSON.parse(${json});\n`;

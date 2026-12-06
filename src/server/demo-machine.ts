@@ -3,17 +3,8 @@ import { DEMO_DATASET, DEMO_SONG } from "../shared/demo";
 import { boardOf } from "../shared/dataset";
 import { settleRound } from "../shared/payout";
 import { DEMO_COINS } from "../shared/rules";
-import {
-  addPayouts,
-  betRejections,
-  coinsFor,
-  ledgerOr,
-  placeBet,
-  undoBet,
-  type Ledger,
-  type PlaceEvent,
-  type UndoEvent,
-} from "./room-ledger";
+import { addPayouts, betRejections, coinsFor, ledgerOr, placeBet, undoBet } from "./room-ledger";
+import type { Ledger, PlaceEvent, UndoEvent } from "./room-ledger";
 
 const DEMO_BOARD = boardOf(DEMO_DATASET, DEMO_SONG);
 

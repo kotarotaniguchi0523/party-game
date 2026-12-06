@@ -7,7 +7,8 @@
  * Transition にせず、そのまま入れる。Transition は急ぎの更新（タップ、残り時間）を待たせない。
  */
 import { addTransitionType, startTransition } from "react";
-import { isDemoStage, type Phase, type Stage } from "../shared/protocol";
+import { isDemoStage } from "../shared/protocol";
+import type { Phase, Stage } from "../shared/protocol";
 import { prefersReducedMotion } from "./dom";
 
 export type StageChange = "stage-forward" | "stage-back" | "reveal" | "final";
@@ -28,8 +29,9 @@ export function stageChange(before: Stage | undefined, after: Stage): StageChang
   if (before === undefined || before === after) return null;
   if (after === "practiceRevealed") return "reveal";
   // デモに入るのは進む、出るのと、デモのやり直しは戻る
-  if (isDemoStage(before) || isDemoStage(after))
+  if (isDemoStage(before) || isDemoStage(after)) {
     return isDemoStage(after) && !isDemoStage(before) ? "stage-forward" : "stage-back";
+  }
   if (after === "revealed") return "reveal";
   if (after === "finished") return "final";
   // 結果から次の曲へは進む。ほかで前の局面へ移るのは、取り消し、中断、もう一度遊ぶ
@@ -38,8 +40,11 @@ export function stageChange(before: Stage | undefined, after: Stage): StageChang
 }
 
 /** `update`（局面を store に入れる）を、`change` が付いていれば画面の切り替えにして流す。 */
-export function showChange(change: StageChange | null, update: () => void) {
-  if (change === null || document.visibilityState !== "visible" || prefersReducedMotion()) return update();
+export function showChange(change: StageChange | null, update: () => void): void {
+  if (change === null || document.visibilityState !== "visible" || prefersReducedMotion()) {
+    update();
+    return;
+  }
   startTransition(() => {
     addTransitionType(change);
     update();

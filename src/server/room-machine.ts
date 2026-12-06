@@ -1,28 +1,12 @@
 import { setup, types } from "xstate";
-import { boardOf, datasetOf, songOf, type Dataset, type Song, type Word } from "../shared/dataset";
+import { boardOf, datasetOf, songOf } from "../shared/dataset";
+import type { Dataset, Song, Word } from "../shared/dataset";
 import { settleRound } from "../shared/payout";
 import type { FinalStats, Member, RoundResult } from "../shared/protocol";
-import {
-  CHIPS,
-  DEFAULT_TEAM_COUNT,
-  MAX_TEAMS,
-  NICKNAME_MAX,
-  RESCUE_COINS,
-  songsLeft,
-  type Settings,
-} from "../shared/rules";
-import {
-  addPayouts,
-  betRejections,
-  coinsFor,
-  ledgerOr,
-  placeBet,
-  refund,
-  undoBet,
-  type Ledger,
-  type PlaceEvent,
-  type UndoEvent,
-} from "./room-ledger";
+import { CHIPS, DEFAULT_TEAM_COUNT, MAX_TEAMS, NICKNAME_MAX, RESCUE_COINS, songsLeft } from "../shared/rules";
+import type { Settings } from "../shared/rules";
+import { addPayouts, betRejections, coinsFor, ledgerOr, placeBet, refund, undoBet } from "./room-ledger";
+import type { Ledger, PlaceEvent, UndoEvent } from "./room-ledger";
 
 /** 開示した1曲から、流した曲の印と最終結果に要るものだけ。 */
 type RoundRecord = {
@@ -59,7 +43,7 @@ const team = (index: number) => ({ id: `t${index + 1}`, name: `チーム${index 
 
 /** 同じチームに同じ名前があれば後ろに番号を付ける（たろう2）。 */
 function uniqueName(members: readonly Member[], teamId: string, nickname: string): string {
-  const taken = new Set(members.filter((m) => m.teamId === teamId).map((m) => m.nickname));
+  const taken = new Set(members.filter((member) => member.teamId === teamId).map((member) => member.nickname));
   let name = nickname;
   // 文字（コードポイント）ごとに分けることを Array.from ではっきり書く（文字列の ... は no-misused-spread が止める）
   // oxlint-disable-next-line unicorn/prefer-spread
@@ -93,10 +77,10 @@ function roundRecord(bets: Ledger["bets"], dataset: Dataset, song: Song, deltas:
 /** 同じ値のときは先の曲を採る。 */
 export function finalStats(rounds: readonly RoundRecord[]): FinalStats {
   const stats: FinalStats = { bestHit: null, bestRound: null };
-  rounds.forEach(({ bestHit, bestGain }, index) => {
+  for (const [index, { bestHit, bestGain }] of rounds.entries()) {
     if (bestHit && bestHit.odds > (stats.bestHit?.odds ?? 0)) stats.bestHit = bestHit;
     if (bestGain && bestGain.delta > (stats.bestRound?.delta ?? 0)) stats.bestRound = { ...bestGain, round: index + 1 };
-  });
+  }
   return stats;
 }
 
@@ -127,7 +111,9 @@ export function createRoomMachine(datasets: readonly Dataset[]) {
   const titled = (context: RoomContext, songId: string) => ({
     songId,
     beforeTitle: context.coins,
-    coins: Object.fromEntries(Object.entries(context.coins).map(([id, c]) => [id, c < CHIPS[0] ? RESCUE_COINS : c])),
+    coins: Object.fromEntries(
+      Object.entries(context.coins).map(([id, coins]) => [id, coins < CHIPS[0] ? RESCUE_COINS : coins]),
+    ),
     bets: [],
     beforeReveal: null,
   });
@@ -197,31 +183,31 @@ export function createRoomMachine(datasets: readonly Dataset[]) {
         tags: ["demoAllowed"],
         on: {
           join: ({ context, event }) => {
-            if (!context.teams.some((t) => t.id === event.teamId)) return undefined;
+            if (!context.teams.some((t) => t.id === event.teamId)) return;
             const nickname = uniqueName(context.members, event.teamId, event.nickname);
             return {
               context: { members: [...context.members, { id: event.memberId, nickname, teamId: event.teamId }] },
             };
           },
           "member.update": ({ context, event }) => {
-            const self = context.members.find((m) => m.id === event.memberId);
-            if (!self) return undefined;
+            const self = context.members.find((member) => member.id === event.memberId);
+            if (!self) return;
             const teamId = event.teamId ?? self.teamId;
-            if (!context.teams.some((t) => t.id === teamId)) return undefined;
-            const others = context.members.filter((m) => m !== self);
+            if (!context.teams.some((t) => t.id === teamId)) return;
+            const others = context.members.filter((member) => member !== self);
             const member = { ...self, teamId, nickname: uniqueName(others, teamId, event.nickname ?? self.nickname) };
-            return { context: { members: context.members.map((m) => (m === self ? member : m)) } };
+            return { context: { members: context.members.map((other) => (other === self ? member : other)) } };
           },
           // 変えた項目だけが届く。2人が別の項目を同時に変えても両方残る
           updateSettings: {
             context: ({ context, event }) => ({ settings: { ...context.settings, ...event.settings } }),
           },
           addTeam: ({ context }) => {
-            if (context.teams.length >= MAX_TEAMS) return undefined;
+            if (context.teams.length >= MAX_TEAMS) return;
             return { context: { teams: [...context.teams, team(context.teams.length)] } };
           },
           startGame: ({ context }) => {
-            if (context.members.length === 0) return undefined;
+            if (context.members.length === 0) return;
             return {
               target: "waiting",
               context: {
@@ -238,11 +224,11 @@ export function createRoomMachine(datasets: readonly Dataset[]) {
         tags: ["demoAllowed"],
         on: {
           changeArtist: ({ event }) => {
-            if (!datasetOf(datasets, event.artistId)) return undefined;
+            if (!datasetOf(datasets, event.artistId)) return;
             return { target: "waiting", context: { artistId: event.artistId } };
           },
           showTitle: ({ context, event }) => {
-            if (!playable(context, event.songId)) return undefined;
+            if (!playable(context, event.songId)) return;
             return { target: "titleShown", context: titled(context, event.songId) };
           },
           end: { target: "finished" },
@@ -289,15 +275,15 @@ export function createRoomMachine(datasets: readonly Dataset[]) {
         on: {
           undo: { target: "locked", context: ({ context }) => ({ ...context.beforeReveal, beforeReveal: null }) },
           nextSong: ({ context, event }) => {
-            if (!playable(context, event.songId)) return undefined;
+            if (!playable(context, event.songId)) return;
             return { target: "titleShown", context: titled(context, event.songId) };
           },
           changeArtist: ({ event }) => {
-            if (!datasetOf(datasets, event.artistId)) return undefined;
+            if (!datasetOf(datasets, event.artistId)) return;
             return { target: "waiting", context: { artistId: event.artistId, ...noRound } };
           },
           final: ({ context }) => {
-            if (songsLeft(context.rounds.length, context.settings)) return undefined;
+            if (songsLeft(context.rounds.length, context.settings)) return;
             return { target: "finished", context: noRound };
           },
           end: { target: "finished", context: noRound },

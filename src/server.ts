@@ -5,7 +5,7 @@ import { routeParty } from "./server/party.server";
 export { Room } from "./server/room.server";
 
 export default {
-  fetch(request, env) {
+  async fetch(request, env) {
     // WebSocket はルームへ（Start のミドルウェアは通らない）
     if (new URL(request.url).pathname.startsWith("/parties/")) return routeParty(request, env);
     // 画面とサーバー関数は Start へ。2 つめの引数はリクエストの設定として読まれるので、Workers の env は渡さない

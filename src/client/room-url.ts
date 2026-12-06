@@ -21,5 +21,7 @@ export function parseRoomParams({ code }: { code: string }): { code: RoomCode } 
  * ほかの値や形の崩れた値は、なかったものとして捨てる（経路をエラーにしない）。
  */
 export const RoomSearchSchema = v.object({
+  // 読めない値は「なし」に置き換える。valibot の fallback は置き換える値を引数で受けるので、undefined を渡す
+  // oxlint-disable-next-line unicorn/no-useless-undefined
   perf: v.fallback(v.optional(v.literal(1)), undefined),
 });

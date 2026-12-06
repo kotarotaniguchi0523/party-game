@@ -1,5 +1,7 @@
-import { memo, type CSSProperties } from "react";
-import { CARD_BUDGET, type PileLayout } from "../client/chip-layout";
+import { memo } from "react";
+import type { CSSProperties } from "react";
+import { CARD_BUDGET } from "../client/chip-layout";
+import type { PileLayout } from "../client/chip-layout";
 import { teamStyle } from "./team";
 
 const place = (x: number, y: number) => ({ "--x": x, "--y": y }) as CSSProperties;

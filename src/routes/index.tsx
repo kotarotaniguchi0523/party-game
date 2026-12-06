@@ -53,7 +53,7 @@ function Home() {
           className="join-code"
           onSubmit={(event) => {
             event.preventDefault();
-            if (room.success) startEntering(() => navigate({ to: "/room/$code", params: { code: room.output } }));
+            if (room.success) startEntering(async () => navigate({ to: "/room/$code", params: { code: room.output } }));
           }}
         >
           <TextField

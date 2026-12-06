@@ -1,12 +1,15 @@
 import { env } from "cloudflare:workers";
-import { type Connection, type ConnectionContext, getServerByName, Server, type WSMessage } from "partyserver";
+import { getServerByName, Server } from "partyserver";
+import type { Connection, ConnectionContext, WSMessage } from "partyserver";
 import * as v from "valibot";
-import { dataVersion, datasets } from "virtual:datasets";
+import { datasets, dataVersion } from "virtual:datasets";
 import type { Dataset } from "../shared/dataset";
-import { ClientMessageSchema, CLOSE_REFUSED, type JoinRoomResult, type RoomPeek } from "../shared/protocol";
+import { ClientMessageSchema, CLOSE_REFUSED } from "../shared/protocol";
+import type { JoinRoomResult, RoomPeek } from "../shared/protocol";
 import type { Settings } from "../shared/rules";
 import { makeLog, requestIdOf } from "./log.server";
-import { type Outgoing, RoomCore, type RoomCoreDeps, type SavedRoom } from "./room-core";
+import { RoomCore } from "./room-core";
+import type { Outgoing, RoomCoreDeps, SavedRoom } from "./room-core";
 
 type Stored = { saved: SavedRoom; touchedAt: number };
 /** ルームを作ったときのデータセットとその版。作るときに1回だけ置き、新しい版を上げてもこのルームはこれを使い続ける。 */
@@ -66,7 +69,8 @@ export class Room extends Server<Env> {
         room: this.name,
         reason: this.#core ? "pass" : "noRoom",
       });
-      return connection.close(CLOSE_REFUSED, "refused");
+      connection.close(CLOSE_REFUSED, "refused");
+      return;
     }
     connection.setState({ ...who, allowance: BURST, at: Date.now() });
     // 盤面を描くデータを局面より先に送る
@@ -85,13 +89,17 @@ export class Room extends Server<Env> {
       // 切ったあとに届いていた分では、記録も切り直しもしない
       if (connection.readyState !== WebSocket.OPEN) return;
       this.#log().warn("room flood", { room: this.name });
-      return connection.close(1008, "too many messages");
+      connection.close(1008, "too many messages");
+      return;
     }
     connection.setState({ ...who, allowance, at: now });
     const message = v.safeParse(IncomingSchema, raw);
     if (!message.success) return;
     // 保存できなかった操作は、保存してある状態に戻してから、送った人にだけ断る
     if (!this.#commit(this.#core.handle(who.memberId, message.output))) {
+      // #commit は保存に失敗すると保存してある状態を読み直し、読めなければ #core は null になる。TypeScript は呼び出しの
+      // あとも this.#core の絞り込みを残すので、ここで null を確かめる式を「いらない」と見る
+      // oxlint-disable-next-line typescript/no-unnecessary-condition
       this.#send(this.#core?.refuse(who.memberId, message.output) ?? []);
     }
   }
@@ -173,7 +181,7 @@ export class Room extends Server<Env> {
    */
   #commit(out: Outgoing[]): boolean {
     const core = this.#core!;
-    const dirty = core.dirty;
+    const { dirty } = core;
     if (dirty) {
       try {
         this.#write(core);
@@ -207,4 +215,5 @@ export class Room extends Server<Env> {
 }
 
 // 同じ Worker の Durable Object へのバインディングは cloudflare.config.ts から型が付かない（worker を名前で指すため）ので、ここで1回だけ付ける
-export const roomOf = (code: string) => getServerByName(env.ROOM as DurableObjectNamespace<Room>, code);
+export const roomOf = async (code: string): Promise<DurableObjectStub<Room>> =>
+  getServerByName(env.ROOM as DurableObjectNamespace<Room>, code);

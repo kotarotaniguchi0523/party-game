@@ -13,9 +13,9 @@ export type UndoEvent = { opId: string; memberId: string; target: string };
 export type BetRefusal = Exclude<BetRejectReason, "closed">;
 /** 本番とデモの機械の `schemas.rejections`。 */
 export const betRejections = {
-  invalid: types<void>(),
-  insufficient: types<void>(),
-  notYours: types<void>(),
+  invalid: types<undefined>(),
+  insufficient: types<undefined>(),
+  notYours: types<undefined>(),
 } satisfies Record<BetRefusal, unknown>;
 
 /** チップを置いた台帳か、断る理由。 */
@@ -42,8 +42,10 @@ export function undoBet(ledger: Ledger, event: UndoEvent): Ledger | BetRefusal {
 }
 
 /** 台帳を次の context にするか、理由を付けて断る。本番とデモの機械の bet.place と bet.undo で使う。 */
-export const ledgerOr = <R>(next: Ledger | BetRefusal, reject: (rejections: [{ type: BetRefusal }]) => R) =>
-  typeof next === "string" ? reject([{ type: next }]) : { context: next };
+export const ledgerOr = <R>(
+  next: Ledger | BetRefusal,
+  reject: (rejections: [{ type: BetRefusal }]) => R,
+): R | { context: Ledger } => (typeof next === "string" ? reject([{ type: next }]) : { context: next });
 
 /** どのチームにも同じ額を配った残高。 */
 export const coinsFor = (teamIds: readonly string[], amount: number): Record<string, number> =>

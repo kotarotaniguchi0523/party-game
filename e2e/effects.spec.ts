@@ -3,7 +3,8 @@
  * サーバーは e2e/fixtures.ts の偽物で、締め切った局面のあとに開示の局面を送る（開示を受けたときだけ演出が出る）。
  * 確かめるのは、canvas を作ったか（演出の絵を読み込めたときだけ）と、上の帯の自チームの残高が増えたあとの額で終わるか。
  */
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { formatCoins } from "../src/components/team";
 import { openRoom, viewOf } from "./fixtures";
 
@@ -23,7 +24,7 @@ async function countCanvases(page: Page) {
       root.dataset.canvases = String(Number(root.dataset.canvases) + added.length);
     }).observe(document.body, { childList: true, subtree: true });
   });
-  return () => page.evaluate(() => Number(document.documentElement.dataset.canvases));
+  return async () => page.evaluate(() => Number(document.documentElement.dataset.canvases));
 }
 
 /** 締め切った局面を開き、残高が描かれるまで待つ。 */

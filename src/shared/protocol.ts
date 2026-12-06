@@ -1,6 +1,7 @@
 import * as v from "valibot";
 import type { Dataset } from "./dataset";
-import { ChipSchema, NicknameSchema, RoomCodeSchema, SettingsSchema, type Settings } from "./rules";
+import { ChipSchema, NicknameSchema, RoomCodeSchema, SettingsSchema } from "./rules";
+import type { Settings } from "./rules";
 
 export type Phase = "lobby" | "waiting" | "titleShown" | "betting" | "locked" | "revealed" | "finished" | "closed";
 
@@ -79,8 +80,8 @@ const IdSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(64));
 export const PassSchema = v.object({ code: RoomCodeSchema, memberId: IdSchema, token: IdSchema });
 export type Pass = v.InferOutput<typeof PassSchema>;
 
-const kind = <const K extends string, E extends v.ObjectEntries = {}>(k: K, entries = {} as E) =>
-  v.object({ kind: v.literal(k), ...entries });
+const kind = <const K extends string, E extends v.ObjectEntries = {}>(name: K, entries = {} as E) =>
+  v.object({ kind: v.literal(name), ...entries });
 
 const AdminActionSchema = v.variant("kind", [
   kind("updateSettings", { settings: v.partial(SettingsSchema) }),

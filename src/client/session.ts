@@ -1,6 +1,8 @@
 import { createStore } from "jotai/vanilla";
+import type { Store } from "jotai/vanilla";
 import { PartySocket } from "partysocket";
-import { CLOSE_REFUSED, type ClientMessage, type Pass, type ServerMessage } from "../shared/protocol";
+import { CLOSE_REFUSED } from "../shared/protocol";
+import type { ClientMessage, Pass, ServerMessage } from "../shared/protocol";
 import * as atoms from "./atoms";
 import { showChange, stageChange } from "./transition";
 
@@ -18,7 +20,7 @@ const FIRST_TRIES = 3;
  * つながりの状態（設計の 6.3）を合わせる。切れたことに気づいてつなぎ直すか、あきらめて知らせるかもここで決める。
  * ほかの判断は atoms にある。
  */
-export function openRoom(pass: Pass) {
+export function openRoom(pass: Pass): { store: Store; close: () => void } {
   const store = createStore();
   store.set(atoms.myId, pass.memberId);
 
@@ -34,36 +36,6 @@ export function openRoom(pass: Pass) {
     post: (message: ClientMessage) => {
       socket.send(JSON.stringify(message));
     },
-  });
-
-  let failures = 0;
-  socket.addEventListener("open", () => store.set(atoms.connection, "syncing"));
-  socket.addEventListener("message", (event) => {
-    // 何か届いたなら、つながっている。返事待ちの時計を外し、まだ待つものがあれば掛け直す
-    pinged = false;
-    clearTimeout(overdue);
-    overdue = undefined;
-    if (event.data !== "pong") {
-      const message = JSON.parse(String(event.data)) as ServerMessage;
-      // 局面が変わったときだけ、画面の切り替えにする
-      const change =
-        message.type === "room.snapshot" ? stageChange(store.get(atoms.stage), atoms.stageOf(message.view)) : null;
-      showChange(change, () => store.set(atoms.receive, message));
-    }
-    watch();
-  });
-  socket.addEventListener("close", (event) => {
-    if (store.get(atoms.connection) === "refused") return;
-    if (event.code === CLOSE_REFUSED) {
-      store.set(atoms.connection, "refused");
-      socket.close(); // もうつなぎ直さない
-    } else if (store.get(atoms.snapshot)) {
-      store.set(atoms.connection, "reconnecting");
-    } else if (++failures >= FIRST_TRIES) {
-      // 一度もつながらないまま続けても、待たせるだけ。知らせて、やり直しは利用者に任せる
-      store.set(atoms.connection, "unreachable");
-      socket.close();
-    }
   });
 
   // スリープから戻った端末は、切れたことに気づかないまま「つながっている」と見せることがある。
@@ -107,6 +79,40 @@ export function openRoom(pass: Pass) {
     pinged = true;
     watch();
   }, PING_MS);
+
+  let failures = 0;
+  socket.addEventListener("open", () => store.set(atoms.connection, "syncing"));
+  socket.addEventListener("message", (event) => {
+    // 何か届いたなら、つながっている。返事待ちの時計を外し、まだ待つものがあれば掛け直す
+    pinged = false;
+    clearTimeout(overdue);
+    overdue = undefined;
+    if (event.data !== "pong") {
+      const message = JSON.parse(String(event.data)) as ServerMessage;
+      // 局面が変わったときだけ、画面の切り替えにする
+      const change =
+        message.type === "room.snapshot" ? stageChange(store.get(atoms.stage), atoms.stageOf(message.view)) : null;
+      showChange(change, () => store.set(atoms.receive, message));
+    }
+    watch();
+  });
+  socket.addEventListener("close", (event) => {
+    if (store.get(atoms.connection) === "refused") return;
+    if (event.code === CLOSE_REFUSED) {
+      store.set(atoms.connection, "refused");
+      // もうつなぎ直さない
+      socket.close();
+    } else if (store.get(atoms.snapshot)) {
+      store.set(atoms.connection, "reconnecting");
+    } else {
+      failures += 1;
+      if (failures >= FIRST_TRIES) {
+        // 一度もつながらないまま続けても、待たせるだけ。知らせて、やり直しは利用者に任せる
+        store.set(atoms.connection, "unreachable");
+        socket.close();
+      }
+    }
+  });
 
   return {
     store,

@@ -39,7 +39,7 @@ const DATASET: Dataset = {
 };
 
 /** 終盤の局面にして、大きく賭けられる残高にしておく。 */
-const START_COINS = 12000;
+const START_COINS = 12_000;
 
 const teamsOf = (count: number): Team[] =>
   Array.from({ length: count }, (_, i) => ({ id: `t${i + 1}`, name: `チーム${i + 1}`, coins: START_COINS }));
@@ -68,13 +68,16 @@ function betsOf(teamCount: number): Bet[] {
   let serial = 0;
   return Object.entries(piles).flatMap(([wordId, pile]) =>
     pile.flatMap(([team, amount, count]) =>
-      Array.from({ length: count }, () => ({
-        opId: `op${++serial}`,
-        memberId: `m${team}`,
-        teamId: `t${team}`,
-        wordId,
-        amount,
-      })),
+      Array.from({ length: count }, () => {
+        serial += 1;
+        return {
+          opId: `op${serial}`,
+          memberId: `m${team}`,
+          teamId: `t${team}`,
+          wordId,
+          amount,
+        };
+      }),
     ),
   );
 }
@@ -136,7 +139,7 @@ export function viewOf(teamCount: number, phase: "lobby" | "betting" | "locked" 
  * 参加証を置き、ルームの WebSocket を偽のサーバーにつなぐ。届いたら `view` の局面を1つ送る。
  * 返す `push` で、つないだあとに局面をもう1つ送れる（ほかの人の操作で局面が進んだように）。
  */
-export async function openRoom(page: Page, view: RoomView) {
+export async function openRoom(page: Page, view: RoomView): Promise<{ push: (next: RoomView) => Promise<void> }> {
   const connected = Promise.withResolvers<(message: ServerMessage) => void>();
   await page.addInitScript(
     ([key, pass]) => localStorage.setItem(key!, pass!),

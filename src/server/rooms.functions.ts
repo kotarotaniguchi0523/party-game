@@ -1,7 +1,8 @@
 import { notFound } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import * as v from "valibot";
-import { JoinRoomInputSchema, type JoinRoomResult, type RoomPeek } from "../shared/protocol";
+import { JoinRoomInputSchema } from "../shared/protocol";
+import type { JoinRoomResult, RoomPeek } from "../shared/protocol";
 import { RoomCodeSchema, SettingsSchema } from "../shared/rules";
 import { roomOf } from "./room.server";
 

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
+import type { JSX } from "react";
 import type { WinTier } from "../client/atoms";
 import { centerOf, prefersReducedMotion } from "../client/dom";
 import { bindEffect, runEffect } from "../client/effects/runner";
@@ -19,7 +20,7 @@ const JINGLE: Record<Exclude<WinTier, "none">, [number, number]> = {
  * PixiJS は初めて要るときに読み込む。canvas はタップを通すので、下の文字やボタンを押せる。どこかをタップしたら早送りする。
  * 読み込めない、描けない、画面を離れた、のどれでも、残高は増えたあとの額で終わる。
  */
-export function CoinRain({ tier, paid }: { tier: WinTier; paid: number }) {
+export function CoinRain({ tier, paid }: { tier: WinTier; paid: number }): JSX.Element {
   const host = useRef<HTMLDivElement>(null);
   // 開示の前の額を見せてから数え上げるので、描いた直後（画面に出る前）に始める
   useLayoutEffect(() => {
@@ -47,7 +48,7 @@ export function CoinRain({ tier, paid }: { tier: WinTier; paid: number }) {
     };
     const effect = runEffect(
       `hit-${tier}`,
-      () => import("../client/effects/hit").then(({ hitScene }) => hitScene(layer, tier, target)),
+      async () => import("../client/effects/hit").then(async ({ hitScene }) => hitScene(layer, tier, target)),
       () => credit(1),
     );
     const unbind = bindEffect(effect, stopSound);

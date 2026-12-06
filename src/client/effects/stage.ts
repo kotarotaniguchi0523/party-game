@@ -5,7 +5,8 @@
  * context lost を1か所で受けて、演出を終わらせる（止まった canvas を残さない）ため。
  * 画面を隠すと requestAnimationFrame は止まり、戻ったあとの1コマも長さを `MAX_STEP_MS` で抑える。
  */
-import { Application, Assets, ParticleContainer, type Particle, type Texture } from "pixi.js";
+import { Application, Assets, ParticleContainer } from "pixi.js";
+import type { Particle, Texture } from "pixi.js";
 import type { Scene } from "./runner";
 
 /** 1コマで進める時間の上限。止まっていたあとに、まとめて進めて飛ばない。 */
@@ -14,13 +15,29 @@ const MAX_STEP_MS = 50;
 const SLOW_FRAMES = 20;
 const SLOW_FRAME_MS = 24;
 
+/** 演出の canvas。`particles` で粒の層を足し、`scene` で runner.ts が流せる演出にする。 */
+type EffectStage = {
+  app: Application;
+  /** `urls` の順の絵。 */
+  textures: Texture[];
+  particles: (layerTexture: Texture) => ParticleContainer<Particle>;
+  scene: (parts: SceneParts) => Scene;
+};
+/** 演出の中身。`step` は毎コマ呼び、`finish` は早送り。`particles` と `kept()` は計測の記録に添える粒の数。 */
+type SceneParts = {
+  particles: number;
+  step: (ms: number, slow: boolean) => boolean;
+  finish: () => void;
+  kept: () => number;
+};
+
 /**
  * `urls` の絵を読み込んでから、画面いっぱいの透明な canvas を `host` に置く。絵を読めない、描けない端末では例外になる
  * （呼ぶ側は演出なしで続ける）。絵を先に読むので、読めなかったときに canvas と WebGL の context が残らない。
  */
-export async function openStage(host: HTMLElement, urls: readonly string[]) {
+export async function openStage(host: HTMLElement, urls: readonly string[]): Promise<EffectStage> {
   // 絵は Assets が持ち続け、次の演出でも使い回す
-  const textures = await Promise.all(urls.map((url) => Assets.load<Texture>(url)));
+  const textures = await Promise.all(urls.map(async (url) => Assets.load<Texture>(url)));
   const app = new Application();
   await app.init({
     // PixiJS は Window を受ける（globalThis の型は Window にならない）
@@ -62,10 +79,14 @@ export async function openStage(host: HTMLElement, urls: readonly string[]) {
       const slow = times.length === SLOW_FRAMES && times.reduce((a, b) => a + b) / SLOW_FRAMES > SLOW_FRAME_MS;
       if (slow) times.length = 0;
       try {
-        if (!step(ms, slow)) return stop();
+        if (!step(ms, slow)) {
+          stop();
+          return;
+        }
         app.render();
       } catch {
-        return stop();
+        stop();
+        return;
       }
       frame = requestAnimationFrame(tick);
     };
@@ -94,17 +115,7 @@ export async function openStage(host: HTMLElement, urls: readonly string[]) {
      * runner.ts で流せる演出にする。`step` は毎コマ呼び、`finish` は早送り。
      * 計測の記録には、最初の粒の数 `particles` と、片付けるときに残っていた粒の数 `kept()` を添える。
      */
-    scene({
-      particles,
-      step,
-      finish,
-      kept,
-    }: {
-      particles: number;
-      step: (ms: number, slow: boolean) => boolean;
-      finish: () => void;
-      kept: () => number;
-    }): Scene {
+    scene({ particles, step, finish, kept }) {
       const info = { particles, kept: particles, renderer: app.renderer.name };
       return {
         info,

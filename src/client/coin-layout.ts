@@ -9,7 +9,8 @@
  *
  * 長さの単位は金貨の直径。x は端から内へ（金貨の真ん中）、y は山の足もとから上へ。
  */
-import { CHIP_SHAPE, chipHeight, noise, round, type Denom } from "./chip-layout";
+import { CHIP_SHAPE, chipHeight, noise, round } from "./chip-layout";
+import type { Denom } from "./chip-layout";
 
 /**
  * 金貨の絵の形（px）。幅、斜めから見た上の面の楕円の高さ、1枚の厚み。coin-tilt は高さ face + thickness、
@@ -30,7 +31,7 @@ export type HoardItem = { key: string; x: number; y: number; rotation: number } 
 /** 片側の山。`z` が大きいものほど奥で、先に描く（items はその順）。 */
 export type Hoard = { items: (HoardItem & { z: number })[]; height: number };
 /** n 枚の柱の高さ（金貨の直径が単位）。 */
-export const pillarHeight = (n: number) => (COIN_VIEW.face + n * COIN_VIEW.thickness) / COIN_VIEW.width;
+export const pillarHeight = (n: number): number => (COIN_VIEW.face + n * COIN_VIEW.thickness) / COIN_VIEW.width;
 
 /** 片側の山。`level` は 1〜HOARD_MAX（0 なら何も置かない）。 */
 export function layoutHoard(seed: string, level: number): Hoard {
@@ -90,27 +91,27 @@ export function layoutHoard(seed: string, level: number): Hoard {
   const { size: w, edge } = CHIP_SHAPE[denom];
   const h = round(chipHeight(denom));
   const stacks = size >= 4 ? 2 : size >= 2 ? 1 : 0;
-  for (let k = 0; k < stacks; k++) {
-    const [a] = rnd(`chips${k}`);
-    const x = round(k === 0 ? 0.45 + a * 0.3 : inner - 0.2 + a * 0.3);
-    for (let i = 0; i < size + 1 - k * 2; i++) {
-      const [, turn] = rnd(`k${k}:${i}`);
+  for (let stack = 0; stack < stacks; stack++) {
+    const [a] = rnd(`chips${stack}`);
+    const x = round(stack === 0 ? 0.45 + a * 0.3 : inner - 0.2 + a * 0.3);
+    for (let i = 0; i < size + 1 - stack * 2; i++) {
+      const [, turn] = rnd(`k${stack}:${i}`);
       items.push({
-        key: `k${k}:${i}`,
+        key: `k${stack}:${i}`,
         kind: "chip",
         denom,
         w,
         h,
         x: round(x + (turn - 0.5) * 0.08),
-        y: round(-0.1 + k * 0.05 + i * edge),
-        z: -0.2 + k * 0.05,
+        y: round(-0.1 + stack * 0.05 + i * edge),
+        z: -0.2 + stack * 0.05,
         rotation: round((turn - 0.5) * 8),
       });
     }
   }
 
   // 奥から描く。同じ奥行きなら置いた順（チップは下から）。並べ替えは順を保つ
-  const sorted = items.toSorted((p, q) => q.z - p.z);
+  const sorted = items.toSorted((left, right) => right.z - left.z);
   const height = Math.max(...items.map((item) => item.y + (item.kind === "pillar" ? pillarHeight(item.n) : 1)));
   return { items: sorted, height: round(height) };
 }

@@ -1,13 +1,8 @@
-import {
-  initialTransition,
-  isUnhandled,
-  transition,
-  type EventFromLogic,
-  type Snapshot,
-  type SnapshotFrom,
-} from "xstate";
+import { initialTransition, isUnhandled, transition } from "xstate";
+import type { EventFromLogic, Snapshot, SnapshotFrom } from "xstate";
 import { restoreActor } from "xstate/persist";
-import { datasetOf, songOf, withoutAnswers, type Dataset } from "../shared/dataset";
+import { datasetOf, songOf, withoutAnswers } from "../shared/dataset";
+import type { Dataset } from "../shared/dataset";
 import type {
   AdminAction,
   AdminRejectReason,
@@ -19,9 +14,11 @@ import type {
   RoomView,
   ServerMessage,
 } from "../shared/protocol";
-import { GRACE_MS, MAX_MEMBERS, type Settings } from "../shared/rules";
+import { GRACE_MS, MAX_MEMBERS } from "../shared/rules";
+import type { Settings } from "../shared/rules";
 import { demoMachine } from "./demo-machine";
-import { createRoomMachine, finalStats, type RoomMachine } from "./room-machine";
+import { createRoomMachine, finalStats } from "./room-machine";
+import type { RoomMachine } from "./room-machine";
 
 /** これだけ操作がなければ、同じ部屋番号を新しいルームに使ってよい。 */
 const STALE_MS = 12 * 60 * 60 * 1000;
@@ -182,24 +179,24 @@ export class RoomCore {
   }
 
   view(): RoomView {
-    const c = this.room.context;
+    const { context } = this.room;
     return {
-      code: c.code,
+      code: context.code,
       version: this.version,
       phase: this.phase,
-      settings: c.settings,
-      teams: c.teams.map((t) => ({ ...t, coins: c.coins[t.id] ?? 0 })),
-      members: c.members,
-      artistId: c.artistId,
-      songId: c.songId,
-      played: c.rounds.length,
-      playedSongIds: c.rounds.filter((r) => r.artistId === c.artistId).map((r) => r.songId),
-      deadline: c.deadline,
-      bets: c.bets,
+      settings: context.settings,
+      teams: context.teams.map((t) => ({ ...t, coins: context.coins[t.id] ?? 0 })),
+      members: context.members,
+      artistId: context.artistId,
+      songId: context.songId,
+      played: context.rounds.length,
+      playedSongIds: context.rounds.filter((r) => r.artistId === context.artistId).map((r) => r.songId),
+      deadline: context.deadline,
+      bets: context.bets,
       answers: this.room.matches("revealed")
-        ? songOf(datasetOf(this.deps.datasets, c.artistId), c.songId)!.answers
+        ? songOf(datasetOf(this.deps.datasets, context.artistId), context.songId)!.answers
         : null,
-      final: this.phase === "finished" || this.phase === "closed" ? finalStats(c.rounds) : null,
+      final: this.phase === "finished" || this.phase === "closed" ? finalStats(context.rounds) : null,
       demo: this.demo && { phase: this.demo.value, coins: this.demo.context.coins, bets: this.demo.context.bets },
     };
   }
@@ -208,7 +205,7 @@ export class RoomCore {
     const { teams, members } = this.room.context;
     return {
       phase: this.phase,
-      teams: teams.map((t) => ({ ...t, memberCount: members.filter((m) => m.teamId === t.id).length })),
+      teams: teams.map((t) => ({ ...t, memberCount: members.filter((member) => member.teamId === t.id).length })),
     };
   }
 
@@ -279,7 +276,7 @@ export class RoomCore {
 
   /** 締切時刻 + 猶予を過ぎていれば締める。アラームからも呼び、操作はすべてこれを通ってから処理する。 */
   deadline(): Outgoing[] {
-    const pending = this.pending;
+    const { pending } = this;
     this.pending = [];
     const at = this.alarmAt();
     const now = this.deps.now();
@@ -308,11 +305,11 @@ export class RoomCore {
     const reply = (out: ServerMessage): Outgoing[] => [{ to: { memberId }, message: out }];
     const demo = this.demo !== null;
     const before = (this.demo ?? this.room).context;
-    const { teamId } = this.room.context.members.find((m) => m.id === memberId)!;
+    const { teamId } = this.room.context.members.find((member) => member.id === memberId)!;
     // 同じ操作番号のチップがもう置かれていたら、置き直さずに同じ結果を返す。ほかの端末のチップと同じ番号は断る
-    const bet = message.type === "bet.place" && before.bets.find((b) => b.opId === message.opId);
-    if (bet && bet.memberId !== memberId) return reply(rejected(message.opId, "invalid"));
-    if (bet) return reply(applied({ kind: "place", bet }, bet.teamId, before.coins, demo));
+    const bet = message.type === "bet.place" ? before.bets.find((b) => b.opId === message.opId) : undefined;
+    if (bet !== undefined && bet.memberId !== memberId) return reply(rejected(message.opId, "invalid"));
+    if (bet !== undefined) return reply(applied({ kind: "place", bet }, bet.teamId, before.coins, demo));
     const event = { ...message, memberId, teamId };
     // 機械が理由を付けて断ったら、その理由を返す
     const checked = this.demo ? this.demo.check(event) : this.room.check(event);
@@ -370,7 +367,9 @@ export class RoomCore {
         // デモ中に増えたチームにも練習用のコインを配る（デモを開いていなければ何もしない）
         if (action.kind === "addTeam") this.stepDemo({ type: "addTeam", teamId: this.room.context.teams.at(-1)!.id });
         // 局面か歌手が変わったときだけ版番号を上げる。設定やチームの追加では、ほかの司会者の操作を古くしない
-        if (this.room.value !== before.value || this.room.context.artistId !== before.context.artistId) this.version++;
+        if (this.room.value !== before.value || this.room.context.artistId !== before.context.artistId) {
+          this.version += 1;
+        }
       }
     }
     // 送った人が次の操作を送れるよう、結果の局面のあとに受け付けたことを返す

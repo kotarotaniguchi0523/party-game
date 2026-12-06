@@ -1,5 +1,6 @@
 import { useServerFn } from "@tanstack/react-start";
-import { useState, useTransition, type ReactNode } from "react";
+import { useState, useTransition } from "react";
+import type { JSX, ReactNode } from "react";
 import { Button, Form, Label, RadioGroup } from "react-aria-components";
 import * as v from "valibot";
 import { unlockAudio } from "../client/effects/sound";
@@ -24,7 +25,7 @@ const JOIN_ERROR: Record<Extract<JoinRoomResult, { error: string }>["error"], st
 type Props = { code: string; room: RoomPeek; onJoined: (pass: Pass) => Promise<void>; onRefresh: () => Promise<void> };
 
 /** 参加証がない端末の入口。のぞいたルームのチームから、ニックネームとチームを選んで入る。 */
-export function JoinForm({ code, room, onJoined, onRefresh }: Props) {
+export function JoinForm({ code, room, onJoined, onRefresh }: Props): JSX.Element {
   // 終わったルームは「もう一度遊ぶ」でロビーに戻れるので、のぞき直せるようにしておく
   if (room.phase !== "lobby") {
     return (
@@ -38,7 +39,7 @@ export function JoinForm({ code, room, onJoined, onRefresh }: Props) {
 }
 
 /** 先に進めないときの知らせ。そこからどうするかのボタンは呼ぶ側が渡す。 */
-export function Stop({ text, children }: { text: string; children: ReactNode }) {
+export function Stop({ text, children }: { text: string; children: ReactNode }): JSX.Element {
   return (
     <div className="stop">
       <p role="alert">{text}</p>
@@ -48,7 +49,7 @@ export function Stop({ text, children }: { text: string; children: ReactNode }) 
 }
 
 /** トップへ戻るリンク。先に進めないときの知らせに添える。 */
-export function HomeLink() {
+export function HomeLink(): JSX.Element {
   return (
     <ButtonLink to="/" className="button plain">
       トップへ戻る
@@ -57,7 +58,7 @@ export function HomeLink() {
 }
 
 /** 読み込み直しのボタン。読み込み直しが済むまで、押したことを見せて待たせる。 */
-export function Retry({ onRetry, children }: { onRetry: () => Promise<void>; children: ReactNode }) {
+export function Retry({ onRetry, children }: { onRetry: () => Promise<void>; children: ReactNode }): JSX.Element {
   const [retrying, startRetrying] = useTransition();
   return (
     <Button className="button plain" isPending={retrying} onPress={() => startRetrying(onRetry)}>
@@ -86,7 +87,10 @@ function Fields({ code, room, onJoined, onRefresh }: Props) {
           setError(null);
           try {
             const result = await join({ data: { code, nickname, teamId } });
-            if (!("error" in result)) return await onJoined(result.pass);
+            if (!("error" in result)) {
+              await onJoined(result.pass);
+              return;
+            }
             setError(JOIN_ERROR[result.error]);
             // 断られたのは、のぞいたときから様子が変わったため。チームと局面を取り直す
             await onRefresh();

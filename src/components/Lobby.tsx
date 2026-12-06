@@ -1,6 +1,7 @@
 import { useAtomValue, useSetAtom } from "jotai/react";
 import { Button, DialogTrigger, Form, Heading, RadioGroup } from "react-aria-components";
 import { useState } from "react";
+import type { JSX } from "react";
 import * as v from "valibot";
 import * as atoms from "../client/atoms";
 import { NicknameSchema } from "../shared/rules";
@@ -11,7 +12,7 @@ import { NicknameField, TeamRadio } from "./MemberFields";
 import { formatCoins } from "./team";
 
 /** S3 ロビー。部屋番号、チームとメンバー、いまの設定。チームとニックネームはここでだけ変えられる。 */
-export function Lobby() {
+export function Lobby(): JSX.Element {
   const view = useAtomValue(atoms.snapshot)!;
   const me = useAtomValue(atoms.me);
   const hostMode = useAtomValue(atoms.hostMode);
@@ -67,7 +68,7 @@ export function Lobby() {
 }
 
 /** チームとニックネームの変更。ロビーと、ロビーから開いたデモで出す。切れているあいだの変更は届かないので押せない。 */
-export function MemberButtons() {
+export function MemberButtons(): JSX.Element {
   return (
     <>
       <ChangeTeam />

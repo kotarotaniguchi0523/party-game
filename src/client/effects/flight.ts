@@ -1,5 +1,5 @@
 import type { Chip } from "../../shared/rules";
-import { SHOWN, type Denom } from "../chip-layout";
+import { SHOWN } from "../chip-layout";
 import { centerOf, prefersReducedMotion } from "../dom";
 import { duration, easing, length } from "../tokens";
 import { playChip } from "./sound";
@@ -8,7 +8,7 @@ import { playChip } from "./sound";
  * 額面ごとに飛ばすチップの枚数は、山に積んで見せる絵の枚数（chip-layout.ts の SHOWN）と同じ。額が大きいほど多く、
  * 間を空けて続けて飛ばし、1枚ずつ積まれていくように見せる。いちばん大きい 500 の6枚でも、最後の1枚が 0.7 秒ほどで着く。
  */
-const flightChips = (amount: number) => SHOWN[amount as Denom] ?? 1;
+const flightChips = (amount: number) => (SHOWN as Partial<Record<number, number>>)[amount] ?? 1;
 /** 山のチップが着いたときの弾み。山の子の置き場所は styles の translate なので、transform で重ねる。 */
 const SETTLE: Keyframe[] = [
   { opacity: 0, transform: "translateY(-6px) scale(1.15, 0.8)" },
@@ -17,7 +17,7 @@ const SETTLE: Keyframe[] = [
 ];
 
 /** 賭けたチップの飛び終わり。却下されたチップは、飛び終わってから手元へ戻す。 */
-const inFlight = new Map<string, Promise<void>>();
+const inFlight = new Map<string, Promise<unknown>>();
 
 /**
  * チップを `count` 枚、少しずつ間を空けて弧を描いて飛ばす。要素を足して Web Animations で動かし、着いたら沈めて消す。
@@ -36,7 +36,7 @@ function fly(from: Element, to: Element, amount: number, volume: number) {
   const stagger = duration("--dur-chip-stagger");
   const [rise, fall] = [easing("--ease-throw"), easing("--ease-fall")];
   const count = flightChips(amount);
-  const flights = Array.from({ length: count }, (_, i) => {
+  const flights = Array.from({ length: count }, async (_, i) => {
     const outer = document.createElement("div");
     const chip = document.createElement("div");
     outer.className = "flying";
@@ -56,14 +56,16 @@ function fly(from: Element, to: Element, amount: number, volume: number) {
         ],
         timing,
       )
-      .finished.then(() => {
+      .finished.then(async () => {
         playChip(volume);
         return outer.animate([{ opacity: 1 }, { opacity: 0, scale: "0.8" }], 90).finished;
       })
-      .catch(() => {});
+      .catch(() => {
+        // 要素を消して取り消された動き（finished が AbortError になる）は、何もしない
+      });
     return done.then(() => outer.remove());
   });
-  return { firstAt: time, stagger, count, landed: Promise.all(flights).then(() => undefined) };
+  return { firstAt: time, stagger, count, landed: Promise.all(flights) };
 }
 
 /** カードの山の、自チームの次のチップが積まれる場所（まだ山がなければ、最初のチップが立つ列の足もと。ChipPile）。 */
@@ -73,10 +75,13 @@ const landingOf = (card: Element) => card.querySelector(".pile-land");
  * 置いたチップ（`opId`）をトレイから自チームの山へ飛ばす。山に積む絵は、飛んだチップが1枚着くたびに1枚ずつ弾んで現れる。
  * 呼ぶのはチップを置いた直後（山にはまだ描かれていない）。
  */
-export function flyBet(card: Element, opId: string, amount: Chip) {
+export function flyBet(card: Element, opId: string, amount: Chip): void {
   const from = document.querySelector(".chip[data-selected]");
   const to = landingOf(card);
-  if (prefersReducedMotion() || !from || !to) return playChip();
+  if (prefersReducedMotion() || !from || !to) {
+    playChip();
+    return;
+  }
   const start = performance.now();
   const settle = {
     duration: duration("--dur-chip-settle"),
@@ -88,9 +93,9 @@ export function flyBet(card: Element, opId: string, amount: Chip) {
   // 山のチップ（額面の枚数の絵）は、このあとの描画で足される。描かれた次のコマで、1枚ずつ飛んだチップが着くまで隠す
   requestAnimationFrame(() => {
     const late = performance.now() - start;
-    card.querySelectorAll(`.pile-chip[data-key="${opId}"]`).forEach((chip, i) => {
+    for (const [i, chip] of card.querySelectorAll(`.pile-chip[data-key="${opId}"]`).entries()) {
       chip.animate(SETTLE, { ...settle, delay: Math.max(0, firstAt + i * stagger - late) });
-    });
+    }
   });
   void landed.then(() => {
     inFlight.delete(opId);
@@ -102,7 +107,7 @@ export function flyBet(card: Element, opId: string, amount: Chip) {
  * カードの上のチップを手元（トレイの同じ額面のチップ）へ飛ばして戻す。取り消し、却下、つなぎ直しで届いていなかったとき。
  * まだ飛んでいる途中なら、着いてから戻す。
  */
-export function flyBack({ opId, wordId, amount }: { opId: string; wordId: string; amount: number }) {
+export function flyBack({ opId, wordId, amount }: { opId: string; wordId: string; amount: number }): void {
   void (inFlight.get(opId) ?? Promise.resolve()).then(() => {
     const card = document.querySelector(`[data-word="${wordId}"]`);
     const from = card && landingOf(card);

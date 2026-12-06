@@ -1,23 +1,24 @@
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
-import { basename, join } from "node:path";
-import { checkDataset, type Dataset, type DatasetCheck } from "../src/shared/dataset.ts";
+import path from "node:path";
+import { checkDataset } from "../src/shared/dataset.ts";
+import type { Dataset, DatasetCheck } from "../src/shared/dataset.ts";
 
 /** ビルドに入れるデータセットの置き場所。`pull-data` が Workers KV の中身で置き換える。 */
 export const DATA_DIR = "src/data";
 
 /** JSON ファイル1つを検査する。ファイル名は `{歌手のID}.json` にそろえる。 */
-export function checkFile(path: string): DatasetCheck {
+export function checkFile(file: string): DatasetCheck {
   let input: unknown;
   try {
-    input = JSON.parse(readFileSync(path, "utf8"));
+    input = JSON.parse(readFileSync(file, "utf8"));
   } catch (error) {
     return { ok: false, issues: [`JSON として読めません（${(error as Error).message}）`] };
   }
   const result = checkDataset(input);
   if (!result.ok) return result;
   const expected = `${result.dataset.artist.id}.json`;
-  if (basename(path) !== expected) return { ok: false, issues: [`ファイル名を ${expected} にしてください`] };
+  if (path.basename(file) !== expected) return { ok: false, issues: [`ファイル名を ${expected} にしてください`] };
   return result;
 }
 
@@ -26,7 +27,7 @@ export function loadDatasets(dir: string): { files: string[]; datasets: Dataset[
   const files = readdirSync(dir)
     .filter((name) => name.endsWith(".json"))
     .toSorted()
-    .map((name) => join(dir, name));
+    .map((name) => path.join(dir, name));
   const datasets: Dataset[] = [];
   const problems: string[] = [];
   for (const file of files) {

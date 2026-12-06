@@ -1,5 +1,6 @@
 import { useAtomValue, useSetAtom } from "jotai/react";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
+import type { JSX, ReactNode } from "react";
 import {
   Button,
   Dialog,
@@ -17,11 +18,20 @@ import type { AdminAction, Stage } from "../shared/protocol";
 import { MAX_TEAMS, songsLeft } from "../shared/rules";
 import { SettingsFields } from "./SettingsFields";
 
+const WATCH: ReadonlySet<Stage> = new Set([
+  "betting",
+  "revealed",
+  "finished",
+  "closed",
+  "practicing",
+  "practiceRevealed",
+]);
+
 /**
  * S5 司会者モード。盤面とは色を変えた、下から出るシート。チップの列と離して上の帯のボタンから開く。
  * いまの局面で使える操作だけを出す（設計の 6.6）。
  */
-export function HostSheet() {
+export function HostSheet(): JSX.Element {
   const stage = useAtomValue(atoms.stage)!;
   const version = useAtomValue(atoms.version);
   const [open, setOpen] = useState(false);
@@ -51,15 +61,6 @@ export function HostSheet() {
     </DialogTrigger>
   );
 }
-
-const WATCH: ReadonlySet<Stage> = new Set([
-  "betting",
-  "revealed",
-  "finished",
-  "closed",
-  "practicing",
-  "practiceRevealed",
-]);
 
 type ActProps = {
   action: AdminAction;
@@ -281,12 +282,13 @@ function SongPicker({ kind, label }: { kind: "showTitle" | "nextSong"; label: st
 }
 
 function Songs({ dataset, kind, label }: { dataset: Dataset; kind: "showTitle" | "nextSong"; label: string }) {
-  const songs = dataset.songs;
+  const { songs } = dataset;
   const playedSongIds = useAtomValue(atoms.playedSongIds)!;
   const [songId, setSongId] = useState<string | null>(null);
   const played = new Set(playedSongIds);
-  if (songs.every((song) => played.has(song.id)))
+  if (songs.every((song) => played.has(song.id))) {
     return <p className="sheet-note">この歌手の曲はすべて流しました。歌手を変えるか、終了してください。</p>;
+  }
   const chosen = songId !== null && !played.has(songId);
   return (
     <>

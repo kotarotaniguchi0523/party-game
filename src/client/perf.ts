@@ -24,17 +24,17 @@ function statsOf(intervals: number[]): Stats {
   const frames = intervals.filter((ms) => ms < HIDDEN_MS);
   const total = frames.reduce((sum, ms) => sum + ms, 0);
   const sorted = frames.toSorted((a, b) => b - a);
-  const slowest = sorted[Math.floor(sorted.length / 100)] ?? NaN;
+  const slowest = sorted[Math.floor(sorted.length / 100)] ?? Number.NaN;
   return {
     fps: (frames.length * 1000) / total,
     low: 1000 / slowest,
-    longest: sorted[0] ?? NaN,
+    longest: sorted[0] ?? Number.NaN,
     dropped: frames.reduce((sum, ms) => sum + Math.max(0, Math.round(ms / FRAME_MS) - 1), 0),
     frames: frames.length,
   };
 }
 
-export function startPerf() {
+export function startPerf(): () => void {
   const times: number[] = [];
   const gaps: number[] = [];
   const runs: string[] = [];
@@ -65,7 +65,7 @@ export function startPerf() {
     let low = 0;
     let high = times.length;
     while (low < high) {
-      const mid = (low + high) >> 1;
+      const mid = Math.floor((low + high) / 2);
       if (before(times[mid]!)) low = mid + 1;
       else high = mid;
     }
@@ -92,19 +92,18 @@ export function startPerf() {
   });
 
   const observer = new PerformanceObserver((entries) => {
-    for (const entry of entries.getEntries()) {
-      if (!entry.name.startsWith("effect:")) continue;
+    for (const entry of entries.getEntries().filter((each) => each.name.startsWith("effect:"))) {
       const detail = ((entry as PerformanceMeasure).detail ?? {}) as Detail;
-      if (detail.renderer && detail.renderer !== "dom") renderer = detail.renderer;
-      const s = statsOf(between(entry.startTime, entry.startTime + entry.duration));
+      if (detail.renderer && detail.renderer !== "dom") ({ renderer } = detail);
+      const stats = statsOf(between(entry.startTime, entry.startTime + entry.duration));
       const particles = detail.particles === detail.kept ? `${detail.particles}` : `${detail.particles}→${detail.kept}`;
       runs.push(
         [
           entry.name.slice("effect:".length),
-          fixed(s.fps),
-          fixed(s.low),
-          fixed(s.longest),
-          s.dropped,
+          fixed(stats.fps),
+          fixed(stats.low),
+          fixed(stats.longest),
+          stats.dropped,
           particles,
           detail.renderer ?? "-",
         ].join(" | "),
@@ -119,8 +118,8 @@ export function startPerf() {
 
   const tick = setInterval(() => {
     const now = performance.now();
-    const s = statsOf(between(now - 1000, now));
-    live.textContent = `${fixed(s.fps, 0)}fps 最長${fixed(s.longest, 0)}ms 落ち${s.dropped} DPR${devicePixelRatio} ${renderer}`;
+    const stats = statsOf(between(now - 1000, now));
+    live.textContent = `${fixed(stats.fps, 0)}fps 最長${fixed(stats.longest, 0)}ms 落ち${stats.dropped} DPR${devicePixelRatio} ${renderer}`;
   }, 500);
 
   panel.addEventListener("click", (event) => {
@@ -132,7 +131,11 @@ export function startPerf() {
     text.value = summary();
     if (button?.dataset.copy === undefined) return;
     // http の端末（LAN の開発サーバー）では Clipboard API が使えない。欄を選んでおき、手で写せるようにする
-    navigator.clipboard?.writeText(text.value).catch(() => {});
+    // 安全でない接続（http）の端末には navigator.clipboard がない（DOM の型はいつもあるとしている）
+    // oxlint-disable-next-line typescript/no-unnecessary-condition
+    navigator.clipboard?.writeText(text.value).catch(() => {
+      // 写せなくても、欄は選んである
+    });
     text.select();
   });
 

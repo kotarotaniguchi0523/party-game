@@ -1,5 +1,6 @@
 import { useAtomValue } from "jotai/react";
-import { ViewTransition, type ReactNode } from "react";
+import { ViewTransition } from "react";
+import type { JSX } from "react";
 import * as atoms from "../client/atoms";
 import type { Stage } from "../shared/protocol";
 import { ChipTray } from "./ChipTray";
@@ -22,7 +23,7 @@ const NOTE: Partial<Record<Stage, string>> = {
  * S4 盤面。曲を待つ、曲名を表示、BET受付中、BET受付終了、デモで見た目だけが変わる。
  * 見るものは上、押すもの（チップ）は下に置く。
  */
-export function Board() {
+export function Board(): JSX.Element {
   const stage = useAtomValue(atoms.stage)!;
   // ロビーから開いたデモのあいだも、チームとニックネームは変えられる
   const phase = useAtomValue(atoms.phase);
@@ -75,7 +76,7 @@ function SongHeading({
   demo: boolean;
   title?: string;
   artist?: string;
-  children: ReactNode;
+  children: string | undefined;
 }) {
   return (
     <header className="song">
@@ -88,7 +89,7 @@ function SongHeading({
   );
 }
 
-export function CardGrid({ answers, live }: { answers?: string[]; live: boolean }) {
+export function CardGrid({ answers, live }: { answers?: string[]; live: boolean }): JSX.Element {
   const board = useAtomValue(atoms.board);
   // 自チーム（チップが飛んでいく先の山）は、カードごとに読まずにここで1回だけ読んで渡す
   const myTeamId = useAtomValue(atoms.me)?.teamId;

@@ -2,7 +2,8 @@
  * 経路の振る舞い（部屋番号の確かめ、?perf=1、トップからの参加）。画面は撮らない。
  * 参加の流れだけは開発サーバーの本物のルーム（Durable Object）を使い、ほかは e2e/fixtures.ts の偽のサーバーにつなぐ。
  */
-import { expect, test, type Browser } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Browser } from "@playwright/test";
 import { CODE, openRoom, viewOf } from "./fixtures";
 
 test("4桁の数字でない部屋番号は「ルームが見つかりません」を出す", async ({ page }) => {

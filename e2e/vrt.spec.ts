@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { openRoom, viewOf } from "./fixtures";
 
 const WIDTHS = [360, 390, 430];
@@ -6,7 +7,7 @@ const TEAMS = [3, 8];
 const HEIGHT = 844;
 
 /** 撮るたびに変わるもの（残り時間）は隠す。 */
-const shoot = (page: Page, name: string) =>
+const shoot = async (page: Page, name: string) =>
   expect(page).toHaveScreenshot(`${name}.png`, { fullPage: true, mask: [page.locator(".timer")] });
 
 for (const width of WIDTHS) {

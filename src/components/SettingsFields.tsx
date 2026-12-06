@@ -1,10 +1,12 @@
+import type { JSX } from "react";
 import { Label, Radio, RadioGroup } from "react-aria-components";
-import { BET_SECONDS, INITIAL_COINS, SONG_COUNTS, type Settings } from "../shared/rules";
+import { BET_SECONDS, INITIAL_COINS, SONG_COUNTS } from "../shared/rules";
+import type { Settings } from "../shared/rules";
 
 type Props = { value: Settings; onChange: (change: Partial<Settings>) => void; isDisabled?: boolean };
 
 /** ゲーム設定の3つ（初期コイン、曲数、制限時間）。変えた項目だけを知らせる。S2 と、ロビーの司会者モードで使う。 */
-export function SettingsFields({ value, onChange, isDisabled }: Props) {
+export function SettingsFields({ value, onChange, isDisabled }: Props): JSX.Element {
   return (
     <div className="settings">
       <Choice

@@ -35,7 +35,8 @@ export async function serverFnRejection(request: Request, env: Env, log: Log): P
 export async function rateLimited(request: Request, env: Env, log: Log): Promise<boolean> {
   try {
     const key = request.headers.get("cf-connecting-ip") ?? "unknown";
-    return !(await env.API_RATE_LIMITER.limit({ key })).success;
+    const { success } = await env.API_RATE_LIMITER.limit({ key });
+    return !success;
   } catch (error) {
     log.warn("rate limiter unavailable", { error: String(error) });
     return false;

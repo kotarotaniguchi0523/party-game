@@ -35,7 +35,7 @@ export const CHIP_SHAPE: Record<Denom, { size: number; edge: number }> = {
 };
 export const FACE_RATIO = 0.5;
 /** 斜め上から見たチップ1枚の高さ（上の面の楕円と縁の厚み）。`scale` は列の数で縮めた大きさ。 */
-export const chipHeight = (denom: Denom, scale = 1) =>
+export const chipHeight = (denom: Denom, scale = 1): number =>
   (CHIP_SHAPE[denom].size * FACE_RATIO + CHIP_SHAPE[denom].edge) * scale;
 
 /** 1枚のチップ（1回の賭け）を、何枚の絵を重ねて見せるか。飛ぶチップの数も同じ（effects/flight.ts）。 */
@@ -137,37 +137,42 @@ const shownCount = (stack: readonly Stacked[]) => stack.reduce((sum, chip) => su
 function colourUp(stack: Stacked[]): boolean {
   for (const denom of DENOMS) {
     const rule = COLOUR_UP[denom];
-    if (!rule) continue;
     const picked: number[] = [];
-    stack.forEach((chip, i) => {
-      if (chip.denom === denom && !chip.pending && picked.length < rule.count) picked.push(i);
-    });
-    if (picked.length < rule.count) continue;
-    // 両替したチップは、いちばん古いチップのあった段に置く
-    const [first, ...rest] = picked as [number, ...number[]];
-    stack[first] = { key: `${stack[first]!.key}>${rule.to}`, denom: rule.to, pending: false };
-    for (const i of rest.toReversed()) stack.splice(i, 1);
-    return true;
+    for (const [i, chip] of stack.entries()) {
+      if (rule && chip.denom === denom && !chip.pending && picked.length < rule.count) picked.push(i);
+    }
+    if (rule && picked.length >= rule.count) {
+      // 両替したチップは、いちばん古いチップのあった段に置く
+      const [first, ...rest] = picked as [number, ...number[]];
+      stack[first] = { key: `${stack[first]!.key}>${rule.to}`, denom: rule.to, pending: false };
+      for (const i of rest.toReversed()) stack.splice(i, 1);
+      return true;
+    }
   }
   return false;
 }
 
 /** 文字列から決まる 0〜1 の数を2つ（FNV-1a）。 */
 export function noise(text: string): [number, number] {
-  let hash = 0x811c9dc5;
+  let hash = 0x81_1c_9d_c5;
   // UTF-16 の単位ごとに混ぜる。codePointAt だとサロゲートペアを2回数え、置き場所が今と変わる
-  // oxlint-disable-next-line unicorn/prefer-code-point
-  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
-  return [(hash & 0xffff) / 0xffff, (hash >>> 16) / 0xffff];
+  // FNV-1a は 32 ビットの整数の排他的論理和で混ぜ、下と上の 16 ビットを取り出す（ビット演算が式そのもの）
+  // oxlint-disable-next-line unicorn/prefer-code-point, eslint/no-bitwise
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01_00_01_93);
+  // oxlint-disable-next-line eslint/no-bitwise
+  return [(hash & 0xff_ff) / 0xff_ff, (hash >>> 16) / 0xff_ff];
 }
 
 /** 置き場所を小数3桁に丸める（同じ入力で同じ数にし、styles に渡す文字を短くする）。 */
-export const round = (value: number) => Math.round(value * 1000) / 1000;
+export const round = (value: number): number => Math.round(value * 1000) / 1000;
 
 /**
  * カード1枚に置かれたチップ（置いた順）を、描く順に並べた置き場所にする。
  * `landingTeam` を渡すと、そのチームの次のチップが積まれる場所（`landing`）も返す。
  */
+// 積む、列に分ける、散らす、目印を置く、を上から順に1つの関数で書く。割ると、前の段で決めた値（縮め方、列の位置）を
+// 次の段へ引数で渡し直すことになり、置き方の順番が追えなくなる
+// oxlint-disable-next-line eslint/max-statements, eslint/complexity
 export function layoutPile(chips: readonly PileChip[], teamIds: readonly string[], landingTeam?: string): PileLayout {
   const byTeam = new Map<string, PileChip[]>();
   let total = 0;
@@ -196,9 +201,9 @@ export function layoutPile(chips: readonly PileChip[], teamIds: readonly string[
     const parts = stack.flatMap((chip) => Array.from({ length: SHOWN[chip.denom] }, (_, part) => ({ ...chip, part })));
     const count = Math.min(share, Math.ceil(parts.length / CARD_BUDGET.levels));
     const perColumn = Math.max(CARD_BUDGET.levels, Math.ceil(parts.length / count));
-    for (let c = 0; c < count; c++) {
-      const column = parts.slice(c * perColumn, (c + 1) * perColumn);
-      stacks.push({ teamId, team: colourOf(teamId), parts: column, last: c === count - 1 });
+    for (let columnIndex = 0; columnIndex < count; columnIndex++) {
+      const column = parts.slice(columnIndex * perColumn, (columnIndex + 1) * perColumn);
+      stacks.push({ teamId, team: colourOf(teamId), parts: column, last: columnIndex === count - 1 });
     }
   }
 
@@ -235,7 +240,7 @@ export function layoutPile(chips: readonly PileChip[], teamIds: readonly string[
       below += shape.edge;
     }
     let y = base;
-    parts.forEach((chip, level) => {
+    for (const [level, chip] of parts.entries()) {
       const shape = shapes[level]!;
       const key = partKey(chip);
       const [dx, turn] = noise(key);
@@ -254,7 +259,7 @@ export function layoutPile(chips: readonly PileChip[], teamIds: readonly string[
         pending: chip.pending,
       });
       y += shape.edge * squeeze;
-    });
+    }
     const top = round(y - last.edge * squeeze + last.height);
     columns.push({
       // 1枚のチップの絵が2列に分かれることがあるので、列の名前は列の最初の絵の名前から作る
@@ -272,9 +277,12 @@ export function layoutPile(chips: readonly PileChip[], teamIds: readonly string[
   // 足もとに散らすもの。チームの最初の列の前に、額に応じて寝かせたチップと金貨を置く
   const loose: LooseItem[] = [];
   const stakes = teams.map((teamId) => byTeam.get(teamId)!.reduce((sum, chip) => sum + chip.amount, 0));
-  teams.forEach((teamId, t) => {
+  // チームごとの最初の列
+  const firstColumn = new Map<string, number>();
+  for (const [j, stack] of stacks.entries()) if (!firstColumn.has(stack.teamId)) firstColumn.set(stack.teamId, j);
+  for (const [t, teamId] of teams.entries()) {
     const count = LOOSE_AT.filter((at) => stakes[t]! >= at).length;
-    const home = xOf(stacks.findIndex((stack) => stack.teamId === teamId));
+    const home = xOf(firstColumn.get(teamId) ?? -1);
     for (let i = 0; i < count * 2; i++) {
       const [a, b] = noise(`${teamId}:loose${i}`);
       const chip = i % 2 === 0;
@@ -290,7 +298,7 @@ export function layoutPile(chips: readonly PileChip[], teamIds: readonly string[
       };
       loose.push(chip ? { ...item, kind: "chip", h: round(chipHeight(100, scale)) } : { ...item, kind: "coin" });
     }
-  });
+  }
 
   // いちばん多く賭けたチーム（1チームだけのとき）
   const top = Math.max(0, ...stakes);

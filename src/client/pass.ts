@@ -1,5 +1,6 @@
 import * as v from "valibot";
-import { PassSchema, type Pass } from "../shared/protocol";
+import { PassSchema } from "../shared/protocol";
+import type { Pass } from "../shared/protocol";
 
 // 参加証は部屋番号ごとに端末へ置く。再読み込みしても、入り直さずにつなぎ直せる
 const key = (code: string) => `party-game:pass:${code}`;
@@ -24,7 +25,7 @@ function readPass(code: string): Pass | null {
   }
 }
 
-export function savePass(pass: Pass) {
+export function savePass(pass: Pass): void {
   held.set(pass.code, pass);
   try {
     localStorage.setItem(key(pass.code), JSON.stringify(pass));
@@ -33,7 +34,7 @@ export function savePass(pass: Pass) {
   }
 }
 
-export function clearPass(code: string) {
+export function clearPass(code: string): void {
   held.delete(code);
   try {
     localStorage.removeItem(key(code));
