@@ -1,6 +1,6 @@
 # テスト
 
-テストの書き方（モックを使わない古典派のテスト、AAA、入力に対する出力だけを見ること）と、テストの強さの測り方（オラクルと抜けの検査）。
+テストの書き方（モックを使わない古典派のテスト、AAA、入力に対する出力だけを見ること）と、コミットとプッシュのフック（hk）と CI で流す検査、テストの強さの測り方（オラクルと抜けの検査）。
 
 ## テストの書き方
 
@@ -193,10 +193,90 @@ e2e が確かめていたことのうち、ルールと端末の状態は、次�
 
 `flows` の時間は、ほとんど通しのテスト（約30秒）。そのうち約18秒は締め切りを本物の時計で待つ時間で、並べてもこれより短くはならない。
 
-CI（`.github/workflows/ci.yml`）では `effects`、`flows` を `e2e` のジョブで止める検査として流し、`vrt` は別のジョブで止めずに流す（`docs/visual-regression.md`）。どちらも Playwright の公式のイメージ（`mcr.microsoft.com/playwright:v1.63.0-noble`。`@playwright/test` と同じ版）の中で流し、落ちたら HTML の報告と `test-results`（trace、画面）を成果物に上げる。
+CI（`.github/workflows/ci.yml`）では `effects`、`flows` を `e2e` のジョブで止める検査として流し、`vrt` は別のジョブで止めずに流す（`docs/visual-regression.md`）。どちらも Playwright の公式のイメージ（`mcr.microsoft.com/playwright:v1.63.0-noble`。`@playwright/test` と同じ版。digest で固定）の中で流し、落ちたら HTML の報告と `test-results`（trace、画面）を成果物に上げる。
 
 - `e2e` のジョブには、テストを何台に分けるか（`--shard`）の行列がある（いまは `["1/1"]`）。分けると1台ごとに準備（checkout、依存、イメージ）が1〜2分かかるので、1台で流すテストの時間がその2〜3倍（3〜4分）を超えるか、`e2e` が CI でいちばん長いジョブになったら分ける。いまの e2e は3つのテストで、いちばん長い通しのテスト（約30秒）より短くはならないので、分けても速くならない。
-- 1つのジョブの中で `&` で並べることはしない。検査を同時に流すと、ビルドの出力（`.cloudflare/`）を取り合って `cf deploy --dry-run` が出力を見つけられなかった（手元で3回とも）。並べるのはジョブの単位にした（`static`、`unit`、`build`、`e2e`、`vrt`）。
+- 1つのジョブの中で `&` で並べることはしない。検査を同時に流すと、ビルドの出力（`.cloudflare/`）を取り合って `cf deploy --dry-run` が出力を見つけられなかった（手元で3回とも）。並べるのはジョブの単位にした（`static`、`react-doctor`、`jactionlint`、`unit`、`build`、`e2e`、`vrt`）。
+
+## コミットとプッシュのフック（hk）と CI
+
+Git のフックは [hk](https://hk.jdx.dev)（jdx の、Pkl で書くフックの道具）で流す。設定は `hk.pkl`。knip と mutator は CI では流さず、このフックだけで流す。
+
+### 入れ方
+
+```sh
+mise install   # mise.toml の hk 2.15.0 と jactionlint 2.7.0 を入れる
+pnpm install   # prepare（scripts/install-hooks.ts）が hk install を流す
+```
+
+- mise がなければ、`cargo install hk --version 2.15.0 --locked` と `go install github.com/jdx/jactionlint/v2/cmd/jactionlint@v2.7.0` でもよい（開発用のコンテナではこの2つで入れて確かめた）。hk は Pkl を自分で読むので、`pkl` の CLI は要らない。`hk.pkl` の `amends` の package も hk 2.15.0 の中にあり、取りに行かない。
+- `prepare` は hk がない、環境変数 `CI` がある、`HK=0` のときは何もせず、`hk install` が失敗しても `pnpm install` を止めない（CI の Playwright のイメージの中でも何もしない）。hk をあとから入れたら `hk install` を流す。mise をシェルで有効にしていないなら `hk install --mise`（フックを `mise x` で流す）。
+- Git 2.54 からは `.git/config` の `hook.*` に、それより古い Git では `.git/hooks/` にフックを置く。
+- jactionlint は `run:` のシェルを shellcheck があれば検査する。mise.toml には入れていないので、手元に shellcheck がなければそこだけ CI（イメージに入っている）で見る。
+
+### どのフックで何が流れるか
+
+| フック                       | 段             | 対象のファイル                                         | すること                                                                                                                                             |
+| ---------------------------- | -------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pre-commit`                 | `vp-check`     | stage した、oxfmt と oxlint が読むファイル             | `vp check --fix`（書式と lint）。直せるものは直して stage し直す。直せないものがあれば止める                                                         |
+|                              | `types`        | JS と TS、`tsconfig.json`、`package.json`              | `vp check --no-fmt --no-lint`（tsrs で全体の型）。1つのファイルの変更でほかのファイルが壊れるので、全体を見る                                        |
+|                              | `knip`         | JS と TS、`package.json`、`knip.jsonc`                 | `knip`（全体）                                                                                                                                       |
+|                              | `react-doctor` | JS と TS、`doctor.config.jsonc`                        | `vp run doctor --staged`（stage したファイルだけ）                                                                                                   |
+|                              | `jactionlint`  | `.github/workflows/*`、`.github/actions/**/action.yml` | `jactionlint --strict-exit`（CI と同じく、知らせでも止める）。直せるものは直す                                                                       |
+|                              | `mutator`      | `src/**/*.ts`、`test/**/*.ts`、`mutator.*.json`        | ほかの段が終わってから、`mutator --since HEAD --time-budget 45 --fail-on-survived`。stage した差分の壊し方だけ                                       |
+| `pre-push`                   | `vp-test`      | JS と TS、`src/**`、`test/**`、`package.json`、ロック  | `vp test`                                                                                                                                            |
+|                              | `mutator`      | `pre-commit` と同じ                                    | `vp-test` のあとで、`mutator --since <送る範囲の始まり> --time-budget 240 --fail-on-survived`。始まりはリモートにある先頭（新しいブランチなら main） |
+| `hk check`、`hk fix`（手で） | -              | 変えたファイル（`--all` で全部）                       | `pre-commit` の段から mutator を除いたもの。React Doctor は全体を見る                                                                                |
+
+- どのフックも、stage していない変更とまだ git に入れていないファイルを一度外して（`stash`）、コミットする中身だけを見る。
+- mutator は `.mutator/` の作り置きを使う。時間切れ（45 秒、240 秒）のあとは新しい壊し方を始めず、残りは Pending のまま次に回す（Pending では止めない）。生き残り（Survived）が1つでもあれば止める。`mutator.accepted.json` で受け入れた壊し方は Ignored になり、数えない。
+- 全部を見るのは前と同じく手で `vp run test:mutation`（`mutator --since main`）。
+
+### 時間（4コアの開発用コンテナ、2026-12-06）
+
+| 流したもの                                              | 流れた段                                                 | 時間                                                                      | 結果        |
+| ------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------- | ----------- |
+| 文書だけのコミット（`docs/testing.md`）                 | `vp-check`                                               | 4.9〜5.1 秒                                                               | 通る        |
+| ワークフローのコミット（`ci.yml`、`action.yml`）        | `vp-check`、`jactionlint`                                | 5.2 秒                                                                    | 通る        |
+| 設定とスクリプトのコミット（5 ファイル、TS を含む）     | `vp-check`、`types`、`knip`、`react-doctor`              | 12.6 秒                                                                   | 通る        |
+| `src` の1ファイル（`coin-layout.ts` の1行。壊し方 4）   | 上の4つ + `mutator`                                      | 36.0 秒（mutator 23.4 秒。テストの流れ方の取り直しを含む）、2回目 16.7 秒 | 通る        |
+| lint の誤り（使わない変数）                             | `vp-check` で止まる                                      | 3.9 秒                                                                    | 止まる（1） |
+| 新しい生き残り（届かない `if`）                         | `mutator` で止まる（Survived 2）                         | 23.4 秒                                                                   | 止まる（2） |
+| 上の2つを `mutator accept` したあと                     | `mutator`（Ignored 2）                                   | 15.2 秒                                                                   | 通る        |
+| 書き誤ったワークフロー（`branches` を `branch`）        | `jactionlint` で止まる                                   | 5.1 秒                                                                    | 止まる（1） |
+| プッシュ（`src` と `test` を変えていない3つのコミット） | `vp-test`                                                | 24.3 秒                                                                   | 通る        |
+| プッシュ（`src` の2ファイルとテストを変えた範囲）       | `vp-test`、`mutator`（壊し方 13、7.9 秒）                | 32.4 秒                                                                   | 通る        |
+| `hk check --all`                                        | `pre-commit` の段（mutator を除く）、React Doctor の全体 | 38.0 秒（React Doctor の作り置きがあれば 6 秒）                           | 通る        |
+
+分け方の理由:
+
+- コミットは数秒から数十秒に収める。`vp test`（26 秒）は毎回のコミットには長いので `pre-push` に置いた。CI の `unit` でも流す。
+- mutator はコミットのたびに流し、変えたところの抜けをその場で見つける。作り置きがあれば小さなコミットの壊し方は 8〜25 秒で流れ終わる。差分が大きいときに止まらないよう 45 秒で切り、残りはプッシュ（240 秒）と手で流す。前に CI で流していた `--since origin/<base>` は作り置きなしで 8 分半かかった。
+- 型は全体を見る。`vp check <ファイル>` は、渡したファイルの中の誤りしか出さない（関数の引数を足したとき、ファイルを渡すと 1 件、全体では呼び出し側の 19 件）。全体でも 2〜4 秒で終わる。
+- React Doctor の全体は作り置きなしで 41 秒かかるので、コミットでは stage したファイルだけ（1.7 秒）を見て、全体は CI で見る。
+
+### 飛ばし方
+
+- フックの全部: `git commit --no-verify`、`git push --no-verify`、または `HK=0 git commit ...`。
+- 1つの段: `HK_SKIP_STEPS=mutator git commit ...`（`,` で並べられる）。1つのフック: `HK_SKIP_HOOK=pre-push git push`。
+- knip と mutator は CI で流さないので、飛ばしたら後で `hk check --all` と `vp run test:mutation` を流す。
+
+### CI で流すもの、フックだけで流すもの
+
+| 検査                                              | CI（`.github/workflows/ci.yml`）                                                                                            | フック                                              |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| 書式、lint、型（`vp check`。oxfmt、oxlint、tsrs） | `static`                                                                                                                    | `pre-commit`                                        |
+| React Doctor                                      | `react-doctor`（公式のアクション `millionco/react-doctor`。全体を見て、警告でも止める。止めるのはプルリクエストのときだけ） | `pre-commit`（stage した分）、`hk check`            |
+| ワークフロー（jactionlint）                       | `jactionlint`（公式のイメージ `ghcr.io/jdx/jactionlint:2.7.0` を digest で固定。知らせでも止める）                          | `pre-commit`                                        |
+| 単体テスト、Worker のテスト（`vp test`）          | `unit`                                                                                                                      | `pre-push`                                          |
+| ビルドとデプロイの中身の確認                      | `build`                                                                                                                     | -                                                   |
+| e2e、VRT                                          | `e2e`、`vrt`                                                                                                                | -                                                   |
+| 使っていないファイル、export、依存（knip）        | -                                                                                                                           | `pre-commit`、`hk check`                            |
+| ミューテーションテスト（mutator）                 | -                                                                                                                           | `pre-commit`（45 秒まで）、`pre-push`（240 秒まで） |
+
+- React Doctor のジョブは `react-doctor ci install` が書く形（公式のアクション）を、警告でも止める（`blocking: warning`）、全体を見る（`scope: full`）、プルリクエストへコメントもステータスも書かない、にして入れた。書き込まないので権限は `contents: read` だけ。アクションは依存に入っている react-doctor（`package.json` の版）を流す。main への push では見つかっても止めない（アクションの決まり。結果はジョブの概要に出る）。点数、共有リンク、依存の採点は `doctor.config.jsonc` で、利用状況の送信は `REACT_DOCTOR_NO_TELEMETRY` で切っている。
+- jactionlint は CI では hk を通さずにイメージで直接流す。CI に要るのは jactionlint だけで、hk を入れる手間が増えるだけだから。イメージには shellcheck と pyflakes が入っていて、`run:` のシェルも見る。
+- 外のアクションは commit で、イメージは digest で固定している（jactionlint の `unpinned-uses`、`unpinned-images`）。checkout は認証情報を残さない（`persist-credentials: false`）。
 
 ## テストの強さの測り方（オラクルと抜けの検査）
 
@@ -394,7 +474,7 @@ Node のテストが通れないファイル（workerd の中か、本物のブ�
 - 設定は `mutator.config.json`。`vitestConfig` に `vitest.oracle.config.ts`（projects のない、Node だけの設定。`oracle-gaps` と同じ）を渡す。knip には、この設定を入口として足した（`knip.jsonc`）。
 - **workerd の中のテスト（`test/worker/`）は流せない。** Worker の層を含む `vitest.config.ts` でも最初の流し（dry run）は通るが、時間切れの壊し方を流し直すときに mutator がテストの流し手を作り直すと、`@cloudflare/vitest-plugin` が `AssertionError: Message received from Worker before initialisation` で落ちる（mutator は終了コード 7）。そのため、workerd かブラウザの中でしか動かないファイルは、壊すファイルから外した（下の「壊さないファイル」）。
 - 作り置き（`.mutator/snapshot.json`）と報告（`.mutator/report/`）は `.gitignore` に入れた。作り置きは include と exclude の組ごとに分かれる。
-- CI では流さない。手元で、テストやコードを変えたときに `vp run test:mutation` を流す。前はプルリクエストのときだけ別の job（`mutation`）で `mutator --since origin/<base> --time-budget 480` を流していた（警告だけで止めない）が、CI でいちばん長いジョブ（8分半）だったので外した（2026-12-06）。
+- CI では流さず、Git のフックで流す（上の「コミットとプッシュのフック（hk）と CI」）。コミットのときは stage した差分を 45 秒まで、プッシュのときは送る範囲の差分を 240 秒まで流し、生き残りがあれば止める。全部の差分は手で `vp run test:mutation`。前はプルリクエストのときだけ別の job（`mutation`）で `mutator --since origin/<base> --time-budget 480` を流していた（警告だけで止めない）が、CI でいちばん長いジョブ（8分半）だったので外した（2026-12-06）。
 
 ### 結果（2026-12-06、4コア、`-j 3`）
 

@@ -6,25 +6,31 @@ Cloudflare Workers（無料プラン）で動かします。画面とサーバ�
 
 ## 開発
 
-Node 24（`.node-version`）と pnpm 12.26（`packageManager`）を使います。
+Node 24（`.node-version`）と pnpm 12.26（`packageManager`）を使います。Git のフックは hk（`hk.pkl`）で流し、hk と jactionlint は mise（`mise.toml`）で入れます。
 
 ```sh
-pnpm install
+mise install                 # hk と jactionlint を入れる
+pnpm install                 # 依存を入れ、Git のフックを入れる（hk install。hk がなければ何もしない）
 vp dev                       # ローカルで起動（http://localhost:5173、Worker は workerd の中で動く）
 vp check                     # 書式・lint・型（先に一度 `vp run types` で Worker の型を作る）
 vp run doctor                # React Doctor（React と TanStack Start の書き方。外へは何も送らない）
 vp test                      # Node の単体テストと、workerd の中の Worker のテスト
 pnpm e2e                     # 本物のブラウザの e2e（Playwright）。グループだけなら pnpm e2e:effects / e2e:flows / e2e:vrt（docs/testing.md）
 pnpm vrt                     # 見た目の回帰テスト（= pnpm e2e:vrt。docs/visual-regression.md）
-pnpm knip                    # 使っていないファイル・export・依存を探す（設定は knip.jsonc。CI でも流す）
-vp run test:mutation         # main から変えたところだけ壊して、テストが落ちるかを見る（mutator。手元だけで CI では流さない。docs/testing.md）
+pnpm knip                    # 使っていないファイル・export・依存を探す（設定は knip.jsonc。コミットのフックで流す。CI では流さない）
+vp run test:mutation         # main から変えたところだけ壊して、テストが落ちるかを見る（mutator。フックと手元で流し、CI では流さない。docs/testing.md）
+hk check --all               # コミットのフックと同じ検査を全部のファイルに（直すなら hk fix --all）
 vp run build                 # 画面と Worker のビルド（事前生成を含む。出力は .cloudflare/output）
 vp run check-data <JSON>...  # データセットを上げる前の検査
 ```
 
+### コミットとプッシュのフック
+
+hk（`hk.pkl`）が、コミットのときに stage した中身へ書式・lint（直せるものは直す）、型、knip、React Doctor、ワークフローの jactionlint、変えたところの mutator（45 秒まで）を流し、プッシュのときに `vp test` と送る範囲の mutator（240 秒まで）を流します。止まったら直してからやり直します。飛ばすときは `git commit --no-verify`（1つの段だけなら `HK_SKIP_STEPS=mutator`）。何がどのくらいかかるかは [docs/testing.md](docs/testing.md) の「コミットとプッシュのフック（hk）と CI」にあります。
+
 ### 静的検査
 
-CI は `vp check` と `vp run doctor` のどちらかが1件でも出したら止まります。どちらも警告を残さない前提です。
+CI は `vp check`、React Doctor、jactionlint のどれかが1件でも出したら止まります（React Doctor はプルリクエストのとき）。どれも警告を残さない前提です。knip と mutator は CI では流さず、フックだけで流します。
 
 - `vp check`（設定は `vite.config.ts` の `lint`）: oxlint を型情報つき（`typeAware`、`typeCheck`）で動かす。
   - 種類: correctness、suspicious、perf、pedantic、style、restriction、nursery をすべて error にする。
@@ -35,6 +41,8 @@ CI は `vp check` と `vp run doctor` のどちらかが1件でも出したら�
   - 外した規則、緩めた設定、行ごとに止めたところ（`oxlint-disable`）には、どれもそこに理由を書いている。使わなくなった止め書きは `reportUnusedDisableDirectives` がエラーにする。
 - `vp run doctor`（設定は `doctor.config.jsonc`）: React Doctor。既定の規則に加えて、既定で切ってある規則も入れる（TanStack Start 向けを含む。使っていない枠組み向けと、knip と重なる不要コードの検出は除く）。
   - 外へは何も送らない。点数、共有リンク、依存の採点（socket.dev）、利用状況の送信をすべて切っている（ネットワークを切っても動く）。
+  - CI では `react-doctor ci install` が書く公式のアクション（`millionco/react-doctor`）で全体を見る。コミットのフックでは stage したファイルだけを見る（`--staged`）。
+- jactionlint（jdx の、actionlint を引き継いで手入れしているもの）: `.github/workflows/` と `.github/actions/` を見る。既定の規則に加えて、知らせ（warn、info）でも止める（`--strict-exit`）。外のアクションは commit で、イメージは digest で固定する。
 
 ## デプロイ
 
