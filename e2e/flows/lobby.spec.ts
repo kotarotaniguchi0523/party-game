@@ -2,7 +2,9 @@
  * ルームを作ってロビーに集まるまで（本物のルーム。端末ごとに別のブラウザのコンテキスト）。
  */
 import { expect, test } from "../fixtures";
-import { SHORT } from "./steps";
+import { FLOW_TIMEOUT, SHORT } from "./steps";
+
+test.describe.configure({ timeout: FLOW_TIMEOUT });
 
 test("部屋番号から参加した2人が、司会者のロビーのチームの一覧に載り、ロビーには作るときに選んだ設定が出る", async ({
   party,

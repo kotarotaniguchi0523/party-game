@@ -2,7 +2,7 @@
  * 結果発表の当たりの演出（PixiJS の canvas）を、本物のブラウザで流す。画面は撮らない。
  * サーバーは偽物（e2e/fake-server.ts）で、締め切った局面のあとに開示の局面を送る（開示を受けたときだけ演出が出る）。
  * 確かめるのは、canvas を作ったか（演出の絵を読み込めたときだけ）と、上の帯の自チームの残高が増えたあとの額で終わるか。
- * 動きを減らす設定では演出を出さないので、このグループ（effects）だけ動きを許す（e2e/playwright.config.ts）。
+ * 動きを減らす設定では演出を出さないので、このファイルだけ動きを許す（ほかは e2e/playwright.config.ts で減らしている）。
  */
 import { formatCoins } from "../../src/components/team";
 import { CODE, viewOf } from "../fake-server";
@@ -10,6 +10,8 @@ import type { FakeRoom } from "../fake-server";
 import { expect, test } from "../fixtures";
 import type { ServeRoom } from "../fixtures";
 import type { Phone } from "../pages/phone";
+
+test.use({ contextOptions: { reducedMotion: "no-preference" } });
 
 /** 開示で増えたあとの、自チーム（チーム1）の残高。 */
 const PAID_COINS = formatCoins(viewOf(3, "revealed").teams[0]!.coins);

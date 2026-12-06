@@ -81,7 +81,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
-      - run: pnpm exec playwright test -c e2e/playwright.config.ts --project=navigation --project=effects --project=flows --shard=${{ matrix.shard }}
+      - run: pnpm exec playwright test -c e2e/playwright.config.ts e2e/navigation/ e2e/effects/ e2e/flows/ --shard=${{ matrix.shard }}
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

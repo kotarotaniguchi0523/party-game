@@ -79,7 +79,7 @@ export class RoomPage {
     this.effectCanvases = page.locator(".coin-layer canvas");
   }
 
-  /** 上の帯の、ラウンドかロビーかの表示（「ラウンド 2/5」、「ロビー」）。 */
+  /** 上の帯の、いまのラウンドの表示（「ラウンド 2/5」）。 */
   round(text: string): Locator {
     return this.page.getByRole("banner").getByText(text, { exact: true });
   }

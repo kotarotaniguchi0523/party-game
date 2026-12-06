@@ -5,6 +5,12 @@
 import type { Choice } from "../pages/new-room-page";
 import type { Phone } from "../pages/phone";
 
+/**
+ * flows の1つのテストにとる時間（各ファイルの `test.describe.configure` で使う）。締め切りは本物のルームの時計で来る
+ * （制限時間 15秒 + 猶予 3秒）ので、ほかのグループ（30秒）より長くとる。
+ */
+export const FLOW_TIMEOUT = 90_000;
+
 /** 制限時間を15秒（いちばん短い）、曲数を5曲にした設定。締め切りまで待つテストで使う。 */
 export const SHORT: Choice[] = [
   { label: "制限時間", option: "15秒" },

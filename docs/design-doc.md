@@ -969,7 +969,7 @@ Skill は開発するパソコンで `npx skills add statelyai/skills --skill mo
 | `vp run test:mutation` | `mutator --since main`。main から変えたところだけ壊して試す（手元で。`docs/testing.md`） |
 | `vp run test:mutation:all` | `mutator`。`src` の全部を壊す（作り置きがなければ約35分。2回目からは変わった分だけ） |
 | `vp run doctor` | `react-doctor --no-telemetry --no-supply-chain --yes`。全体を見る。設定は `doctor.config.jsonc`（外へは何も送らない） |
-| `vp run test:e2e` | Playwright でモデルのテストを画面に流す |
+| `vp run e2e` | Playwright の e2e（本物のブラウザ。グループだけなら `e2e:navigation`、`e2e:effects`、`e2e:flows`、`e2e:vrt`。`docs/testing.md`） |
 | `vp run build` | 画面と Worker を作る（中で `cf build`。出力は `.cloudflare/output`） |
 | `vp run check-data <JSON>...` | データセットを上げる前の検査 |
 | `pnpm knip` | 使っていないファイル、export、依存を探す（CI でも流す） |

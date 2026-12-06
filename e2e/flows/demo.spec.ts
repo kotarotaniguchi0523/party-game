@@ -4,6 +4,9 @@
 import { expect, test } from "../fixtures";
 import type { Phone } from "../pages/phone";
 import type { Party } from "../party";
+import { FLOW_TIMEOUT } from "./steps";
+
+test.describe.configure({ timeout: FLOW_TIMEOUT });
 
 /** 司会者と参加者（はなこ）がロビーにそろい、司会者がデモを始めた局面。はなこの端末に「練習」が出るまで待つ。 */
 async function demo(party: Party): Promise<{ host: Phone; hanako: Phone }> {

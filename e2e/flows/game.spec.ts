@@ -3,7 +3,9 @@
  * 締め切りは本物のルームの時計で来るので、締め切りを待つテストは制限時間をいちばん短く（15秒）する。
  */
 import { expect, test } from "../fixtures";
-import { LONG, revealFirstRound, SHORT, startBetting, startGame } from "./steps";
+import { FLOW_TIMEOUT, LONG, revealFirstRound, SHORT, startBetting, startGame } from "./steps";
+
+test.describe.configure({ timeout: FLOW_TIMEOUT });
 
 test("BET受付中に置いたチップを取り消すと、手持ちに戻り、司会者の盤面のカードからも消える", async ({ party }) => {
   // Arrange: はなこが2枚目のカードに50を置き、司会者の盤面にも積まれた
