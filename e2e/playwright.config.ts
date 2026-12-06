@@ -1,7 +1,8 @@
 import { defineConfig } from "@playwright/test";
 import { resolve } from "node:path";
 
-const PORT = 5175;
+// 別のポートで流したいとき（ほかの開発サーバーと並べるとき）は E2E_PORT で変える
+const PORT = Number(process.env.E2E_PORT ?? 5175);
 
 /**
  * 見た目の回帰テスト（`pnpm vrt`）。基準の画像は e2e/__screenshots__ に置く。差し替え方は docs/visual-regression.md。

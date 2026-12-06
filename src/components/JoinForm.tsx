@@ -1,4 +1,3 @@
-import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useState, useTransition, type ReactNode } from "react";
 import { Button, Form, Label, RadioGroup } from "react-aria-components";
@@ -7,6 +6,7 @@ import { unlockAudio } from "../client/effects/sound";
 import type { JoinRoomResult, Pass, RoomPeek } from "../shared/protocol";
 import { NicknameSchema } from "../shared/rules";
 import { joinRoom } from "../server/rooms.functions";
+import { ButtonLink } from "./ButtonLink";
 import { NicknameField, TeamRadio } from "./MemberFields";
 
 /** 参加できなかった理由ごとの文言。 */
@@ -50,9 +50,9 @@ export function Stop({ text, children }: { text: string; children: ReactNode }) 
 /** トップへ戻るリンク。先に進めないときの知らせに添える。 */
 export function HomeLink() {
   return (
-    <Link to="/" className="button plain">
+    <ButtonLink to="/" className="button plain">
       トップへ戻る
-    </Link>
+    </ButtonLink>
   );
 }
 

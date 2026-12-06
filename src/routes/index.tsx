@@ -1,9 +1,11 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import { useState, useTransition } from "react";
 import { Button, Disclosure, DisclosurePanel, Form, Heading, Input, Label, TextField } from "react-aria-components";
 import * as v from "valibot";
+import { RoomCodeParamSchema } from "../client/room-url";
+import { ButtonLink } from "../components/ButtonLink";
 import { EDGE_HOARD, Hoard, Sparkles, StageDressing, TOP_HOARD } from "../components/Dressing";
-import { CHIPS, RoomCodeSchema } from "../shared/rules";
+import { CHIPS } from "../shared/rules";
 
 // ビルド時に事前生成する（tanstackStart の prerender）
 export const Route = createFileRoute("/")({
@@ -13,10 +15,11 @@ export const Route = createFileRoute("/")({
 /** S1 トップ。ルームを作る、部屋番号で入る、遊び方。 */
 function Home() {
   const navigate = useNavigate();
+  const router = useRouter();
   const [code, setCode] = useState("");
   // 部屋番号のルームをのぞいて（/room/$code の loader）画面が出るまで、参加するボタンを待たせる
   const [entering, startEntering] = useTransition();
-  const valid = v.is(RoomCodeSchema, code);
+  const room = v.safeParse(RoomCodeParamSchema, code);
   return (
     <main className="page">
       <header className="hero">
@@ -42,25 +45,34 @@ function Home() {
       </header>
       {/* 作る（赤）と入る（青）の札。両脇から金貨の山がのぞく */}
       <Hoard sides={[EDGE_HOARD, EDGE_HOARD]} height={1} className="home-actions">
-        <Link to="/new" className="button big glossy red">
+        <ButtonLink to="/new" className="button big glossy red">
           ルームを作成
-        </Link>
+        </ButtonLink>
         <Form
           className="join-code"
           onSubmit={(event) => {
             event.preventDefault();
-            if (valid) startEntering(() => navigate({ to: "/room/$code", params: { code } }));
+            if (room.success) startEntering(() => navigate({ to: "/room/$code", params: { code: room.output } }));
           }}
         >
           <TextField
             className="field"
             value={code}
-            onChange={(value) => setCode(value.normalize("NFKC").replace(/\D/g, "").slice(0, 4))}
+            onChange={(value) => {
+              const next = value.normalize("NFKC").replace(/\D/g, "").slice(0, 4);
+              setCode(next);
+              // 4桁そろったら、そのルームの loader（参加証を読むか、ルームをのぞくだけ）を先に流し、参加するで待つ時間を減らす。
+              // 番号が変わったときだけ流す（数字でない文字を打っても流し直さない）
+              const typed = v.safeParse(RoomCodeParamSchema, next);
+              if (next !== code && typed.success) {
+                void router.preloadRoute({ to: "/room/$code", params: { code: typed.output } });
+              }
+            }}
           >
             <Label>部屋番号で参加</Label>
             <Input inputMode="numeric" autoComplete="off" placeholder="4桁の番号" />
           </TextField>
-          <Button type="submit" className="button glossy blue" isDisabled={!valid} isPending={entering}>
+          <Button type="submit" className="button glossy blue" isDisabled={!room.success} isPending={entering}>
             {entering ? "確かめています…" : "参加する"}
           </Button>
         </Form>

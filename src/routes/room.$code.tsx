@@ -1,20 +1,22 @@
 import { createFileRoute, notFound, useRouter } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import * as v from "valibot";
 import { clearPass, loadPass, savePass } from "../client/pass";
+import { parseRoomParams, RoomSearchSchema } from "../client/room-url";
 import { HomeLink, JoinForm, Retry, Stop } from "../components/JoinForm";
 import { Room } from "../components/Room";
 import { peekRoom } from "../server/rooms.functions";
 import type { Pass } from "../shared/protocol";
-import { RoomCodeSchema } from "../shared/rules";
 import { SITE_TITLE } from "./__root";
 
 // ゲームの画面は端末だけで描く（PixiJS と WebSocket は端末でしか動かない）。loader も端末だけで動き、localStorage を読める
 export const Route = createFileRoute("/room/$code")({
   ssr: false,
-  // 参加証があればそれでつなぐ。なければルームをのぞいて、参加の画面にチームを出す
+  // 4桁の数字でない部屋番号は、loader を流さずにこの経路の「見つかりません」にする
+  params: { parse: parseRoomParams },
+  validateSearch: RoomSearchSchema,
+  // 参加証があればそれでつなぐ。なければルームをのぞいて、参加の画面にチームを出す。
+  // 読むだけなので、トップの入力で先に流しておける（preloadRoute）
   loader: async ({ params: { code } }) => {
-    if (!v.is(RoomCodeSchema, code)) throw notFound();
     const pass = loadPass(code);
     if (pass) return { pass, room: null };
     const room = await peekRoom({ data: { code } });
@@ -44,6 +46,7 @@ export const Route = createFileRoute("/room/$code")({
 function RoomPage() {
   const { code } = Route.useParams();
   const { pass, room } = Route.useLoaderData();
+  const perf = Route.useSearch({ select: (search) => search.perf === 1 });
   const router = useRouter();
   // 参加証を置くか消すかしてから loader を流し直し、ルームの画面と参加の画面を切り替える
   const joined = (pass: Pass) => {
@@ -55,7 +58,7 @@ function RoomPage() {
     clearPass(code);
     void router.invalidate();
   };
-  if (pass) return <Room key={pass.token} pass={pass} onRefused={refuse} />;
+  if (pass) return <Room key={pass.token} pass={pass} perf={perf} onRefused={refuse} />;
   return (
     <Entrance>
       <JoinForm code={code} room={room} onJoined={joined} onRefresh={() => router.invalidate()} />

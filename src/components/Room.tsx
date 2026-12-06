@@ -16,8 +16,11 @@ import { TopBar } from "./TopBar";
 
 type Store = ReturnType<typeof openRoom>["store"];
 
-/** 参加証でルームにつなぎ、このルーム用の store を配る。断られたら `onRefused` で参加の画面に戻す。 */
-export function Room({ pass, onRefused }: { pass: Pass; onRefused: () => void }) {
+/**
+ * 参加証でルームにつなぎ、このルーム用の store を配る。断られたら `onRefused` で参加の画面に戻す。
+ * `perf` は URL の `?perf=1`（経路の search）で、計測の表示を出す。
+ */
+export function Room({ pass, perf, onRefused }: { pass: Pass; perf: boolean; onRefused: () => void }) {
   const [store, setStore] = useState<Store | null>(null);
   // 親が描き直しても、つなぎ直さない
   const refused = useEffectEvent(onRefused);
@@ -39,7 +42,7 @@ export function Room({ pass, onRefused }: { pass: Pass; onRefused: () => void })
   }, [pass]);
   // ?perf=1 のときだけ、計測の表示を読み込む（docs/performance.md）
   useEffect(() => {
-    if (!new URLSearchParams(location.search).has("perf")) return;
+    if (!perf) return;
     let stop: (() => void) | undefined;
     let gone = false;
     void import("../client/perf").then(({ startPerf }) => {
@@ -49,7 +52,7 @@ export function Room({ pass, onRefused }: { pass: Pass; onRefused: () => void })
       gone = true;
       stop?.();
     };
-  }, []);
+  }, [perf]);
   if (!store) return <Connecting />;
   return (
     <Provider store={store}>

@@ -345,7 +345,7 @@ Hono をやめたあと、PR #1 と前の案の仕組みをどこに置くかを
 
 - **ビルド時のデータ:** `src/data/*.json` を、Vite の仮想モジュール `virtual:datasets`（`scripts/datasets-plugin.ts`）がビルドのときに Valibot で検査し、`datasets` と `dataVersion` として Worker に埋め込む（だめならビルドを止める）。画面からは読まない（答えを端末に配らないため）。ルームの Durable Object は作ったときにこれを自分の KV（キー `data`）に置き、そのルームではずっとそれを使う。端末にはつないだときに答えを抜いて `room.data` で渡すので、盤面と判定のデータはいつもそのルームのものにそろう。Workers KV から取ってくる手順は8章。
 - **事前生成:** `tanstackStart({ prerender: { enabled: true } })` で、データで決まるページを HTML にする。経路に変数があるページ（`/room/$code` など）は対象にならない。
-- **ゲームの画面:** ルームとゲームの経路は `ssr: false`。PixiJS と WebSocket は端末でしか動かないため。経路の loader（端末だけで動く）が、参加証があればそれを、なければ `peekRoom` でのぞいたルームを返す。参加したときと参加証を断られたときは、参加証を置くか消すかしてから `router.invalidate()` で loader を流し直す。
+- **ゲームの画面:** ルームとゲームの経路は `ssr: false`。PixiJS と WebSocket は端末でしか動かないため。経路の loader（端末だけで動く）が、参加証があればそれを、なければ `peekRoom` でのぞいたルームを返す。参加したときと参加証を断られたときは、参加証を置くか消すかしてから `router.invalidate()` で loader を流し直す。部屋番号は経路の `params.parse`（`client/room-url.ts`）で確かめ、4桁の数字でなければ loader を流さずにその経路の「ルームが見つかりません」にする（サーバーの応答は 404）。`?perf=1` は経路の `validateSearch` で読み、ほかの値は捨てる。トップの入力で4桁がそろうと、この loader を `preloadRoute` で先に流しておく（読むだけなので、ルームは変わらない）。
 - **Cloudflare への載せ方:** 設定は Vite+ の `defineConfig`（`vite-plus` から読む）に、`datasetsPlugin()`、`@cloudflare/vite-plugin`（`viteEnvironment: { name: "ssr" }`）、`tanstackStart()`、`@vitejs/plugin-react` を並べる。Worker の設定は `cloudflare.config.ts`（`cf` の形）に書き、プラグインがそこから読む。
 - **Hono は使わない:** WebSocket は入口から PartyServer の `routePartykitRequest` を直接呼んで受ける（12/4 決定）。PR #1 の `/api/health` と `/api/client-errors` は外し、ログ、見出し、連打対策は TanStack Start のミドルウェアに移す（1章）。画面からの呼び出しはサーバー関数にそろえる。
 - **キャッシュ:** 名前にハッシュが付く `/assets/*` の JS・CSS は `public/_headers` で `Cache-Control: public, max-age=31536000, immutable` にし、HTML は既定のままにする。音はその場で作るのでファイルがない。
@@ -1079,6 +1079,7 @@ src/
     atoms.ts           Jotai の atom をすべて
     session.ts         PartySocket でつなぎ、ルームごとの store を作る
     pass.ts            参加証を localStorage に置く
+    room-url.ts        /room/$code の部屋番号（params.parse）と search（?perf=1）
     transition.ts      ルームの中の画面の切り替え（局面の移り変わりの種類を付けて Transition で入れる）
     perf.ts            計測の表示（?perf=1 のときだけ遅れて読む。docs/performance.md）
     effects/           演出（runner.ts は PixiJS の演出の進み方、stage.ts は canvas と毎コマの回し方、hit.ts は結果発表のコイン、
@@ -1107,10 +1108,10 @@ scripts/
   check-data.ts        上げる前の検査（vp run check-data）
   pull-data.ts         Workers KV から src/data へ取ってくる（vp run pull-data）
 test/
-  *.test.ts            atoms、common、log、room-core、shared の単体テスト（Node）
+  *.test.ts            atoms、common、log、room-core、room-url、shared の単体テスト（Node）
   fixtures.ts          テストで使うデータと偽の時計
   model/               @xstate/test のモデルのテスト（room、deadline）
-  worker/              workerd の中で動かす、WebSocket の入口とルームのテスト
+  worker/              workerd の中で動かす、WebSocket の入口とルームのテスト、経路の表のテスト
 ```
 
 ## 13. 設計の未決と未確認
