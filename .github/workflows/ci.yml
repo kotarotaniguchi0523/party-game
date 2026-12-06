@@ -2,7 +2,9 @@ name: CI
 
 # main へのデプロイは Cloudflare の GitHub 連携（Workers Builds）が行う。ここでは検査だけをする。
 # 検査はジョブに分けて同時に流す（1つのジョブの中で & で並べると、ビルドの出力 .cloudflare/ を取り合って壊れたため、
-# 並べるのはジョブの単位だけにする）。どのジョブも始めに actions/checkout と .github/actions/setup（pnpm、Node、依存）を流す
+# 並べるのはジョブの単位だけにする）。jactionlint 以外のジョブは始めに actions/checkout と .github/actions/setup（pnpm、Node、依存）を流す。
+# knip と mutator は CI では流さず、Git のフック（hk.pkl）で流す（docs/testing.md）。
+# 外のアクションとイメージは、動かない commit と digest で固定する（コメントはその版）
 on:
   pull_request:
   push:
@@ -16,23 +18,62 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # 書式・lint・型（vp check）、使っていないファイル・export・依存（knip.jsonc）、React Doctor（doctor.config.jsonc）
+  # 書式・lint・型（vp check。型は tsrs）
   static:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
       # Worker の型（.cloudflare/types）は生成物でコミットしないので、型の検査の前に作る
       - run: pnpm exec cf workers types
       - run: pnpm exec vp check
-      - run: pnpm knip
-      # 外へは何も送らない
-      - run: pnpm run doctor
-        env:
-          REACT_DOCTOR_NO_TELEMETRY: "1"
+
+  # React Doctor（設定は doctor.config.jsonc）。`react-doctor ci install` が書くジョブ（公式のアクション）を、
+  # 警告でも止める・全体を見る・プルリクエストへ書き込まない、で入れた。書き込まないので contents: read だけにする。
+  # アクションは手元の依存の react-doctor（package.json の版）を流す。プルリクエストでは見つかったら止め、
+  # main への push では止めない（アクションの決まり）。点数・共有リンク・依存の採点は設定で、利用状況の送信は
+  # REACT_DOCTOR_NO_TELEMETRY で切る（外へは何も送らない）
+  react-doctor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      REACT_DOCTOR_NO_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: millionco/react-doctor@695e46eee203a5d1855020191aa7e9c010a1250e # v2.4.0
+        with:
+          blocking: warning
+          scope: full
+          comment: false
+          review-comments: false
+          commit-status: false
+
+  # GitHub Actions のワークフローと composite action の検査（jactionlint。jdx が actionlint を引き継いで手入れしているもの）。
+  # 公式のイメージ（shellcheck と pyflakes 入り）を digest で固定して流す。版は mise.toml と同じにする。
+  # 知らせ（warn、info）でも止める
+  jactionlint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: >-
+          docker run --rm --user "$(id -u):$(id -g)" --volume "${PWD}:/repo" --workdir /repo
+          ghcr.io/jdx/jactionlint:2.7.0@sha256:51fa174f6b0f7f6850a404ac0df0f366ff37d0a80ff7d6dc52baa7b4a860b8bb
+          --format github --strict-exit
 
   # Node だけの単体テストと、workerd の中で動かす Worker のテスト（Worker の型は要らない）
   unit:
@@ -41,7 +82,9 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
       - run: pnpm exec vp test
 
@@ -52,7 +95,9 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
       - run: pnpm exec vp run build
       - run: pnpm exec cf deploy --prebuilt --dry-run
@@ -69,7 +114,7 @@ jobs:
     permissions:
       contents: read
     container:
-      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      image: mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27
       # 1001 は runner のユーザー（checkout したファイルを読み書きできる）。Chromium の共有メモリにホストの IPC を使う
       options: --user 1001 --ipc=host
     strategy:
@@ -79,11 +124,13 @@ jobs:
         # 分けるときはこの1行を ["1/2", "2/2"] のようにする
         shard: ["1/1"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
       - run: pnpm exec playwright test -c e2e/playwright.config.ts e2e/effects/ e2e/flows/ --shard=${{ matrix.shard }}
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-report-${{ strategy.job-index }}
           path: |
@@ -100,10 +147,12 @@ jobs:
     permissions:
       contents: read
     container:
-      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      image: mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27
       options: --user 1001 --ipc=host
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
       - id: vrt
         run: pnpm vrt
@@ -111,7 +160,7 @@ jobs:
       - if: steps.vrt.outcome == 'failure'
         run: echo "::warning title=VRT::基準の画像と違う画面があります。成果物 vrt-report の test-results で、基準・今回・差分を見てください"
       - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: vrt-report
           path: |

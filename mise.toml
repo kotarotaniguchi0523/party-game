@@ -1,0 +1,7 @@
+# Git のフック（hk.pkl）で使う道具。mise install で入れる（docs/testing.md）。
+# Node と pnpm は .node-version と package.json の packageManager で決めるので、ここには書かない
+[tools]
+# Git のフックを流す（Pkl を自分で読むので、pkl の CLI は要らない）。hk.pkl の amends の版と同じにする
+hk = "2.15.0"
+# GitHub Actions のワークフローと composite action の検査。CI（.github/workflows/ci.yml）のイメージと同じ版にする
+jactionlint = "2.7.0"
