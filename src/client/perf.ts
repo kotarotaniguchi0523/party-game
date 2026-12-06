@@ -7,36 +7,10 @@
  *   その演出のあいだのコマから、平均 fps、1% low、いちばん長いコマ、落ちたコマの数を1行にする。粒の数と描き方は measure の detail から。
  * - 「コピー」で、端末の情報と演出ごとの行を文字にしてコピーする（コピーできない端末では、下の欄から選んで写す）。
  */
-const FRAME_MS = 1000 / 60;
-/** これより長い間隔は、画面を隠していたあいだとして数えない。 */
-const HIDDEN_MS = 1000;
-/** 記録しておくコマの長さ（ミリ秒）。古いコマは、これより TRIM_MS 古くなったらまとめて捨てる。 */
-const KEEP_MS = 60_000;
-const TRIM_MS = 5000;
-
-type Detail = { particles?: number; kept?: number; renderer?: string };
-type Stats = { fps: number; low: number; longest: number; dropped: number; frames: number };
-
-const fixed = (value: number, digits = 1) => (Number.isFinite(value) ? value.toFixed(digits) : "-");
-
-/** コマの間隔（ミリ秒）から、平均 fps、1% low（遅いほうから 1% のコマの fps）、いちばん長いコマ、落ちたコマの数。 */
-function statsOf(intervals: number[]): Stats {
-  const frames = intervals.filter((ms) => ms < HIDDEN_MS);
-  const total = frames.reduce((sum, ms) => sum + ms, 0);
-  const sorted = frames.toSorted((a, b) => b - a);
-  const slowest = sorted[Math.floor(sorted.length / 100)] ?? Number.NaN;
-  return {
-    fps: (frames.length * 1000) / total,
-    low: 1000 / slowest,
-    longest: sorted[0] ?? Number.NaN,
-    dropped: frames.reduce((sum, ms) => sum + Math.max(0, Math.round(ms / FRAME_MS) - 1), 0),
-    frames: frames.length,
-  };
-}
+import { FrameLog, liveLine, rendererOf, runLine } from "./perf-stats";
+import type { Detail } from "./perf-stats";
 
 export function startPerf(): () => void {
-  const times: number[] = [];
-  const gaps: number[] = [];
   const runs: string[] = [];
   let renderer = "-";
 
@@ -60,53 +34,22 @@ export function startPerf(): () => void {
     ].join("\n");
   const summary = () => [device(), ...runs].join("\n");
 
-  /** `times`（古い順）のうち、`before` に当てはまる最初の番号（二分探索）。 */
-  const indexWhere = (before: (time: number) => boolean) => {
-    let low = 0;
-    let high = times.length;
-    while (low < high) {
-      const mid = Math.floor((low + high) / 2);
-      if (before(times[mid]!)) low = mid + 1;
-      else high = mid;
-    }
-    return low;
-  };
-  /** `from` から `to` までのコマの間隔。 */
-  const between = (from: number, to: number) =>
-    gaps.slice(
-      indexWhere((time) => time < from),
-      indexWhere((time) => time <= to),
-    );
-
-  let last = performance.now();
+  const frames = new FrameLog(performance.now());
   let frame = requestAnimationFrame(function step(now) {
-    times.push(now);
-    gaps.push(now - last);
-    last = now;
-    if (now - times[0]! > KEEP_MS + TRIM_MS) {
-      const old = indexWhere((time) => now - time > KEEP_MS);
-      times.splice(0, old);
-      gaps.splice(0, old);
-    }
+    frames.record(now);
     frame = requestAnimationFrame(step);
   });
 
   const observer = new PerformanceObserver((entries) => {
     for (const entry of entries.getEntries().filter((each) => each.name.startsWith("effect:"))) {
       const detail = ((entry as PerformanceMeasure).detail ?? {}) as Detail;
-      if (detail.renderer && detail.renderer !== "dom") ({ renderer } = detail);
-      const stats = statsOf(between(entry.startTime, entry.startTime + entry.duration));
-      const particles = detail.particles === detail.kept ? `${detail.particles}` : `${detail.particles}→${detail.kept}`;
+      renderer = rendererOf(renderer, detail);
       runs.push(
-        [
+        runLine(
           entry.name.slice("effect:".length),
-          fixed(stats.fps),
-          fixed(stats.low),
-          fixed(stats.longest),
-          stats.dropped,
-          particles,
-          detail.renderer ?? "-",
-        ].join(" | "),
+          detail,
+          frames.between(entry.startTime, entry.startTime + entry.duration),
+        ),
       );
       const item = document.createElement("li");
       item.textContent = runs.at(-1)!;
@@ -118,8 +61,7 @@ export function startPerf(): () => void {
 
   const tick = setInterval(() => {
     const now = performance.now();
-    const stats = statsOf(between(now - 1000, now));
-    live.textContent = `${fixed(stats.fps, 0)}fps 最長${fixed(stats.longest, 0)}ms 落ち${stats.dropped} DPR${devicePixelRatio} ${renderer}`;
+    live.textContent = liveLine(frames.between(now - 1000, now), devicePixelRatio, renderer);
   }, 500);
 
   panel.addEventListener("click", (event) => {
