@@ -13,6 +13,8 @@
   // mutator（mutator.config.json の vitestConfig）が読む。どちらの引数も knip が読めないので、Vitest のプラグインに
   // 2つ目の設定として教える（既定の vitest.config.ts も並べる）。これで入口にもなる
   "vitest": { "config": ["vitest.config.ts", "vitest.oracle.config.ts"] },
+  // npm ではなく mise（mise.toml）で入れる道具。scripts/install-hooks.ts が hk を呼ぶ
+  "ignoreBinaries": ["hk"],
   // 外から入れた Skill（.claude/skills）の中のスクリプトはこのアプリのものではないので見ない
   "project": ["**/*.{js,mjs,cjs,jsx,ts,tsx,mts,cts}", "!.claude/**"],
 }
