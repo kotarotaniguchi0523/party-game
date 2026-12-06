@@ -268,7 +268,7 @@ export class RoomCore {
       }
       case "admin": {
         const result = this.admin(memberId, message.expectedVersion, message.action);
-        return result[0]?.to === "all" ? result : [...out, ...result];
+        return result[0]!.to === "all" ? result : [...out, ...result];
       }
     }
   }
@@ -284,7 +284,7 @@ export class RoomCore {
     const at = this.alarmAt();
     const now = this.deps.now();
     if (at === null || now < at) return pending;
-    return this.step({ type: "deadline", now }) ? this.broadcast() : pending;
+    return this.step({ type: "deadline" }) ? this.broadcast() : pending;
   }
 
   /**

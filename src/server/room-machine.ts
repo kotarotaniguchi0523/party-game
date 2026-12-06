@@ -5,7 +5,6 @@ import type { FinalStats, Member, RoundResult } from "../shared/protocol";
 import {
   CHIPS,
   DEFAULT_TEAM_COUNT,
-  GRACE_MS,
   MAX_TEAMS,
   NICKNAME_MAX,
   RESCUE_COINS,
@@ -147,7 +146,7 @@ export function createRoomMachine(datasets: readonly Dataset[]) {
         "member.update": types<{ memberId: string; nickname?: string; teamId?: string }>(),
         "bet.place": types<PlaceEvent>(),
         "bet.undo": types<UndoEvent>(),
-        deadline: types<{ now: number }>(),
+        deadline: types<{}>(),
         updateSettings: types<{ settings: Partial<Settings> }>(),
         addTeam: types<{}>(),
         startGame: types<{}>(),
@@ -262,11 +261,9 @@ export function createRoomMachine(datasets: readonly Dataset[]) {
         on: {
           "bet.place": ({ context, event, reject }) => ledgerOr(placeBet(context, event, boardFor(context)), reject),
           "bet.undo": ({ context, event, reject }) => ledgerOr(undoBet(context, event), reject),
-          // 締切時刻 + 猶予に達したら締める。DO のアラームと、各操作の前の確かめの両方から届く。
-          deadline: ({ context, event }) => {
-            if (event.now < context.deadline + GRACE_MS) return undefined;
-            return { target: "locked", context: { deadline: null } };
-          },
+          // 締切時刻 + 猶予に達したら締める。時計を読んで達したかを決めるのは RoomCore（deadline()）で、達したときだけ届く。
+          // DO のアラームと、各操作の前の確かめの両方から届く。
+          deadline: { target: "locked", context: { deadline: null } },
           abort: { target: "titleShown", context: ({ context }) => aborted(context) },
         },
       },

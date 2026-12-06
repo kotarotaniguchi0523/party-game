@@ -7,10 +7,10 @@ export default defineConfig({
   test: {
     projects: [
       {
-        // ゲームのルールや計算、端末の状態。Workers に依存しないので Node だけで速く回す
+        // ゲームのルールや計算、端末の状態、オラクル（test/oracles）。Workers に依存しないので Node だけで速く回す
         test: {
           name: "node",
-          include: ["test/*.test.ts", "test/model/**/*.test.ts"],
+          include: ["test/*.test.ts", "test/model/**/*.test.ts", "test/oracles/**/*.test.ts"],
           environment: "node",
         },
       },

@@ -2,7 +2,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 import { chipHeight, CHIP_SHAPE, round } from "../src/client/chip-layout";
 import { HOARD_MAX, layoutHoard, pillarHeight, type Hoard } from "../src/client/coin-layout";
-import { EDGE_HOARD, FOOT_HOARD, LOBBY_HOARD, TOP_HOARD } from "../src/components/Dressing";
+import { EDGE_HOARD, FOOT_HOARD, LOBBY_HOARD, TOP_HOARD } from "../src/components/hoards";
 
 const tallest = (seed: string, level: number) =>
   Math.max(...layoutHoard(seed, level).items.map((item) => (item.kind === "pillar" ? pillarHeight(item.n) : 0)));
@@ -36,7 +36,7 @@ describe("layoutHoard", () => {
     );
   });
 
-  it("チップの形は置き方の計算（CHIP_SHAPE）と同じ。決まった形の山（Dressing.tsx）も", () => {
+  it("チップの形は置き方の計算（CHIP_SHAPE）と同じ。決まった形の山（hoards.ts）も", () => {
     const fixed = [TOP_HOARD, EDGE_HOARD, FOOT_HOARD, LOBBY_HOARD].flat();
     for (const item of [...layoutHoard("chips", HOARD_MAX).items, ...fixed]) {
       if (item.kind !== "chip") continue;

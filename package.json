@@ -16,7 +16,8 @@
     "pull-data": "node scripts/pull-data.ts",
     "vrt": "playwright test -c e2e/playwright.config.ts",
     "render-assets": "node scripts/render-assets.mjs",
-    "knip": "knip"
+    "knip": "knip",
+    "gaps": "oracle-gaps --package . --config vitest.oracle.config.ts --source src/server/room-ledger.ts,src/server/room-machine.ts,src/server/demo-machine.ts,src/server/room-core.ts,src/client/chip-layout.ts,src/client/coin-layout.ts"
   },
   "dependencies": {
     "@tanstack/react-router": "^1.170.46",
@@ -37,6 +38,7 @@
     "@cloudflare/vitest-plugin": "^1.10.3",
     "@playwright/test": "1.63.0",
     "@tanstack/eslint-plugin-router": "1.162.0",
+    "@tanstack/oracles": "^0.0.1",
     "@types/node": "^24.19.4",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

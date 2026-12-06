@@ -2696,7 +2696,7 @@ button {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-/* チームの色の札。右下の角にチームの色のチップと金貨の小さな山（Dressing.tsx の LOBBY_HOARD）、メンバーは象牙の小札で並べる */
+/* チームの色の札。右下の角にチームの色のチップと金貨の小さな山（hoards.ts の LOBBY_HOARD）、メンバーは象牙の小札で並べる */
 .lobby-team {
   --coin: 24px;
   overflow: hidden;

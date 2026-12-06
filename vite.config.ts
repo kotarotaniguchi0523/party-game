@@ -290,6 +290,14 @@ export default defineConfig({
           "vitest/prefer-called-once": "off",
         },
       },
+      {
+        // オラクル（@tanstack/oracles）は oracleProperty(...) を呼んでテストを登録する（it と同じ役目）。オラクルのファイルは
+        // テストを oracleProperty でだけ登録する決まり（ふつうの it は抜けの検査で数えない）なので、it と同じく直下で呼んでよい。
+        // そのほかの直下の呼び出しは今までどおり禁じる
+        files: ["test/oracles/**"],
+        plugins: ["vitest"],
+        rules: { "vitest/require-hook": ["error", { allowedFunctionCalls: ["oracleProperty"] }] },
+      },
     ],
   },
 });
