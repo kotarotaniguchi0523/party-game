@@ -8,20 +8,14 @@ export class RoomPage {
   // 上の帯
   /** 残り時間（BET受付中だけ出る）。 */
   readonly timer: Locator;
-  /** デモ中の「練習」の札。 */
-  readonly practice: Locator;
   /** 切れてつなぎ直しているあいだの知らせ。 */
   readonly reconnecting: Locator;
   /** 上の帯の、自チームの残高の数字。 */
   readonly myCoins: Locator;
-  /** `?perf=1` で出る計測の表示。 */
-  readonly perf: Locator;
 
   // ロビー
   /** ロビーのチームとメンバーの一覧。 */
   readonly lobbyTeams: Locator;
-  /** ロビーのいまの設定の見出し。 */
-  readonly lobbySettings: Locator;
   /** ロビーのいまの設定の値（初期コイン、曲数、制限時間の順）。 */
   readonly settingValues: Locator;
 
@@ -34,14 +28,8 @@ export class RoomPage {
   readonly cards: Locator;
   /** 曲名を出してから BETスタートまでの、盤面の見出しの下の一言。 */
   readonly beforeBet: Locator;
-  /** デモで答えを開示したあとの、盤面の見出しの下の一言。 */
-  readonly practiceAnswers: Locator;
   /** 締め切ったあとの「BET受付終了」の札。締め切りは制限時間のあとなので、待つときは `waitFor()`（テストの時間まで待つ）。 */
   readonly closed: Locator;
-  /** 手元の「手持ち」の額。 */
-  readonly spendable: Locator;
-  /** 最後に置いたチップを外すボタン。 */
-  readonly undo: Locator;
 
   // ラウンド結果、最終結果
   /** 開示した曲の正解ワードの一覧。 */
@@ -57,22 +45,16 @@ export class RoomPage {
     this.page = page;
     const topbar = page.getByRole("banner");
     this.timer = page.getByRole("timer");
-    this.practice = topbar.getByText("練習", { exact: true });
     this.reconnecting = page.getByRole("status").filter({ hasText: "つなぎ直しています" });
     // 残高の数字は札（listitem）の中の名前のない数字なので、画面のクラスで探す
     this.myCoins = topbar.locator(".standing[data-mine] .standing-coins");
-    this.perf = page.getByRole("region", { name: "計測" });
     this.lobbyTeams = page.getByRole("region", { name: "チーム" });
-    this.lobbySettings = page.getByRole("heading", { name: "いまの設定" });
     this.settingValues = page.getByRole("main").getByRole("definition");
     this.waiting = page.getByRole("main").getByText("曲を待っています");
     this.songTitle = page.getByRole("main").getByRole("heading", { level: 1 });
     this.cards = page.getByRole("main").getByRole("button", { name: /倍/u });
     this.beforeBet = page.getByText("BETスタートまでチップは置けません");
-    this.practiceAnswers = page.getByText("練習の答えです。点数には数えません");
     this.closed = page.getByRole("status").filter({ hasText: "BET受付終了" });
-    this.spendable = page.getByText(/^手持ち /u);
-    this.undo = page.getByRole("button", { name: "取り消し", exact: true });
     this.answers = page.getByRole("list", { name: "正解ワード" });
     this.winnerCoins = page.getByText("最終コイン");
     // 演出の層は読み上げない（aria-hidden）絵なので、画面のクラスで探す
@@ -89,9 +71,9 @@ export class RoomPage {
     return this.page.getByText(`ラウンド ${round} の結果`, { exact: true });
   }
 
-  /** 開く。参加証はもう置いてある（参加したか、偽のサーバーが置いた）。`query` は `?perf=1` など。 */
-  async open(code: string, query = ""): Promise<void> {
-    await this.page.goto(`/room/${code}${query}`);
+  /** 開く。参加証はもう置いてある（参加したか、偽のサーバーが置いた）。 */
+  async open(code: string): Promise<void> {
+    await this.page.goto(`/room/${code}`);
   }
 
   /** 右上のメニューで、司会者モードをオンにする。 */

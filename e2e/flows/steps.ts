@@ -11,14 +11,11 @@ import type { Phone } from "../pages/phone";
  */
 export const FLOW_TIMEOUT = 90_000;
 
-/** 制限時間を15秒（いちばん短い）、曲数を5曲にした設定。締め切りまで待つテストで使う。 */
+/** 制限時間を15秒（いちばん短い）、曲数を5曲にした設定。締め切りまで待つ通しのテストで使う。 */
 export const SHORT: Choice[] = [
   { label: "制限時間", option: "15秒" },
   { label: "曲数", option: "5曲" },
 ];
-
-/** 制限時間を30秒（いちばん長い）にした設定。締め切りの前に終えたいテストで使う。 */
-export const LONG: Choice[] = [{ label: "制限時間", option: "30秒" }];
 
 /** 司会者がゲームを始めて歌手を選ぶ。参加者が「曲を待っています」を見るまで待つ。 */
 export async function startGame(host: Phone, player: Phone): Promise<void> {
@@ -34,14 +31,4 @@ export async function startBetting(host: Phone, player: Phone): Promise<void> {
   await player.room.beforeBet.waitFor();
   await host.host.press("BETスタート");
   await player.room.timer.waitFor();
-}
-
-/** さらに参加者が最初のカードに100を賭け、締め切り（制限時間と猶予のあと）を待って、司会者が答えを開示する。 */
-export async function revealFirstRound(host: Phone, player: Phone): Promise<void> {
-  await startBetting(host, player);
-  await player.room.bet(100, 0);
-  await player.room.closed.waitFor();
-  // 「答えを開示」は、サーバーが締め切ってから出る
-  await host.host.pressAndConfirm("答えを開示");
-  await player.room.roundResult(1).waitFor();
 }

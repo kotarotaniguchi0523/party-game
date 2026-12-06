@@ -26,7 +26,7 @@ export class Party {
   }
 
   /** 新しい端末で設定を選んでルームを作り、部屋番号を返す。作った端末は、そのルームの参加の画面のまま。 */
-  async createRoom(choices: Choice[] = []): Promise<Host> {
+  private async createRoom(choices: Choice[] = []): Promise<Host> {
     const host = await this.phone();
     await host.newRoom.open();
     // 画面の操作は1つずつ順に行う（並べて押すと、どちらが効くか決まらない）

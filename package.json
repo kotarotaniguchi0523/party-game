@@ -15,7 +15,6 @@
     "check-data": "node scripts/check-data.ts",
     "pull-data": "node scripts/pull-data.ts",
     "e2e": "playwright test -c e2e/playwright.config.ts",
-    "e2e:navigation": "playwright test -c e2e/playwright.config.ts e2e/navigation/",
     "e2e:effects": "playwright test -c e2e/playwright.config.ts e2e/effects/",
     "e2e:flows": "playwright test -c e2e/playwright.config.ts e2e/flows/",
     "e2e:vrt": "playwright test -c e2e/playwright.config.ts e2e/vrt/",

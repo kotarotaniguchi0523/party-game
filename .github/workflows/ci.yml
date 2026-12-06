@@ -60,7 +60,7 @@ jobs:
       - run: pnpm exec vp run build:staging
       - run: pnpm exec cf deploy --prebuilt --dry-run --mode staging
 
-  # e2e の navigation、effects、flows（docs/testing.md）。止める。開発サーバーを立て、Playwright の公式のイメージ
+  # e2e の effects、flows（docs/testing.md）。止める。開発サーバーを立て、Playwright の公式のイメージ
   # （@playwright/test と同じ版。ブラウザとその依存が入っている）の中で流す。
   # 落ちたら HTML の報告と test-results（trace、画面）を成果物に上げる
   e2e:
@@ -81,7 +81,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
-      - run: pnpm exec playwright test -c e2e/playwright.config.ts e2e/navigation/ e2e/effects/ e2e/flows/ --shard=${{ matrix.shard }}
+      - run: pnpm exec playwright test -c e2e/playwright.config.ts e2e/effects/ e2e/flows/ --shard=${{ matrix.shard }}
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

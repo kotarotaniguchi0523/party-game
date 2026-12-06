@@ -12,7 +12,7 @@ import { Phone } from "./pages/phone";
 import { Party } from "./party";
 
 /** 偽のサーバーにつなぎ、局面を流し始める。 */
-export type ServeRoom = (view: RoomView) => Promise<FakeRoom>;
+type ServeRoom = (view: RoomView) => Promise<FakeRoom>;
 
 // Playwright の fixture は、用意したものを2つ目の引数の関数に渡す（名前を use にすると React の use と取り違えられるので provide と呼ぶ）
 type Fixtures = {
