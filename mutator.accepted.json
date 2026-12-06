@@ -243,10 +243,6 @@
     "reason": "降り始める時刻は乱数（実数）なので、いまの時刻とちょうど同じになることはない（同じ動き）",
     "where": "src/client/effects/winner.ts:114:55 bit.at > now -> bit.at >= now"
   },
-  "laetypkz2a": {
-    "reason": "柱の枚数の揺らぎ ±15% を割り算にしても（0.87〜1.18 倍）、丸めたあとの枚数の範囲は同じで、決めていない分布の偏りだけが変わる。範囲は test/coin-layout.test.ts で確かめる",
-    "where": "src/client/coin-layout.ts:58:33 size * 6 * (1 - i * 0.24) * (0.85 + 0.3 * a) -> size * 6 * (1 - i * 0.24) / (0.85 + 0.3 * a)"
-  },
   "my3w4hscio": {
     "reason": "曲ごとの盤面の作り置きを使わなくても、作る盤面は同じ（出力は同じで計算だけ増える。oracle-gaps の計算の量の法則が断る）",
     "where": "src/server/room-machine.ts:118:9 !board -> true"
