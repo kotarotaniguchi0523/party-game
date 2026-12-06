@@ -9,7 +9,7 @@
  * オラクルの駆動の中で import して Room に渡す。要件の数（猶予の3秒、救済の100枚、チップの額、
  * チームの上限8、人数の上限100、デモのコイン1000、名前の上限12）はここに書く。
  */
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { RoomCore, Outgoing } from "../../src/server/room-core";
 import type { Dataset } from "../../src/shared/dataset";
 import { DEMO_DATASET } from "../../src/shared/demo";
@@ -20,9 +20,9 @@ import { datasets } from "../datasets";
 // ---- 要件の数 ----
 
 /** チップの額面（用語の「チップ」）。 */
-export const CHIP_AMOUNTS = [10, 50, 100, 500] as const;
+const CHIP_AMOUNTS = [10, 50, 100, 500] as const;
 /** 締切時刻のあとも受け付ける時間（未決事項6）。 */
-export const GRACE_MS = 3000;
+const GRACE_MS = 3000;
 /** 残高が最小のチップより少ないチームに、次の曲名表示で配る額（例外36、未決事項9）。 */
 const RESCUE = 100;
 /** チームの上限（設計）と、最初のチームの数（未決事項24）。 */
@@ -42,7 +42,7 @@ const STALE_MS = 12 * 60 * 60 * 1000;
  * オラクルだけが足す歌手。2曲の答えのワードが同じオッズ（2倍）なので、同じ額を当てると、最高配当と1曲の増減が2曲で
  * 同じ値になる（最終結果の「同じ値なら先の曲」を通すため。テストのデータセットには同じオッズの当たりがない）。
  */
-export const artistC: Dataset = {
+const artistC: Dataset = {
   schemaVersion: 1,
   artist: { id: "artist-c", name: "歌手C" },
   words: [
@@ -55,7 +55,7 @@ export const artistC: Dataset = {
   ],
 };
 export const DATASETS: readonly Dataset[] = [...datasets, artistC];
-export const START_NOW = 1_000_000;
+const START_NOW = 1_000_000;
 
 // ---- 計画（resolve のあとの具体的な操作） ----
 
@@ -75,7 +75,7 @@ export type Step =
   | { t: "auth"; member: number; good: boolean }
   | { t: "restoreBad"; corrupt: Corruption };
 /** 戻せない保存: 機械の版が違う、局面が動いていない（終わった）、機械の印がない。 */
-export const CORRUPTIONS = ["roomVersion", "demoVersion", "roomStatus", "demoStatus", "noMachine"] as const;
+const CORRUPTIONS = ["roomVersion", "demoVersion", "roomStatus", "demoStatus", "noMachine"] as const;
 export type Corruption = (typeof CORRUPTIONS)[number];
 export type Plan = { settings: Settings; steps: Step[] };
 
@@ -163,7 +163,7 @@ export type ViewProjection = {
 export type Expected = { out: Msg[]; result: unknown; view: ViewProjection; accepted: boolean; final: FinalAllowed };
 
 /** 最終結果として許される値（同じ値が並んだときの選び方は、曲をまたぐときだけ決まっている）。 */
-export type FinalAllowed = {
+type FinalAllowed = {
   shown: boolean;
   bestHit: { teamId: string; artistId: string; wordId: string; odds: number }[];
   bestRound: { teamId: string; delta: number; round: number }[];
@@ -187,8 +187,10 @@ const payoutOf = (amount: number, odds: number) => Math.round(amount * odds);
 const teamName = (id: string) => `チーム${id.slice(1)}`;
 
 /** 同じチームの同じ名前には、2から順に空いている番号を付ける。番号を付けても12に収まるよう、元の名前を1文字ずつ削る（例外33）。 */
-export function numberedName(taken: readonly string[], nickname: string): string {
+function numberedName(taken: readonly string[], nickname: string): string {
   if (!taken.includes(nickname)) return nickname;
+  // 文字（コードポイント）ごとに分けることを Array.from ではっきり書く（文字列の ... は no-misused-spread が止める。本番と同じ）
+  // oxlint-disable-next-line unicorn/prefer-spread
   const chars = Array.from(nickname);
   for (let n = 2; ; n++) {
     let base = chars;
@@ -203,12 +205,12 @@ function settle(coins: Coins, bets: readonly Bet[], dataset: Dataset, answers: r
   const next = { ...coins };
   const deltas = new Map<string, number>();
   const hits: Round["hits"] = [];
-  for (const bet of bets) {
-    const odds = dataset.words.find((w) => w.id === bet.wordId)?.odds ?? 0;
-    const back = answers.includes(bet.wordId) ? payoutOf(bet.amount, odds) : 0;
-    if (answers.includes(bet.wordId)) hits.push({ teamId: bet.teamId, wordId: bet.wordId, odds });
-    next[bet.teamId] = (next[bet.teamId] ?? 0) + back;
-    deltas.set(bet.teamId, (deltas.get(bet.teamId) ?? 0) + back - bet.amount);
+  for (const chip of bets) {
+    const odds = dataset.words.find((w) => w.id === chip.wordId)?.odds ?? 0;
+    const back = answers.includes(chip.wordId) ? payoutOf(chip.amount, odds) : 0;
+    if (answers.includes(chip.wordId)) hits.push({ teamId: chip.teamId, wordId: chip.wordId, odds });
+    next[chip.teamId] = (next[chip.teamId] ?? 0) + back;
+    deltas.set(chip.teamId, (deltas.get(chip.teamId) ?? 0) + back - chip.amount);
   }
   return { coins: next, hits, deltas: [...deltas] };
 }
@@ -216,7 +218,7 @@ function settle(coins: Coins, bets: readonly Bet[], dataset: Dataset, answers: r
 /** 置いたチップを全部それぞれのチームに戻す（中断。例外14、21）。 */
 const refunded = (coins: Coins, bets: readonly Bet[]) => {
   const next = { ...coins };
-  for (const bet of bets) next[bet.teamId] = (next[bet.teamId] ?? 0) + bet.amount;
+  for (const chip of bets) next[chip.teamId] = (next[chip.teamId] ?? 0) + chip.amount;
   return next;
 };
 
@@ -313,9 +315,9 @@ function adminRoom(s: State, action: AdminAction): State | null {
 }
 
 /** デモを開いたままでも本番に通す操作（例外42、45、決定18）。 */
-const DURING_DEMO = ["startGame", "undo", "addTeam"];
+const DURING_DEMO: ReadonlySet<AdminAction["kind"]> = new Set(["startGame", "undo", "addTeam"]);
 /** デモを開ける局面（例外44）。 */
-const DEMO_PHASES: Phase[] = ["lobby", "waiting", "revealed"];
+const DEMO_PHASES: ReadonlySet<Phase> = new Set(["lobby", "waiting", "revealed"]);
 
 function admin(s: State, action: AdminAction): State | null {
   const freshDemo = (teams: readonly string[]): Demo => ({
@@ -325,7 +327,7 @@ function admin(s: State, action: AdminAction): State | null {
   });
   switch (action.kind) {
     case "demoStart":
-      return s.demo || !DEMO_PHASES.includes(s.phase) ? null : { ...s, demo: freshDemo(s.teams) };
+      return s.demo || !DEMO_PHASES.has(s.phase) ? null : { ...s, demo: freshDemo(s.teams) };
     case "demoReveal": {
       if (s.demo?.phase !== "practicing") return null;
       const { coins } = settle(s.demo.coins, s.demo.bets, DEMO_DATASET, DEMO_DATASET.songs[0]!.answers);
@@ -335,9 +337,11 @@ function admin(s: State, action: AdminAction): State | null {
       return s.demo?.phase === "practiceRevealed" ? { ...s, demo: freshDemo(Object.keys(s.demo.coins)) } : null;
     case "demoEnd":
       return s.demo ? { ...s, demo: null } : null;
+    default:
+      break;
   }
   // デモ中は本番を進めない（例外41、47）
-  if (s.demo && !DURING_DEMO.includes(action.kind)) return null;
+  if (s.demo && !DURING_DEMO.has(action.kind)) return null;
   const next = adminRoom(s, action);
   if (!next) return null;
   // 開始でデモを閉じる（例外42、43）。ロビーのデモ中に足したチームにも練習のコインを配る（決定18）
@@ -351,7 +355,7 @@ function admin(s: State, action: AdminAction): State | null {
 // ---- 1歩 ----
 
 /** 参加していない人。駆動は部屋の知らない ID で送り、宛先はメンバーの番号に読み替えられないので -1 になる。 */
-export const STRANGER = -1;
+const STRANGER = -1;
 const snap = (s: State, to: "all" | number = "all"): Msg => ({ to, type: "room.snapshot", phase: s.phase });
 
 /** 操作の前に締める。締めたなら全員への局面（戻したときに締めた分も、ここで知らせる）。 */
@@ -362,25 +366,25 @@ function closeFirst(s: State): { s: State; out: Msg[] } {
   return { s: next, out: [snap(next)] };
 }
 
-function bet(s0: State, step: Extract<Step, { t: "place" | "undo" }>): { s: State; out: Msg[]; accepted: boolean } {
+function bet(s0: State, move: Extract<Step, { t: "place" | "undo" }>): { s: State; out: Msg[]; accepted: boolean } {
   const { s, out } = closeFirst(s0);
   const reply = (msg: Omit<Extract<Msg, { type: "bet.rejected" }>, "to">) => ({
     s,
-    out: [...out, { to: step.member, ...msg }],
+    out: [...out, { to: move.member, ...msg }],
     accepted: false,
   });
-  const reject = (reason: string) => reply({ type: "bet.rejected", opId: step.opId, reason });
-  const teamId = s.members[step.member]!.teamId;
+  const reject = (reason: string) => reply({ type: "bet.rejected", opId: move.opId, reason });
+  const teamId = s.members[move.member]!.teamId;
   const inDemo = s.demo !== null;
   const layer = s.demo ?? { coins: s.coins, bets: s.bets };
   // 同じ操作番号のチップがもう置かれていたら置き直さず、同じ知らせを送った端末にだけ返す（例外17、デザインドック6章）
-  if (step.t === "place") {
-    const same = layer.bets.find((b) => b.opId === step.opId);
-    if (same && same.member !== step.member) return reject("invalid");
+  if (move.t === "place") {
+    const same = layer.bets.find((b) => b.opId === move.opId);
+    if (same && same.member !== move.member) return reject("invalid");
     if (same) {
       const op = { kind: "place", bet: same };
       const msg: Msg = {
-        to: step.member,
+        to: move.member,
         type: "bet.applied",
         op,
         teamId: same.teamId,
@@ -392,14 +396,14 @@ function bet(s0: State, step: Extract<Step, { t: "place" | "undo" }>): { s: Stat
   }
   // 受付中（デモは練習中）でなければ受け付けない（未決事項2、例外10）
   const open = inDemo ? s.demo!.phase === "practicing" : s.phase === "betting";
-  if (step.t === "place") {
+  if (move.t === "place") {
     const board = inDemo ? DEMO_BOARD : boardOf(s.artistId, s.songId);
-    if (open && !board.includes(step.word)) return reject("invalid");
-    if (open && (layer.coins[teamId] ?? 0) < step.amount) return reject("insufficient");
+    if (open && !board.includes(move.word)) return reject("invalid");
+    if (open && (layer.coins[teamId] ?? 0) < move.amount) return reject("insufficient");
     if (!open) return reject("closed");
-    const placed: Bet = { opId: step.opId, member: step.member, teamId, wordId: step.word, amount: step.amount };
+    const placed: Bet = { opId: move.opId, member: move.member, teamId, wordId: move.word, amount: move.amount };
     const next = {
-      coins: { ...layer.coins, [teamId]: (layer.coins[teamId] ?? 0) - step.amount },
+      coins: { ...layer.coins, [teamId]: (layer.coins[teamId] ?? 0) - move.amount },
       bets: [...layer.bets, placed],
     };
     const s2 = inDemo ? { ...s, demo: { ...s.demo!, ...next } } : { ...s, ...next };
@@ -411,17 +415,17 @@ function bet(s0: State, step: Extract<Step, { t: "place" | "undo" }>): { s: Stat
     };
   }
   // 外せるのは自分の置いたチップだけ（例外38、F22）
-  const target = layer.bets.find((b) => b.opId === step.target);
+  const target = layer.bets.find((b) => b.opId === move.target);
   if (open && !target) return reject("invalid");
-  if (open && target!.member !== step.member) return reject("notYours");
+  if (open && target!.member !== move.member) return reject("notYours");
   if (!open) return reject("closed");
   const owner = target!.teamId;
   const next = {
     coins: { ...layer.coins, [owner]: (layer.coins[owner] ?? 0) + target!.amount },
-    bets: layer.bets.filter((b) => b.opId !== step.target),
+    bets: layer.bets.filter((b) => b.opId !== move.target),
   };
   const s2 = inDemo ? { ...s, demo: { ...s.demo!, ...next } } : { ...s, ...next };
-  const op = { kind: "undo", opId: step.opId, target: step.target };
+  const op = { kind: "undo", opId: move.opId, target: move.target };
   return {
     s: s2,
     out: [{ to: "all", type: "bet.applied", op, teamId: owner, coins: next.coins[owner]!, demo: inDemo }],
@@ -535,7 +539,7 @@ export function step(s: State, action: Step): StepResult {
 
 // ---- 観察できる形にする ----
 
-export function project(s: State): ViewProjection {
+function project(s: State): ViewProjection {
   const answers = s.phase === "revealed" ? songOf(s.artistId, s.songId)!.answers : null;
   return {
     phase: s.phase,
@@ -568,7 +572,7 @@ export function project(s: State): ViewProjection {
  * 曲ごとの増減（正のもの）のいちばん大きいもの。同じ値なら先の曲を採る（room-machine の finalStats の約束）。
  * 同じ曲の中で同じ値が並んだときの選び方は決まっていないので、どれも許す。
  */
-export function finalAllowed(s: State): FinalAllowed {
+function finalAllowed(s: State): FinalAllowed {
   const shown = s.phase === "finished" || s.phase === "closed";
   if (!shown) return { shown, bestHit: [], bestRound: [] };
   const hits = s.rounds.flatMap((r, round) => r.hits.map((h) => ({ ...h, artistId: r.artistId, round })));
@@ -634,15 +638,29 @@ export const KINDS = [
 /** room-core のオラクルだけが足す操作。 */
 export const CORE_KINDS = ["refuse", "inUse", "auth", "crowd", "restoreBad"] as const;
 
-export const SETTINGS: Settings[] = [
+const SETTINGS: Settings[] = [
   { initialCoins: 500, songCount: 5, betSeconds: 15 },
   { initialCoins: 1000, songCount: 10, betSeconds: 20 },
   { initialCoins: 1500, songCount: 15, betSeconds: 30 },
 ];
 /** 同じ名前、数字で終わる名前、上限ちょうどの名前、2単位の文字（絵文字）で上限ちょうどの名前、上限より1つ短い名前。 */
-export const NICKNAMES = ["たろう", "たろう2", "abcdefghijkl", "🎤🎤🎤🎤🎤🎤", "x", "abcdefghijk"];
+const NICKNAMES = ["たろう", "たろう2", "abcdefghijkl", "🎤🎤🎤🎤🎤🎤", "x", "abcdefghijk"];
 
-export const intentArb = (kinds: readonly string[]) =>
+/** 作った履歴の1歩。省いた引数は 0 と false。 */
+export const intent = (kind: string, a = 0, b = 0, c = 0, d = false): Intent => ({ kind, a, b, c, d });
+/** 2人（t1 と t2）が入って開始し、歌手 A の1曲目（盤面は 夏、涙、自転車。答えは 夏 と 自転車）で受付中にする（6つの操作）。 */
+export const OPENING = [
+  intent("go"),
+  intent("join", 0, 1, 1),
+  intent("go", 1),
+  intent("go"),
+  intent("go"),
+  intent("go"),
+];
+/** 受付中に、1人目が 夏（当たり）に 50、2人目が 涙（外れ）に 100 を置く（2つの操作）。 */
+export const BETS = [intent("place", 0, 0, 1), intent("place", 1, 1, 2)];
+
+const intentArb = (kinds: readonly string[]) =>
   fc.record({
     kind: fc.constantFrom(...kinds),
     a: fc.nat({ max: 20 }),
@@ -703,7 +721,7 @@ function adminAction(s: State, kind: AdminAction["kind"], i: Intent): AdminActio
     case "nextSong":
       return { kind, songId: pick(songs, i.c) };
     default:
-      return { kind } as AdminAction;
+      return { kind };
   }
 }
 
@@ -792,7 +810,7 @@ export function resolve(history: History): Plan {
       case "undo":
         if (member >= 0) {
           // 自分の最後のチップ、ほかのチップ、ない操作番号
-          const mine = (s.demo ?? s).bets.filter((b) => b.member === member).at(-1)?.opId;
+          const mine = (s.demo ?? s).bets.findLast((b) => b.member === member)?.opId;
           const target = i.d && mine ? mine : pick([...opIds, "nope"], i.b);
           action = { t: "undo", member, opId: `u${n}`, target };
         }
@@ -824,7 +842,7 @@ export function resolve(history: History): Plan {
             t: "update",
             member,
             ...(i.d ? { nickname: pick(NICKNAMES, i.b) } : {}),
-            ...(i.c % 3 !== 0 ? { team: `t${(i.c % 9) + 1}` } : {}),
+            ...(i.c % 3 === 0 ? {} : { team: `t${(i.c % 9) + 1}` }),
           };
         }
         break;
@@ -887,11 +905,10 @@ export class Room {
   /** 直前の1歩で送ったメッセージ（読み替える前のもの）。 */
   raw: Outgoing[] = [];
   private readonly deps: ReturnType<typeof makeDeps>["deps"];
+  private readonly RoomCoreClass: typeof RoomCore;
 
-  constructor(
-    private readonly RoomCoreClass: typeof RoomCore,
-    settings: Settings,
-  ) {
+  constructor(RoomCoreClass: typeof RoomCore, settings: Settings) {
+    this.RoomCoreClass = RoomCoreClass;
     const { clock, deps } = makeDeps();
     this.clock = clock;
     this.deps = deps;
@@ -1035,7 +1052,7 @@ export class Room {
       case "admin": {
         // 端末は、受け取った局面の版番号を付けて送る。古い操作は、ひとつ前の版番号（まだ 0 なら先の版番号）にする
         const version = core.view().version;
-        const expectedVersion = !action.stale ? version : action.ahead || version === 0 ? version + 1 : version - 1;
+        const expectedVersion = action.stale ? (action.ahead || version === 0 ? version + 1 : version - 1) : version;
         return this.commit(
           this.normalize(core.handle(by(action.member), { type: "admin", expectedVersion, action: action.action })),
         );

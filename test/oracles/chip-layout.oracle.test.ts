@@ -43,7 +43,7 @@
  */
 import { guarded } from "./crash";
 import { differs, oracleProperty, pass, type Observation } from "@tanstack/oracles";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { PileChip, PileLayout } from "../../src/client/chip-layout";
 
 const TEAMS = ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8"];
@@ -267,7 +267,9 @@ const partsPerColumn = (layout: PileLayout) => {
   const counts: number[] = [];
   for (const chip of layout.chips) {
     if (chip.level === 0) counts.push(0);
-    counts[counts.length - 1]! += 1;
+    // 最初の level 0 より前の絵は、どの列にも数えない
+    const last = counts.length - 1;
+    if (last >= 0) counts[last] = (counts[last] ?? 0) + 1;
   }
   return counts;
 };
@@ -350,7 +352,7 @@ function stakesByTeam(chips: readonly ChipPlan[]): Map<number, number> {
 const sum = (values: Iterable<number>) => [...values].reduce((a, b) => a + b, 0);
 
 /** 量のはしご（説明 1、2）: 10、100、500、1000、5000。 */
-const LADDER: ChipPlan["amount"][][] = [[10], [100], [500], [500, 500], Array(10).fill(500)];
+const LADDER: ChipPlan["amount"][][] = [[10], [100], [500], [500, 500], Array.from({ length: 10 }, () => 500 as const)];
 const area = (layout: PileLayout, colour: number) =>
   sum(layout.chips.filter((each) => each.team === colour).map((each) => each.w * each.h));
 
@@ -532,15 +534,8 @@ oracleProperty(
           firsts.filter((each) => each.denom === denom && !each.pending).length >= count ? [denom] : [],
         );
         const verdict =
-          amounts !== null
-            ? differs(
-                "before",
-                "両替しない",
-                ascending(firsts.map((each) => each.denom)),
-                amounts,
-                `${teamId} は持ち分に収まるのに両替した`,
-              )
-            : parts.length > budget
+          amounts === null
+            ? parts.length > budget
               ? differs(
                   "before",
                   "両替し尽くす",
@@ -548,7 +543,14 @@ oracleProperty(
                   [],
                   `${teamId} は持ち分を超えているのに、両替できる組が残っている`,
                 )
-              : undefined;
+              : undefined
+            : differs(
+                "before",
+                "両替しない",
+                ascending(firsts.map((each) => each.denom)),
+                amounts,
+                `${teamId} は持ち分に収まるのに両替した`,
+              );
         if (verdict) return verdict;
       }
       return pass;
@@ -738,7 +740,7 @@ oracleProperty(
     driver: async ({ background }, observe) => {
       const { layoutPile } = await production();
       const back = toChips(background, "b");
-      const rungs = [...LADDER, Array(10).fill(100)].map((amounts) =>
+      const rungs = [...LADDER, Array.from({ length: 10 }, () => 100 as const)].map((amounts) =>
         layoutPile(
           [...back, ...amounts.map((amount, i) => ({ opId: `m${i}`, teamId: "t1", amount, pending: false }))],
           TEAMS,
@@ -873,10 +875,10 @@ oracleProperty(
       const leftToRight = before.columns.toSorted((a, b) => a.x - b.x);
       const alternate = leftToRight.map((column) => column.y > EPS);
       const expectedAlternate = leftToRight.map((_, j) => n > 3 && j % 2 === 0);
-      const firstParts = partsPerColumn(before).reduce<number[]>(
-        (starts, count, i) => [...starts, i === 0 ? 0 : starts[i - 1]! + partsPerColumn(before)[i - 1]!],
-        [],
-      );
+      // 列ごとの最初の絵の番号（前の列までの絵の数の合計）
+      const perColumn = partsPerColumn(before);
+      const firstParts: number[] = [];
+      for (const [i] of perColumn.entries()) firstParts.push(i === 0 ? 0 : firstParts[i - 1]! + perColumn[i - 1]!);
       const columnOrder = before.columns.map(
         (column, i) => column.key === `${column.teamId}:${before.chips[firstParts[i]!]?.key}`,
       );
@@ -889,7 +891,7 @@ oracleProperty(
         differs(
           "before",
           "描く順",
-          back.indexOf(false) === -1 || back.lastIndexOf(true) < back.indexOf(false),
+          !back.includes(false) || back.lastIndexOf(true) < back.indexOf(false),
           true,
           "手前の列のあとに奥の列を描く",
         ) ??

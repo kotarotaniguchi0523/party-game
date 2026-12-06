@@ -37,16 +37,19 @@
  */
 import { guarded } from "./crash";
 import { differs, oracleProperty, pass, type Observation } from "@tanstack/oracles";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Outgoing } from "../../src/server/room-core";
 import type { RoomView, ServerMessage } from "../../src/shared/protocol";
-import { DATASETS } from "./room-model";
 import {
+  BETS,
   CORE_KINDS,
+  DATASETS,
   expectedOf,
   historyArb,
   initialState,
+  intent,
   KINDS,
+  OPENING,
   resolve,
   Room,
   step,
@@ -72,12 +75,6 @@ const arbitrary = fc.record({
   at: fc.nat({ max: MAX_INTENTS }),
 });
 
-const I = (kind: string, a = 0, b = 0, c = 0, d = false): Intent => ({ kind, a, b, c, d });
-/** 2人（t1 と t2）が入って開始し、歌手 A の1曲目で受付中にする（6つの操作）。 */
-const OPENING = [I("go"), I("join", 0, 1, 1), I("go", 1), I("go"), I("go"), I("go")];
-/** 受付中に、1人目が 夏 に 50、2人目が 涙 に 100 を置く（2つの操作）。 */
-const BETS = [I("place", 0, 0, 1), I("place", 1, 1, 2)];
-
 const build =
   (settings: number, at: number, ...intents: Intent[][]) =>
   (base: CoreHistory): CoreHistory => ({
@@ -90,44 +87,49 @@ const constructed = [
   {
     name: "締切を過ぎてから戻す",
     enters: ["締切を過ぎて戻す"],
-    build: build(1, 9, OPENING, BETS, [I("tick", 0, 4), I("place", 0, 0, 0), I("alarm")]),
+    build: build(1, 9, OPENING, BETS, [intent("tick", 0, 4), intent("place", 0, 0, 0), intent("alarm")]),
   },
   {
     name: "受付中に戻して続ける",
     enters: ["保存して戻す", "書かない操作"],
-    build: build(1, 7, OPENING, BETS, [I("resend", 0, 0, 1), I("undo", 0, 0, 0, true)]),
+    build: build(1, 7, OPENING, BETS, [intent("resend", 0, 0, 1), intent("undo", 0, 0, 0, true)]),
   },
   {
     name: "ロビーで戻して参加",
     enters: ["保存して戻す"],
-    build: build(0, 1, [I("go"), I("join", 0, 2, 2), I("update", 1, 0, 1, true)]),
+    build: build(0, 1, [intent("go"), intent("join", 0, 2, 2), intent("update", 1, 0, 1, true)]),
   },
-  { name: "100人で満員", enters: ["満員"], build: build(1, 0, [I("go"), I("crowd"), I("crowd")]) },
-  { name: "始まってから参加", enters: ["始まってから参加"], build: build(1, 0, OPENING, [I("join", 0, 0, 0)]) },
+  { name: "100人で満員", enters: ["満員"], build: build(1, 0, [intent("go"), intent("crowd"), intent("crowd")]) },
+  { name: "始まってから参加", enters: ["始まってから参加"], build: build(1, 0, OPENING, [intent("join", 0, 0, 0)]) },
   {
     name: "保存できずに断る",
     enters: ["保存できず断る"],
-    build: build(1, 0, OPENING, [I("refuse", 0, 0), I("refuse", 1, 1), I("refuse", 0, 2), I("refuse", 1, 3)]),
+    build: build(1, 0, OPENING, [
+      intent("refuse", 0, 0),
+      intent("refuse", 1, 1),
+      intent("refuse", 0, 2),
+      intent("refuse", 1, 3),
+    ]),
   },
   {
     name: "合言葉と部屋番号",
     enters: ["合わない合言葉", "使っていない部屋番号"],
     build: build(1, 0, [
-      I("inUse", 0, 1),
-      I("inUse", 0, 2),
-      I("go"),
-      I("auth", 0, 0, 0, true),
-      I("auth"),
-      I("inUse", 0, 3),
-      I("inUse", 0, 4),
+      intent("inUse", 0, 1),
+      intent("inUse", 0, 2),
+      intent("go"),
+      intent("auth", 0, 0, 0, true),
+      intent("auth"),
+      intent("inUse", 0, 3),
+      intent("inUse", 0, 4),
     ]),
   },
   {
     name: "戻せない保存",
     enters: ["戻せない保存"],
-    build: build(1, 0, [I("go"), I("demo"), ...[0, 1, 2, 3, 4].map((b) => I("restoreBad", 0, b))]),
+    build: build(1, 0, [intent("go"), intent("demo"), ...[0, 1, 2, 3, 4].map((b) => intent("restoreBad", 0, b))]),
   },
-  { name: "先の版番号", enters: ["先の版番号"], build: build(1, 0, OPENING, [I("stale", 0, 4, 0, true)]) },
+  { name: "先の版番号", enters: ["先の版番号"], build: build(1, 0, OPENING, [intent("stale", 0, 4, 0, true)]) },
 ];
 const states = [
   "締切を過ぎて戻す",
@@ -244,10 +246,10 @@ const model = ({ plan, at }: CorePlan): Model => ({ expected: expectedOf(plan), 
 
 function reachedOf({ plan, at }: CorePlan, trace: readonly Observation[]): string[] {
   const reached = new Set<string>();
-  const states = statesOf(plan);
+  const modelStates = statesOf(plan);
   if (at < plan.steps.length) {
     reached.add("保存して戻す");
-    const s = at > 0 ? states[at - 1]! : initialState(plan.settings);
+    const s = at > 0 ? modelStates[at - 1]! : initialState(plan.settings);
     if (step(s, { t: "restore" }).accepted) reached.add("締切を過ぎて戻す");
   }
   for (const [i, seen] of seenOf(trace, "kept").entries()) {

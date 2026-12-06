@@ -42,9 +42,12 @@ import { guarded } from "./crash";
 import { differs, oracleProperty, pass, type Observation } from "@tanstack/oracles";
 import type { RoomView } from "../../src/shared/protocol";
 import {
+  BETS,
   expectedOf,
   historyArb,
+  intent,
   KINDS,
+  OPENING,
   resolve,
   Room,
   type Expected,
@@ -59,77 +62,82 @@ const MAX_INTENTS = 40;
 
 // ---- Arrange: 履歴（意図の並び）と、局面に必ず届く作った履歴 ----
 
-const I = (kind: string, a = 0, b = 0, c = 0, d = false): Intent => ({ kind, a, b, c, d });
-/** 2人（t1 と t2）が入って開始し、歌手 A の1曲目（盤面は 夏、涙、自転車。答えは 夏 と 自転車）で受付中にする。 */
-const OPENING = [I("go"), I("join", 0, 1, 1), I("go", 1), I("go"), I("go"), I("go")];
-/** 受付中に、1人目が 夏（当たり）に 50、2人目が 涙（外れ）に 100 を置く。 */
-const BETS = [I("place", 0, 0, 1), I("place", 1, 1, 2)];
 /** 1人が入って開始し、歌手C（2曲とも答えのワードがオッズ2）の1曲目で受付中にする。 */
-const IN_C = [I("go"), I("go", 1), I("admin", 0, 3, 2), I("go"), I("go")];
+const IN_C = [intent("go"), intent("go", 1), intent("admin", 0, 3, 2), intent("go"), intent("go")];
 /** 待機か結果発表から1曲を流す: 曲名表示、BETスタート、締切 + 猶予ちょうどまで進めてアラームで締め、開示する。 */
-const ROUND = [I("go"), I("go"), I("go"), I("alarm"), I("go")];
+const ROUND = [intent("go"), intent("go"), intent("go"), intent("alarm"), intent("go")];
 /** 締切 + 猶予ちょうどまで進めて、アラームで締める。 */
-const LOCK = [I("go", 0), I("alarm")];
+const LOCK = [intent("go", 0), intent("alarm")];
 
 const build =
   (settings: number, ...intents: Intent[][]) =>
   (base: History): History => ({ settings, intents: [...intents.flat(), ...base.intents].slice(0, MAX_INTENTS) });
 
 export const constructed = [
-  { name: "置いて外す", enters: ["置いた", "外した"], build: build(1, OPENING, BETS, [I("undo", 0, 0, 0, true)]) },
+  { name: "置いて外す", enters: ["置いた", "外した"], build: build(1, OPENING, BETS, [intent("undo", 0, 0, 0, true)]) },
   {
     name: "残高が足りない",
     enters: ["足りない"],
-    build: build(0, OPENING, [I("place", 0, 0, 3), I("place", 0, 0, 1)]),
+    build: build(0, OPENING, [intent("place", 0, 0, 3), intent("place", 0, 0, 1)]),
   },
-  { name: "ほかの人のチップを外す", enters: ["ほかの人"], build: build(1, OPENING, BETS, [I("undo", 0, 1)]) },
+  { name: "ほかの人のチップを外す", enters: ["ほかの人"], build: build(1, OPENING, BETS, [intent("undo", 0, 1)]) },
   {
     name: "同じ操作番号でもう一度",
     enters: ["送り直し"],
-    build: build(1, OPENING, BETS, [I("resend", 0, 0, 1), I("resend", 1, 0, 1)]),
+    build: build(1, OPENING, BETS, [intent("resend", 0, 0, 1), intent("resend", 1, 0, 1)]),
   },
-  { name: "盤面にないワード", enters: ["盤面にない"], build: build(1, OPENING, [I("place", 0, 3, 0)]) },
+  { name: "盤面にないワード", enters: ["盤面にない"], build: build(1, OPENING, [intent("place", 0, 3, 0)]) },
   {
     name: "締めたあとのチップ",
     enters: ["受付終了", "猶予を過ぎて締める"],
-    build: build(1, OPENING, BETS, [I("go", 0), I("place", 0, 0, 0)]),
+    build: build(1, OPENING, BETS, [intent("go", 0), intent("place", 0, 0, 0)]),
   },
-  { name: "猶予のうちのチップ", enters: ["置いた"], build: build(1, OPENING, [I("go", 1), I("place", 0, 0, 0)]) },
-  { name: "開示で払い戻す", enters: ["当たり"], build: build(1, OPENING, BETS, LOCK, [I("go")]) },
-  { name: "中断で戻す", enters: ["中断"], build: build(1, OPENING, BETS, [I("admin", 0, 6)]) },
+  {
+    name: "猶予のうちのチップ",
+    enters: ["置いた"],
+    build: build(1, OPENING, [intent("go", 1), intent("place", 0, 0, 0)]),
+  },
+  { name: "開示で払い戻す", enters: ["当たり"], build: build(1, OPENING, BETS, LOCK, [intent("go")]) },
+  { name: "中断で戻す", enters: ["中断"], build: build(1, OPENING, BETS, [intent("admin", 0, 6)]) },
   {
     name: "開示の取り消し",
     enters: ["開示の取り消し"],
-    build: build(1, OPENING, BETS, LOCK, [I("go"), I("admin", 0, 8)]),
+    build: build(1, OPENING, BETS, LOCK, [intent("go"), intent("admin", 0, 8)]),
   },
   {
     name: "尽きたチームに救済",
     enters: ["救済"],
-    build: build(0, OPENING, [I("place", 0, 1, 3)], LOCK, [I("go"), I("go")]),
+    build: build(0, OPENING, [intent("place", 0, 1, 3)], LOCK, [intent("go"), intent("go")]),
   },
   {
     name: "受付中のデモは開けず、開示から入ったデモで置いて取り消す",
     enters: ["デモで置く", "デモの中で開示の取り消し"],
-    build: build(1, OPENING, BETS, [I("demo")], LOCK, [
-      I("go"),
-      I("demo"),
-      I("place", 0, 0, 0),
-      I("admin", 0, 8),
-      I("go", 0, 0, 0, true),
+    build: build(1, OPENING, BETS, [intent("demo")], LOCK, [
+      intent("go"),
+      intent("demo"),
+      intent("place", 0, 0, 0),
+      intent("admin", 0, 8),
+      intent("go", 0, 0, 0, true),
     ]),
   },
   {
     // 1曲目を開示したあと、終了で最終結果に進む（未決事項12）
     name: "当てて終了し最終結果",
     enters: ["最終結果"],
-    build: build(1, OPENING, BETS, LOCK, [I("go"), I("admin", 0, 11)]),
+    build: build(1, OPENING, BETS, LOCK, [intent("go"), intent("admin", 0, 11)]),
   },
-  { name: "古い版番号", enters: ["古い版"], build: build(1, OPENING, [I("stale", 0, 6)]) },
+  { name: "古い版番号", enters: ["古い版"], build: build(1, OPENING, [intent("stale", 0, 6)]) },
   {
     // 同じチームに上限ちょうどの名前で2人、上限より1つ短い名前で2人入る（例外33）
     name: "長い名前が重なる",
     enters: ["長い名前に番号"],
-    build: build(1, [I("go"), I("join", 0, 2, 0), I("join", 0, 2, 0), I("join", 0, 5, 0), I("join", 0, 5, 0)]),
+    build: build(1, [
+      intent("go"),
+      intent("join", 0, 2, 0),
+      intent("join", 0, 2, 0),
+      intent("join", 0, 5, 0),
+      intent("join", 0, 5, 0),
+    ]),
   },
   {
     // ロビーで曲数を変え、知らない歌手と流せない曲（ない曲、流した曲）は待機でも結果発表でも断る
@@ -137,22 +145,29 @@ export const constructed = [
     enters: ["設定を変える", "知らない歌手と流せない曲"],
     build: build(
       0,
-      [I("go"), I("admin", 0, 0, 4), I("go", 1), I("admin", 0, 3, 3), I("go"), I("admin", 0, 4, 10)],
+      [
+        intent("go"),
+        intent("admin", 0, 0, 4),
+        intent("go", 1),
+        intent("admin", 0, 3, 3),
+        intent("go"),
+        intent("admin", 0, 4, 10),
+      ],
       ROUND,
-      [I("admin", 0, 9, 0), I("admin", 0, 3, 3)],
+      [intent("admin", 0, 9, 0), intent("admin", 0, 3, 3)],
     ),
   },
   {
     // 参加していない人の開始は、メンバーがいなければ断る。名前とチームの変更には今の局面を返すだけ
     name: "参加していない人の操作",
     enters: ["知らない人"],
-    build: build(1, [I("stranger"), I("go"), I("stranger", 0, 0, 1)]),
+    build: build(1, [intent("stranger"), intent("go"), intent("stranger", 0, 0, 1)]),
   },
   {
     // 救済で配った曲名表示を取り消すと、配る前の残高と曲のない待機に戻る
     name: "救済のあとで曲名表示を取り消す",
     enters: ["救済", "曲名表示の取り消し"],
-    build: build(0, OPENING, [I("place", 0, 1, 3)], LOCK, [I("go"), I("go"), I("admin", 0, 8)]),
+    build: build(0, OPENING, [intent("place", 0, 1, 3)], LOCK, [intent("go"), intent("go"), intent("admin", 0, 8)]),
   },
   {
     // 残高がちょうど 10（いちばん小さいチップ1枚）のチームは、まだ置けるので救済しない
@@ -161,10 +176,16 @@ export const constructed = [
     build: build(
       0,
       OPENING,
-      [I("place", 0, 1, 2), I("place", 0, 1, 2), I("place", 0, 1, 2), I("place", 0, 1, 2), I("place", 0, 1, 1)],
-      [I("place", 0, 1, 0), I("place", 0, 1, 0), I("place", 0, 1, 0), I("place", 0, 1, 0)],
+      [
+        intent("place", 0, 1, 2),
+        intent("place", 0, 1, 2),
+        intent("place", 0, 1, 2),
+        intent("place", 0, 1, 2),
+        intent("place", 0, 1, 1),
+      ],
+      [intent("place", 0, 1, 0), intent("place", 0, 1, 0), intent("place", 0, 1, 0), intent("place", 0, 1, 0)],
       LOCK,
-      [I("go"), I("go")],
+      [intent("go"), intent("go")],
     ),
   },
   {
@@ -173,57 +194,73 @@ export const constructed = [
     enters: ["最終結果", "曲数を流し終えて最終結果"],
     build: build(
       0,
-      [I("go"), I("go", 1), I("go")],
-      [I("go"), I("go"), I("place", 0, 0, 1), I("go"), I("alarm"), I("go")],
-      [I("admin", 0, 10)],
+      [intent("go"), intent("go", 1), intent("go")],
+      [intent("go"), intent("go"), intent("place", 0, 0, 1), intent("go"), intent("alarm"), intent("go")],
+      [intent("admin", 0, 10)],
       ROUND,
       ROUND,
-      [I("go")],
+      [intent("go")],
       ROUND,
       ROUND,
-      [I("go")],
+      [intent("go")],
     ),
   },
   {
     // ロビーで開いたデモの中でチームを足すと、足したチームにも練習用のコインを配る（決定18）
     name: "ロビーのデモでチームを足す",
     enters: ["デモ中にチームを足す"],
-    build: build(1, [I("go"), I("demo"), I("admin", 0, 1)]),
+    build: build(1, [intent("go"), intent("demo"), intent("admin", 0, 1)]),
   },
   {
     // デモの開示のあとでやり直すと、練習用のコインを配り直す
     name: "デモを開示してやり直す",
     enters: ["デモで置く", "デモをやり直す"],
-    build: build(1, [I("go"), I("demo"), I("place", 0, 0, 3), I("demo", 0, 0), I("demo", 0, 1)]),
+    build: build(1, [
+      intent("go"),
+      intent("demo"),
+      intent("place", 0, 0, 3),
+      intent("demo", 0, 0),
+      intent("demo", 0, 1),
+    ]),
   },
   {
     // チームは8つまで。足し続けても8つで止まる
     name: "チームを上限まで足す",
     enters: ["チームの上限"],
-    build: build(1, [I("go"), ...Array.from({ length: 7 }, () => I("admin", 0, 1))]),
+    build: build(1, [intent("go"), ...Array.from({ length: 7 }, () => intent("admin", 0, 1))]),
   },
   {
     // 歌手C の2曲で、同じオッズのワードに同じ額を当てる（同じ値なら先の曲）
     name: "2曲で同じ値を当てて終了",
     enters: ["最終結果"],
-    build: build(1, IN_C, [I("place", 0, 0, 1)], LOCK, [I("go"), I("go"), I("go"), I("place", 0, 1, 1)], LOCK, [
-      I("go"),
-      I("admin", 0, 11),
-    ]),
+    build: build(
+      1,
+      IN_C,
+      [intent("place", 0, 0, 1)],
+      LOCK,
+      [intent("go"), intent("go"), intent("go"), intent("place", 0, 1, 1)],
+      LOCK,
+      [intent("go"), intent("admin", 0, 11)],
+    ),
   },
   {
     // 1曲目で当て、2曲目は外して終了（あとの曲の何もない記録で、先の記録を消さない）
     name: "当ててから外して終了",
     enters: ["最終結果"],
-    build: build(1, IN_C, [I("place", 0, 0, 1)], LOCK, [I("go"), I("go"), I("go"), I("place", 0, 0, 1)], LOCK, [
-      I("go"),
-      I("admin", 0, 11),
-    ]),
+    build: build(
+      1,
+      IN_C,
+      [intent("place", 0, 0, 1)],
+      LOCK,
+      [intent("go"), intent("go"), intent("go"), intent("place", 0, 0, 1)],
+      LOCK,
+      [intent("go"), intent("admin", 0, 11)],
+    ),
   },
   {
     name: "締切を過ぎてから戻す",
     enters: ["戻して締める"],
-    build: build(1, OPENING, BETS, [I("tick", 0, 4), I("restore"), I("place", 0, 0, 0)]),
+    build: build(1, OPENING, BETS, [intent("tick", 0, 4), intent("restore"), intent("place", 0, 0, 0)]),
   },
 ];
 export const states = [

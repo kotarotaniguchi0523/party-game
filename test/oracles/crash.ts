@@ -7,7 +7,7 @@
 import { differs, violation, type Observation, type OraclePropertyOptions, type Verdict } from "@tanstack/oracles";
 
 /** 本物の関数が投げた例外の観察（なければ undefined）。 */
-export const errorOf = (trace: readonly Observation[]) => trace.find((each) => each.checkpoint === "error");
+const errorOf = (trace: readonly Observation[]) => trace.find((each) => each.checkpoint === "error");
 
 const messageOf = (thrown: unknown) => (thrown instanceof Error ? `${thrown.name}: ${thrown.message}` : String(thrown));
 
@@ -15,20 +15,20 @@ const messageOf = (thrown: unknown) => (thrown instanceof Error ? `${thrown.name
  * 判定を包み、例外の観察があれば「本物は落ちない」で断る。本物の出力が決まった形でなく、判定が読めずに投げたとき
  * （ないはずの値を読んだとき）は「出力の形」で断る。
  */
-export const rejectingErrors =
+const rejectingErrors =
   <P, E>(check: (plan: P, trace: readonly Observation[], expected: E) => Verdict) =>
   (plan: P, trace: readonly Observation[], expected: E): Verdict => {
-    const error = errorOf(trace);
-    if (error) return differs("error", "本物は落ちない", error.value, null, "本物の関数が例外を投げた")!;
+    const crashed = errorOf(trace);
+    if (crashed) return differs("error", "本物は落ちない", crashed.value, null, "本物の関数が例外を投げた")!;
     try {
       return check(plan, trace, expected);
-    } catch (thrown) {
-      return violation("check", `本物の出力を読めない（${messageOf(thrown)}）`, "出力の形");
+    } catch (error) {
+      return violation("check", `本物の出力を読めない（${messageOf(error)}）`, "出力の形");
     }
   };
 
 /** 届いた局面の判定を包み、例外の観察があるか、出力が読めなければ、何も届かなかったことにする（判定が断る）。 */
-export const reachingErrors =
+const reachingErrors =
   <P, E>(reached: (plan: P, trace: readonly Observation[], expected: E) => Iterable<string>) =>
   (plan: P, trace: readonly Observation[], expected: E): Iterable<string> => {
     if (errorOf(trace)) return [];
@@ -47,8 +47,8 @@ export function guarded<const H, E, P = H>(options: OraclePropertyOptions<H, E, 
     driver: async (plan, observe) => {
       try {
         await driver(plan, observe);
-      } catch (thrown) {
-        observe("error", messageOf(thrown));
+      } catch (error) {
+        observe("error", messageOf(error));
       }
     },
     check: rejectingErrors(check),

@@ -38,7 +38,7 @@
  */
 import { guarded } from "./crash";
 import { differs, oracleProperty, pass, type Observation } from "@tanstack/oracles";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { PileLayout } from "../../src/client/chip-layout";
 import type { Hoard } from "../../src/client/coin-layout";
 
@@ -51,7 +51,7 @@ const HOARD_MAX = 5;
 /** n 枚の柱の上の端の高さ（金貨の直径が単位）。金貨の絵は幅 96px、上の面の楕円 40px、1枚の厚み 10px（src/assets の coin-tilt、coin-edge）。 */
 const pillarTop = (n: number) => (40 + n * 10) / 96;
 /** 置く物の種類（説明 1〜3）。 */
-const KINDS: readonly string[] = ["pillar", "coin", "chip"];
+const KINDS: ReadonlySet<string> = new Set(["pillar", "coin", "chip"]);
 /** 計算の量の法則（work bound）: 同じ入力で、本物より多く計算しない（終わらない繰り返しを待たずに断る）。 */
 const WORK = { ratio: 1 };
 /** 本物の置き方。読み込みで投げた例外も観察にするため、駆動の中で読み込む。チップの形はカードの山の置き方から取る。 */
@@ -308,8 +308,8 @@ oracleProperty(
       const malformed = items.flatMap((item) =>
         typeof item.key !== "string" ||
         item.key === "" ||
-        !KINDS.includes(item.kind) ||
-        ![item.x, item.y, item.z, item.rotation].every(Number.isFinite) ||
+        !KINDS.has(item.kind) ||
+        ![item.x, item.y, item.z, item.rotation].every((value) => Number.isFinite(value)) ||
         (item.kind === "pillar" && !(Number.isInteger(item.n) && item.n >= 1))
           ? [item.key ?? "（名前なし）"]
           : [],
@@ -321,7 +321,7 @@ oracleProperty(
       const behind = items.filter((item) => item.kind !== "chip");
       const edge = Math.max(...standing.map((item) => item.x));
       const top = (item: Hoard["items"][number]) => item.y + (item.kind === "pillar" ? pillarTop(item.n) : 0);
-      const highest = Math.max(...standing.map(top));
+      const highest = Math.max(...standing.map((item) => top(item)));
       const stacksOf = (layout: Hoard) =>
         new Set(layout.items.flatMap((item) => (item.kind === "chip" ? [item.z] : []))).size;
       return (
@@ -356,7 +356,7 @@ oracleProperty(
           [],
           "金貨や柱より奥にチップがある",
         ) ??
-        (expected.stacks !== null ? differs("hoard", "手前のチップ", stacksOf(hoard), expected.stacks) : undefined) ??
+        (expected.stacks === null ? undefined : differs("hoard", "手前のチップ", stacksOf(hoard), expected.stacks)) ??
         (expected.grows
           ? differs(
               "larger",
