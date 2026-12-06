@@ -1,7 +1,8 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
-import { chipHeight, CHIP_SHAPE, round } from "../src/client/chip-layout";
-import { HOARD_MAX, layoutHoard, pillarHeight, type Hoard } from "../src/client/coin-layout";
+import { CHIP_SHAPE, chipHeight, round } from "../src/client/chip-layout";
+import { HOARD_MAX, layoutHoard, pillarHeight } from "../src/client/coin-layout";
+import type { Hoard } from "../src/client/coin-layout";
 import { EDGE_HOARD, FOOT_HOARD, LOBBY_HOARD, TOP_HOARD } from "../src/components/hoards";
 
 const tallest = (hoard: Hoard) =>

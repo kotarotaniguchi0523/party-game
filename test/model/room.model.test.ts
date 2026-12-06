@@ -4,11 +4,15 @@
  * 要件にない決めごとをデザインドックや実装から取ったところには「（設計）」と書いた。
  * 要件の数（チームの上限、猶予の3秒、救済の100枚、チップの額）は実装から読み込まず、ここに書く。
  */
-import { assertTestCoverage, testPaths, type TestSut } from "@xstate/test";
+import { assertTestCoverage, testPaths } from "@xstate/test";
+import type { TestSut } from "@xstate/test";
 import { describe, expect, it } from "vite-plus/test";
-import { createMachine, types, type SnapshotFrom, type StateValue } from "xstate";
-import { RoomCore, type Outgoing } from "../../src/server/room-core";
-import { datasetOf, type Dataset } from "../../src/shared/dataset";
+import { createMachine, types } from "xstate";
+import type { SnapshotFrom, StateValue } from "xstate";
+import { RoomCore } from "../../src/server/room-core";
+import type { Outgoing } from "../../src/server/room-core";
+import { datasetOf } from "../../src/shared/dataset";
+import type { Dataset } from "../../src/shared/dataset";
 import type { AdminAction, ClientMessage } from "../../src/shared/protocol";
 import type { Chip as ChipAmount, Settings } from "../../src/shared/rules";
 import { admin, createRoom, lock, place, undoChip } from "../fixtures";
@@ -63,14 +67,14 @@ type Context = {
 };
 const none = types<{}>();
 
-const add = (coins: number[], amount: number) => coins.map((c, i) => (i === 0 ? c + amount : c));
+const add = (coins: number[], amount: number) => coins.map((coin, i) => (i === 0 ? coin + amount : coin));
 const staked = (chips: Chip[]) => chips.reduce((sum, chip) => sum + chip.amount, 0);
 /** 残高が最小のチップより少ないチームに救済を配る（例外36。要件は0枚のとき、1枚も置けないときに広げたのは設計）。 */
-const rescue = (coins: number[]) => coins.map((c) => (c < CHIPS[0]! ? RESCUE_COINS : c));
+const rescue = (coins: number[]) => coins.map((coin) => (coin < CHIPS[0]! ? RESCUE_COINS : coin));
 /** 同じチームの同じ名前には、2から順に空いている番号を付ける（例外33）。 */
 function numbered(members: string[], name: string) {
   let n = 2;
-  while (members.includes(`${name}${n}`)) n++;
+  while (members.includes(`${name}${n}`)) n += 1;
   return members.includes(name) ? `${name}${n}` : name;
 }
 
@@ -87,7 +91,7 @@ const demo = {
         DEMO_BET: {
           to: ({ context }: { context: Context }) => {
             // 参加証のない端末は送れない（設計）
-            if (context.members.length === 0) return undefined;
+            if (context.members.length === 0) return;
             return { context: { demoBets: context.demoBets + 1, reply: "applied" as const } };
           },
           meta: { requirements: ["F19"] },
@@ -209,7 +213,7 @@ export const roomModel = createMachine({
     // 受付中でないチップは置けない（未決事項2、例外10）
     BET: {
       to: ({ context }) => {
-        if (context.members.length === 0) return undefined;
+        if (context.members.length === 0) return;
         return { context: { reply: "closed" as const } };
       },
       meta: { requirements: ["未決事項2", "例外10"] },
@@ -217,7 +221,7 @@ export const roomModel = createMachine({
     // 締め切ったあとは外せない（未決事項25）
     UNDO_CHIP: {
       to: ({ context, event }) => {
-        if (!context.chips.some((chip) => chip.mine === (event.whose === "mine"))) return undefined;
+        if (!context.chips.some((chip) => chip.mine === (event.whose === "mine"))) return;
         return { context: { reply: "closed" as const } };
       },
       meta: { requirements: ["未決事項25"] },
@@ -225,7 +229,7 @@ export const roomModel = createMachine({
     // 処理済みの操作番号は二重に置かず、同じ返事を返す（例外17）
     RESEND: {
       to: ({ context }) => {
-        if (!context.chips.some((chip) => chip.mine)) return undefined;
+        if (!context.chips.some((chip) => chip.mine)) return;
         return { context: { reply: "applied" as const } };
       },
       meta: { requirements: ["例外17"] },
@@ -249,7 +253,7 @@ export const roomModel = createMachine({
         },
         UPDATE_MEMBER: {
           to: ({ context }) => {
-            if (context.members.length === 0) return undefined;
+            if (context.members.length === 0) return;
             return { context: { members: ["改名", ...context.members.slice(1)] } };
           },
           meta: { requirements: ["例外48"] },
@@ -257,7 +261,7 @@ export const roomModel = createMachine({
         // 全チームのコインを設定の初期コインにする。デモを開いていたら閉じる（例外42、43）
         START: {
           to: ({ context }) => {
-            if (context.members.length === 0) return undefined;
+            if (context.members.length === 0) return;
             return {
               target: "waiting",
               context: { coins: context.coins.map(() => context.initialCoins), demoBets: 0 },
@@ -268,7 +272,7 @@ export const roomModel = createMachine({
         // チームを作れるのはロビーのとき（デモ中を含む。未決事項18）
         ADD_TEAM: {
           to: ({ context }) => {
-            if (context.coins.length >= MAX_TEAMS) return undefined;
+            if (context.coins.length >= MAX_TEAMS) return;
             return { context: { coins: [...context.coins, 0] } };
           },
           meta: { requirements: ["未決事項18", "未決事項24"] },
@@ -297,7 +301,7 @@ export const roomModel = createMachine({
             // 歌手を選ぶまで、また曲数に達したら曲名を出せない（未決事項15、例外32、49）
             SHOW_TITLE: {
               to: ({ context }) => {
-                if (!context.artist || context.played >= SONG_COUNT) return undefined;
+                if (!context.artist || context.played >= SONG_COUNT) return;
                 return { target: "#room.titleShown", context: toTitle(context) };
               },
               meta: { requirements: ["F7", "例外32", "例外36"] },
@@ -329,7 +333,7 @@ export const roomModel = createMachine({
           to: ({ context, event }) => {
             if (event.amount === "exceeds") return { context: { reply: "insufficient" as const } };
             const amount = fitting(context.coins[0]!);
-            if (amount === undefined) return undefined;
+            if (amount === undefined) return;
             const chip = { amount, mine: event.who === "mine", hit: event.word === "hit" };
             return {
               context: {
@@ -345,7 +349,7 @@ export const roomModel = createMachine({
         GRACE_BET: {
           to: ({ context }) => {
             const amount = fitting(context.coins[0]!);
-            if (amount === undefined) return undefined;
+            if (amount === undefined) return;
             const chip = { amount, mine: true, hit: true };
             return {
               context: {
@@ -360,7 +364,7 @@ export const roomModel = createMachine({
         // 自分の最後のチップから外す。ほかの人のチップは外せない（例外38）
         UNDO_CHIP: {
           to: ({ context, event }) => {
-            if (!context.chips.some((chip) => chip.mine === (event.whose === "mine"))) return undefined;
+            if (!context.chips.some((chip) => chip.mine === (event.whose === "mine"))) return;
             if (event.whose === "other") return { context: { reply: "notYours" as const } };
             const index = context.chips.findLastIndex((chip) => chip.mine);
             const chips = context.chips.filter((_, i) => i !== index);
@@ -407,7 +411,7 @@ export const roomModel = createMachine({
             UNDO: { target: "#room.locked", context: unreveal, meta: { requirements: ["例外22", "未決事項19"] } },
             NEXT_SONG: {
               to: ({ context }) => {
-                if (context.played >= SONG_COUNT) return undefined;
+                if (context.played >= SONG_COUNT) return;
                 return { target: "#room.titleShown", context: toTitle(context) };
               },
               meta: { requirements: ["F14", "例外36", "例外49"] },
@@ -419,7 +423,7 @@ export const roomModel = createMachine({
             },
             FINAL: {
               to: ({ context }) => {
-                if (context.played < SONG_COUNT) return undefined;
+                if (context.played < SONG_COUNT) return;
                 return { target: "#room.finished", context: leaveRevealed };
               },
               meta: { requirements: ["F12", "例外49"] },
@@ -482,17 +486,17 @@ function phaseOf(value: StateValue) {
  */
 function project(snapshot: ModelSnapshot) {
   const { phase, demo: demoPhase } = phaseOf(snapshot.value);
-  const c = snapshot.context;
+  const { context } = snapshot;
   return {
     phase,
-    demo: demoPhase && { phase: demoPhase, bets: c.demoBets },
-    played: c.played,
-    members: c.members,
-    teams: c.coins.length,
-    initialCoins: c.initialCoins,
-    coins: phase === "lobby" ? null : c.coins,
-    bets: c.chips.map((chip) => chip.amount),
-    reply: c.reply,
+    demo: demoPhase && { phase: demoPhase, bets: context.demoBets },
+    played: context.played,
+    members: context.members,
+    teams: context.coins.length,
+    initialCoins: context.initialCoins,
+    coins: phase === "lobby" ? null : context.coins,
+    bets: context.chips.map((chip) => chip.amount),
+    reply: context.reply,
   };
 }
 
@@ -536,68 +540,86 @@ const sut: TestSut<ModelSnapshot, ModelEvent> = {
     const balance = () => room.core.view().teams[0]!.coins;
     const word = (hit: boolean) => `${room.core.view().artistId ?? "x"}-${hit ? "w1" : "w2"}`;
     const bet = (by: string, wordId: string, amount: number) => {
-      const opId = `${by}:${++opCount}`;
+      opCount += 1;
+      const opId = `${by}:${opCount}`;
       sent.set(opId, place(opId, wordId, amount as ChipAmount));
       betOp(by, sent.get(opId)!);
     };
     const song = () => {
       const { artistId, playedSongIds } = room.core.view();
       const dataset = datasetOf(modelDatasets, artistId) ?? modelDatasets[0]!;
-      return (dataset.songs.find((s) => !playedSongIds.includes(s.id)) ?? dataset.songs[0]!).id;
+      return (dataset.songs.find((each) => !playedSongIds.includes(each.id)) ?? dataset.songs[0]!).id;
     };
     const at = (time: number) => (room.clock.now = Math.max(room.clock.now, time));
     const lastChip = (memberId: string) => room.core.view().bets.findLast((b) => b.memberId === memberId)?.opId;
 
     return {
       send: (event) => {
-        if (event.type in ADMIN_KIND) return void go({ kind: ADMIN_KIND[event.type as keyof typeof ADMIN_KIND] });
+        if (event.type in ADMIN_KIND) {
+          go({ kind: ADMIN_KIND[event.type as keyof typeof ADMIN_KIND] });
+          return;
+        }
         // 司会者の操作（ADMIN_KIND）は上で送った。`in` では型が絞られないので、残りの操作だけを並べる
         // oxlint-disable-next-line typescript/switch-exhaustiveness-check
         switch (event.type) {
           case "JOIN": {
-            const names = room.core.view().members.map((m) => m.nickname);
+            const names = room.core.view().members.map((member) => member.nickname);
             const nickname = event.name === "new" ? `m${names.length + 1}` : names[0]!;
             const joined = room.core.join({ nickname, teamId: "t1" });
             if ("pass" in joined) members.push(joined.pass.memberId);
             return;
           }
           case "UPDATE_MEMBER":
-            return void room.core.handle(host(), { type: "member.update", nickname: "改名" });
+            room.core.handle(host(), { type: "member.update", nickname: "改名" });
+            return;
           case "UPDATE_SETTINGS":
-            return void go({ kind: "updateSettings", settings: { initialCoins: NEW_INITIAL_COINS } });
+            go({ kind: "updateSettings", settings: { initialCoins: NEW_INITIAL_COINS } });
+            return;
           case "DEMO_BET":
-            return bet(host(), "d1", CHIPS[0]!);
+            bet(host(), "d1", CHIPS[0]!);
+            return;
           case "CHANGE_ARTIST":
-            return void go({ kind: "changeArtist", artistId: room.core.view().artistId === "x" ? "y" : "x" });
+            go({ kind: "changeArtist", artistId: room.core.view().artistId === "x" ? "y" : "x" });
+            return;
           case "SHOW_TITLE":
-            return void go({ kind: "showTitle", songId: song() });
+            go({ kind: "showTitle", songId: song() });
+            return;
           case "NEXT_SONG":
-            return void go({ kind: "nextSong", songId: song() });
+            go({ kind: "nextSong", songId: song() });
+            return;
           case "BET": {
             const amount = event.amount === "fits" ? fitting(balance()) : exceeding(balance());
-            return bet(event.who === "mine" ? host() : members[1]!, word(event.word === "hit"), amount ?? CHIPS[0]!);
+            bet(event.who === "mine" ? host() : members[1]!, word(event.word === "hit"), amount ?? CHIPS[0]!);
+            return;
           }
           case "RESEND":
-            return betOp(host(), sent.get(lastChip(host())!)!);
+            betOp(host(), sent.get(lastChip(host())!)!);
+            return;
           case "GRACE_BET":
             at(room.core.view().deadline! + GRACE_MS - 1);
-            return bet(host(), word(true), fitting(balance())!);
+            bet(host(), word(true), fitting(balance())!);
+            return;
           case "LATE_BET":
             at(room.core.view().deadline! + GRACE_MS);
-            return bet(host(), word(true), fitting(balance()) ?? CHIPS[0]!);
+            bet(host(), word(true), fitting(balance()) ?? CHIPS[0]!);
+            return;
           case "UNDO_CHIP": {
             const target = lastChip(event.whose === "mine" ? host() : members[1]!)!;
-            return betOp(host(), undoChip(`${host()}:${++opCount}`, target));
+            opCount += 1;
+            betOp(host(), undoChip(`${host()}:${opCount}`, target));
+            return;
           }
           case "DEADLINE":
-            return void lock(room);
+            lock(room);
+            return;
           case "STALE": {
             // ほかの司会者が先に進めたあとの、ひとつ前の版番号。まだ一度も進んでいなければ（版 0）、ない版番号で代える
             const { version } = room.core.view();
-            return void room.core.handle(host(), {
+            room.core.handle(host(), {
               ...admin(room.core, { kind: "end" }),
               expectedVersion: version > 0 ? version - 1 : version + 1,
             });
+            return;
           }
           case "RESTORE":
             room.core = RoomCore.restore(room.deps, JSON.parse(JSON.stringify(room.core.save())))!;
@@ -609,7 +631,7 @@ const sut: TestSut<ModelSnapshot, ModelEvent> = {
           phase: view.phase,
           demo: view.demo && { phase: view.demo.phase, bets: view.demo.bets.length },
           played: view.played,
-          members: view.members.map((m) => m.nickname),
+          members: view.members.map((member) => member.nickname),
           teams: view.teams.length,
           initialCoins: view.settings.initialCoins,
           coins: view.phase === "lobby" ? null : view.teams.map((t) => t.coins),
@@ -661,15 +683,19 @@ const cases = {
  * 開始のあとは3チーム、初期コイン500、m1（と m2）だけを広げ、2人目は1曲目、チップは2曲目までにする。
  */
 const stopWhen = (snapshot: ModelSnapshot) => {
-  const c = snapshot.context;
-  if (c.members.length > 2 || c.chips.length > 2 || c.demoBets > 1) return true;
-  const renamed = c.members.some((name, i) => name !== `m${i + 1}`);
+  const { context } = snapshot;
+  if (context.members.length > 2 || context.chips.length > 2 || context.demoBets > 1) return true;
+  const renamed = context.members.some((name, i) => name !== `m${i + 1}`);
   if (snapshot.matches("lobby")) {
-    const changes = [c.coins.length > 3, c.initialCoins !== settings.initialCoins, renamed || c.members.length > 1];
-    return [...changes, inDemo(snapshot), c.artist].filter(Boolean).length > 1;
+    const changes = [
+      context.coins.length > 3,
+      context.initialCoins !== settings.initialCoins,
+      renamed || context.members.length > 1,
+    ];
+    return [...changes, inDemo(snapshot), context.artist].filter(Boolean).length > 1;
   }
-  if (c.coins.length > 3 || c.initialCoins !== settings.initialCoins || renamed) return true;
-  return (c.members.length > 1 && c.played > 0) || (c.chips.length > 0 && c.played > 1);
+  if (context.coins.length > 3 || context.initialCoins !== settings.initialCoins || renamed) return true;
+  return (context.members.length > 1 && context.played > 0) || (context.chips.length > 0 && context.played > 1);
 };
 
 /** 返事は次に通る遷移を変えないので、道を数えるときは同じ状態とみなす。 */
@@ -684,11 +710,13 @@ const refused =
   (type: ModelEvent["type"], where: (snapshot: ModelSnapshot) => boolean) =>
   (step: { event?: { type: string }; snapshot: ModelSnapshot; previousSnapshot?: ModelSnapshot }) =>
     step.event?.type === type && step.snapshot === step.previousSnapshot && where(step.snapshot);
-const sometimes = (id: string, predicate: (step: any) => boolean) => ({ type: "sometimes" as const, id, predicate });
+/** 歩み1つ（どの操作で、前と後の局面）。 */
+type Step = { event?: ModelEvent; snapshot: ModelSnapshot; previousSnapshot: ModelSnapshot };
+const sometimes = (id: string, predicate: (step: Step) => boolean) => ({ type: "sometimes" as const, id, predicate });
 const eventIs =
   <T extends ModelEvent["type"]>(type: T, payload: Partial<Extract<ModelEvent, { type: T }>> = {}) =>
   (step: { event?: ModelEvent }) =>
-    step.event?.type === type && Object.entries(payload).every(([k, v]) => (step.event as any)[k] === v);
+    step.event?.type === type && Object.entries(payload).every(([key, v]) => (step.event as any)[key] === v);
 
 /** 局面の分かれ道と、モデルに遷移のない（受け付けない）操作を、要件の番号で数える。 */
 const temporal = [
@@ -696,60 +724,60 @@ const temporal = [
   sometimes("例外16: 残高を超えるチップを断った", eventIs("BET", { amount: "exceeds" })),
   sometimes(
     "例外38: ほかの人のチップは外せない",
-    (s) => eventIs("UNDO_CHIP", { whose: "other" })(s) && s.snapshot.matches("betting"),
+    (step) => eventIs("UNDO_CHIP", { whose: "other" })(step) && step.snapshot.matches("betting"),
   ),
   sometimes(
     "F8: 外れのワードは払い戻さない",
-    (s) => eventIs("REVEAL")(s) && s.previousSnapshot.context.chips.some((c: Chip) => !c.hit),
+    (step) => eventIs("REVEAL")(step) && step.previousSnapshot.context.chips.some((chip: Chip) => !chip.hit),
   ),
   sometimes(
     "例外36: 残高が尽きたチームに救済を配った",
-    (s) =>
-      s.event &&
-      s.snapshot.context.coins.includes(RESCUE_COINS) &&
-      !s.previousSnapshot.context.coins.includes(RESCUE_COINS),
+    (step) =>
+      step.event !== undefined &&
+      step.snapshot.context.coins.includes(RESCUE_COINS) &&
+      !step.previousSnapshot.context.coins.includes(RESCUE_COINS),
   ),
   sometimes(
     "例外34、40、46: 開始後の参加を断った",
-    refused("JOIN", (s) => !s.matches("lobby")),
+    refused("JOIN", (snapshot) => !snapshot.matches("lobby")),
   ),
   sometimes(
     "例外48: 開始後の名前の変更を断った",
-    refused("UPDATE_MEMBER", (s) => !s.matches("lobby")),
+    refused("UPDATE_MEMBER", (snapshot) => !snapshot.matches("lobby")),
   ),
   sometimes(
     "未決事項18、24: 8チームより多くは作れない",
-    refused("ADD_TEAM", (s) => s.context.coins.length === MAX_TEAMS),
+    refused("ADD_TEAM", (snapshot) => snapshot.context.coins.length === MAX_TEAMS),
   ),
   sometimes(
     "未決事項18: 開始後はチームを作れない",
-    refused("ADD_TEAM", (s) => !s.matches("lobby")),
+    refused("ADD_TEAM", (snapshot) => !snapshot.matches("lobby")),
   ),
   sometimes(
     "F4: メンバーがいなければ始められない",
-    refused("START", (s) => s.context.members.length === 0),
+    refused("START", (snapshot) => snapshot.context.members.length === 0),
   ),
   sometimes("例外42: デモ中の設定の変更を断った", refused("UPDATE_SETTINGS", inDemo)),
   sometimes(
     "例外25: 取り消しは直前の1段階だけ",
-    refused("UNDO", (s) => s.matches("locked") || s.matches("waiting")),
+    refused("UNDO", (snapshot) => snapshot.matches("locked") || snapshot.matches("waiting")),
   ),
   sometimes("例外41、47: デモ中は本番を進めない", refused("SHOW_TITLE", inDemo)),
   sometimes(
     "例外44: 曲名表示から締切まではデモを開けない",
-    refused("DEMO_START", (s) => s.matches("betting")),
+    refused("DEMO_START", (snapshot) => snapshot.matches("betting")),
   ),
   sometimes(
     "例外49: 曲数に達したら次の曲は出せない",
-    refused("NEXT_SONG", (s) => s.context.played === SONG_COUNT),
+    refused("NEXT_SONG", (snapshot) => snapshot.context.played === SONG_COUNT),
   ),
   sometimes(
     "例外49: 曲数に達するまで最終結果に進めない",
-    refused("FINAL", (s) => s.context.played < SONG_COUNT),
+    refused("FINAL", (snapshot) => snapshot.context.played < SONG_COUNT),
   ),
   sometimes(
     "未決事項15、例外32: 歌手を選ぶまで曲名を出せない",
-    refused("SHOW_TITLE", (s) => !s.context.artist),
+    refused("SHOW_TITLE", (snapshot) => !snapshot.context.artist),
   ),
 ];
 
@@ -796,6 +824,7 @@ describe("ルームの進行（モデル）", () => {
       unknown: "fail",
       sutComparisons: 1,
     });
+
     expect(coverage.temporal.satisfied).toHaveLength(temporal.length);
     expect(results.every((r) => r.passed)).toBe(true);
   }, 120_000);

@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
-import { runEffect, type Scene } from "../src/client/effects/runner";
+import { runEffect } from "../src/client/effects/runner";
+import type { Scene } from "../src/client/effects/runner";
 import { stageChange } from "../src/client/transition";
 import { FakeScene } from "./fakes";
 
 /** 読み込みが済む（または失敗する）までの非同期を流し切る。 */
-const flush = () =>
+const flush = async () =>
   new Promise((resolve) => {
     setTimeout(resolve, 0);
   });
@@ -18,9 +19,9 @@ function start(scene = new FakeScene()) {
   const settled = { count: 0 };
   const effect = runEffect(
     "test",
-    () => load.promise,
+    async () => load.promise,
     () => {
-      settled.count++;
+      settled.count += 1;
     },
   );
   return { scene, load, settled, effect };

@@ -1,15 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
-import {
-  CARD_BUDGET,
-  CHIP_SHAPE,
-  FACE_RATIO,
-  LOOSE_DROP,
-  layoutPile,
-  SHOWN,
-  type PileChip,
-  type PileLayout,
-} from "../src/client/chip-layout";
+import { CARD_BUDGET, CHIP_SHAPE, FACE_RATIO, layoutPile, LOOSE_DROP, SHOWN } from "../src/client/chip-layout";
+import type { PileChip, PileLayout } from "../src/client/chip-layout";
 import { CHIPS } from "../src/shared/rules";
 
 const TEAMS = ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8"];
@@ -84,7 +76,9 @@ describe("layoutPile", () => {
     expect(chips.map((each) => [each.unit, each.part, each.level])).toEqual(
       Array.from({ length: SHOWN[500] }, (_, i) => [placed!.opId, i, i]),
     );
+
     const top = chips.at(-1)!;
+
     expect(columns[0]!.top).toBeCloseTo(top.y + top.h, 3);
   });
 
@@ -98,7 +92,9 @@ describe("layoutPile", () => {
 
     // Assert
     expect([placed.columns.length, after.columns.length]).toEqual([1, 2]);
+
     const keep = ({ key, level, rotation }: PileLayout["chips"][number]) => ({ key, level, rotation });
+
     expect(placed.chips.map((each) => keep(after.chips.find((moved) => moved.key === each.key)!))).toEqual(
       placed.chips.map((each) => keep(each)),
     );
@@ -113,8 +109,10 @@ describe("layoutPile", () => {
 
         // Assert
         expect(columns.length).toBeLessThanOrEqual(CARD_BUDGET.columns);
+
         const outside = (each: { x: number; w: number }) =>
           Math.abs(each.x) + each.w / 2 > CARD_BUDGET.width / 2 + 1e-9;
+
         expect(
           chips.filter((each) => outside(each) || each.y < 0 || each.y + each.h > CARD_BUDGET.height + 1e-9),
         ).toEqual([]);
@@ -140,6 +138,7 @@ describe("layoutPile", () => {
 
     // Assert
     const size = Math.max(...layout.chips.map((each) => each.w)) / CARD_BUDGET.card;
+
     expect(size).toBeGreaterThanOrEqual(1 / 3);
     expect(size).toBeLessThanOrEqual(2 / 5 + 0.05);
   });
@@ -223,9 +222,12 @@ describe("layoutPile", () => {
         const stakes = TEAMS.map((teamId) =>
           chips.filter((each) => each.teamId === teamId).reduce((sum, each) => sum + each.amount, 0),
         );
+
         expect(TEAMS.map((_, team) => shown(layout, team))).toEqual(stakes);
         expect(layout.total).toBe(chips.reduce((sum, each) => sum + each.amount, 0));
+
         const pending = chips.filter((item) => item.pending);
+
         expect(pending.map((each) => layout.chips.find((placed) => placed.key === each.opId))).toEqual(
           pending.map((each) => expect.objectContaining({ pending: true, denom: each.amount })),
         );
@@ -242,6 +244,7 @@ describe("layoutPile", () => {
 
     // Assert
     const growing = (values: number[]) => values.slice(1).every((value, i) => value > values[i]!);
+
     expect(growing(layouts.map((each) => mass(each)))).toBe(true);
     expect(growing(layouts.map((each) => bulk(each)))).toBe(true);
   });
@@ -312,6 +315,7 @@ describe("layoutPile", () => {
 
         // Assert
         fc.pre(layout.columns.length > 3);
+
         expect(drawOrder(layout)).toEqual({ backFirst: true, chipsInColumnOrder: true });
       }),
     );
@@ -344,6 +348,7 @@ describe("layoutPile", () => {
         // 山がなければ、チップを置いたあとの山で、そのチームの列が立つ場所
         const after = layoutPile([...chips, { opId: "new", teamId, amount, pending: true }], TEAMS);
         const column = after.columns.find((each) => each.teamId === teamId)!;
+
         expect(landing).toEqual(last ? { x: last.x, y: last.top } : { x: column.x, y: column.y });
       }),
     );
@@ -390,6 +395,7 @@ describe("layoutPile", () => {
 
     // Assert
     const kinds = loose.map((item) => item.kind);
+
     expect(kinds.filter((kind) => kind === "chip")).toHaveLength(2);
     expect(kinds.filter((kind) => kind === "coin")).toHaveLength(2);
   });
@@ -404,6 +410,7 @@ describe("layoutPile", () => {
     // Assert
     const homes = teams.map((teamId) => columns.find((column) => column.teamId === teamId)!.x);
     const nearest = loose.map((item) => (Math.abs(item.x - homes[0]!) < Math.abs(item.x - homes[1]!) ? 0 : 1));
+
     expect(loose.length).toBeGreaterThan(0);
     expect(nearest).toEqual(loose.map((item) => item.team));
   });

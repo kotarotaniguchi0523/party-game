@@ -37,7 +37,8 @@
  * 両立しないことがあり、ここでは法則にしていない。seed は fast-check の文字列（UTF-16 の単位）で、level は整数だけ。
  */
 import { guarded } from "./crash";
-import { differs, oracleProperty, pass, type Observation } from "@tanstack/oracles";
+import { differs, oracleProperty, pass } from "@tanstack/oracles";
+import type { Observation } from "@tanstack/oracles";
 import * as fc from "fast-check";
 import type { PileLayout } from "../../src/client/chip-layout";
 import type { Hoard } from "../../src/client/coin-layout";
@@ -55,8 +56,8 @@ const KINDS: ReadonlySet<string> = new Set(["pillar", "coin", "chip"]);
 /** 計算の量の法則（work bound）: 同じ入力で、本物より多く計算しない（終わらない繰り返しを待たずに断る）。 */
 const WORK = { ratio: 1 };
 /** 本物の置き方。読み込みで投げた例外も観察にするため、駆動の中で読み込む。チップの形はカードの山の置き方から取る。 */
-const production = () => import("../../src/client/coin-layout");
-const pile = () => import("../../src/client/chip-layout");
+const production = async () => import("../../src/client/coin-layout");
+const pile = async () => import("../../src/client/chip-layout");
 
 // ---- Arrange: 履歴の文法 ----
 
@@ -75,7 +76,7 @@ const constructed = [
 const histories = {
   arbitrary,
   runs: 100,
-  fixedSeeds: [20261206],
+  fixedSeeds: [20_261_206],
   constructed,
   states: ["空", "山", "上限", "上限を超える"],
 };
@@ -246,7 +247,7 @@ oracleProperty(
       const chips = items.flatMap((item) => (item.kind === "chip" ? [item] : []));
       const shapeOf = (denom: number) => {
         const parts = piles[denom]?.chips ?? [];
-        return { w: parts[0]?.w, h: parts[0]?.h, step: (parts[1]?.y ?? NaN) - (parts[0]?.y ?? NaN) };
+        return { w: parts[0]?.w, h: parts[0]?.h, step: (parts[1]?.y ?? Number.NaN) - (parts[0]?.y ?? Number.NaN) };
       };
       const misshaped = chips.flatMap((chip) => {
         const shape = shapeOf(chip.denom);
@@ -305,15 +306,15 @@ oracleProperty(
       if (expected.empty) return pass;
       const { items } = hoard;
       const keys = items.map((item) => item.key);
-      const malformed = items.flatMap((item) =>
+      const broken = (item: (typeof items)[number]) =>
         typeof item.key !== "string" ||
         item.key === "" ||
         !KINDS.has(item.kind) ||
         ![item.x, item.y, item.z, item.rotation].every((value) => Number.isFinite(value)) ||
-        (item.kind === "pillar" && !(Number.isInteger(item.n) && item.n >= 1))
-          ? [item.key ?? "（名前なし）"]
-          : [],
-      );
+        (item.kind === "pillar" && !(Number.isInteger(item.n) && item.n >= 1));
+      // 壊した置き場所（corrupt）では key がないことがある
+      // oxlint-disable-next-line typescript/no-unnecessary-condition
+      const malformed = items.filter((item) => broken(item)).map((item) => item.key ?? "（名前なし）");
       const standing = items.filter((item) => item.kind === "pillar" && item.rotation === 0);
       const tilted = items.filter((item) => item.kind === "pillar" && item.rotation !== 0);
       const coins = items.flatMap((item) => (item.kind === "coin" ? [item] : []));

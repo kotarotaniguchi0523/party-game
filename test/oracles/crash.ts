@@ -4,7 +4,8 @@
  * 駆動の中で import する（読み込みで投げた例外も観察にするため。型だけは上で import してよい）。
  * テストを登録しない。
  */
-import { differs, violation, type Observation, type OraclePropertyOptions, type Verdict } from "@tanstack/oracles";
+import { differs, violation } from "@tanstack/oracles";
+import type { Observation, OraclePropertyOptions, Verdict } from "@tanstack/oracles";
 
 /** 本物の関数が投げた例外の観察（なければ undefined）。 */
 const errorOf = (trace: readonly Observation[]) => trace.find((each) => each.checkpoint === "error");

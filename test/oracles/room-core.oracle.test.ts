@@ -36,7 +36,8 @@
  * 書き込みの例外）は扱わず、refuse は今の局面に対して呼ぶ。データセットはテストのもの（test/datasets.ts）と、room-model.ts の歌手C だけ。
  */
 import { guarded } from "./crash";
-import { differs, oracleProperty, pass, type Observation } from "@tanstack/oracles";
+import { differs, oracleProperty, pass } from "@tanstack/oracles";
+import type { Observation } from "@tanstack/oracles";
 import * as fc from "fast-check";
 import type { Outgoing } from "../../src/server/room-core";
 import type { RoomView, ServerMessage } from "../../src/shared/protocol";
@@ -53,14 +54,8 @@ import {
   resolve,
   Room,
   step,
-  type Expected,
-  type History,
-  type Intent,
-  type Msg,
-  type Plan,
-  type State,
-  type ViewProjection,
 } from "./room-model";
+import type { Expected, History, Intent, Msg, Plan, State, ViewProjection } from "./room-model";
 
 const MAX_INTENTS = 40;
 
@@ -144,7 +139,7 @@ const states = [
   "先の版番号",
 ];
 
-const histories = { arbitrary, runs: 40, fixedSeeds: [20261206], constructed, states, bases: 2 };
+const histories = { arbitrary, runs: 40, fixedSeeds: [20_261_206], constructed, states, bases: 2 };
 
 function resolveCore({ history, at }: CoreHistory): CorePlan {
   const plan = resolve(history);
@@ -183,14 +178,16 @@ function runStep(room: Room, action: Plan["steps"][number]): Seen {
     raw: withoutNow(room.raw),
     result,
     now: room.clock.now,
-    serverNows: room.raw.flatMap((o) => (o.message.type === "room.snapshot" ? [o.message.serverNow] : [])),
+    serverNows: room.raw.flatMap((outgoing) =>
+      outgoing.message.type === "room.snapshot" ? [outgoing.message.serverNow] : [],
+    ),
     after: flushed ? { view: room.core.view(), projection: room.view(), stored: JSON.parse(room.stored) } : null,
     commits: room.commits.slice(before),
   };
 }
 
 /** 本物の RoomCore。読み込みで投げた例外も観察にするため、駆動の中で読み込む。 */
-const production = () => import("../../src/server/room-core");
+const production = async () => import("../../src/server/room-core");
 
 async function driver({ plan, at }: CorePlan, observe: (checkpoint: string, value: unknown) => void) {
   const { RoomCore } = await production();
@@ -216,27 +213,27 @@ const seenOf = (trace: readonly Observation[], checkpoint: string) =>
 
 /** モデルの1歩ごとの状態（保存の要否と、届いた局面の判定に使う）。 */
 function statesOf(plan: Plan): State[] {
-  let s = initialState(plan.settings);
-  return plan.steps.map((action) => (s = step(s, action).state));
+  let current = initialState(plan.settings);
+  return plan.steps.map((action) => (current = step(current, action).state));
 }
 
 /** 置いてある保存に入る分（時計と、まだ知らせていない締めの印を除く）。 */
-const durableOf = (s: State) => JSON.stringify({ ...s, now: 0, pendingClose: false });
+const durableOf = (current: State) => JSON.stringify({ ...current, now: 0, pendingClose: false });
 
 /**
  * 保存を書く操作（参加、操作、アラーム）ごとに、前に書いてから何も変わっていないか。変わっていなければ true、
  * 受け付けた操作など保存の要否が決まっていなければ null（書かない操作も null）。
  */
 function cleanOf(plan: Plan): (boolean | null)[] {
-  let s = initialState(plan.settings);
-  let written = durableOf(s);
+  let current = initialState(plan.settings);
+  let written = durableOf(current);
   return plan.steps.map((action) => {
-    const r = step(s, action);
-    s = r.state;
+    const r = step(current, action);
+    current = r.state;
     const writes = FLUSHES.has(action.t) || (action.t === "join" && typeof r.result === "number");
     if (!writes) return null;
-    const unchanged = !r.accepted && durableOf(s) === written;
-    written = durableOf(s);
+    const unchanged = !r.accepted && durableOf(current) === written;
+    written = durableOf(current);
     return unchanged ? true : null;
   });
 }
@@ -249,12 +246,12 @@ function reachedOf({ plan, at }: CorePlan, trace: readonly Observation[]): strin
   const modelStates = statesOf(plan);
   if (at < plan.steps.length) {
     reached.add("保存して戻す");
-    const s = at > 0 ? modelStates[at - 1]! : initialState(plan.settings);
-    if (step(s, { t: "restore" }).accepted) reached.add("締切を過ぎて戻す");
+    const current = at > 0 ? modelStates[at - 1]! : initialState(plan.settings);
+    if (step(current, { t: "restore" }).accepted) reached.add("締切を過ぎて戻す");
   }
   for (const [i, seen] of seenOf(trace, "kept").entries()) {
     const action = plan.steps[i]!;
-    if (seen.commits.some((c) => !c.dirty)) reached.add("書かない操作");
+    if (seen.commits.some((commit) => !commit.dirty)) reached.add("書かない操作");
     if (action.t === "crowd" && (seen.result as string[]).includes("full")) reached.add("満員");
     if (action.t === "join" && seen.result === "started") reached.add("始まってから参加");
     if (action.t === "refuse") reached.add("保存できず断る");
@@ -264,9 +261,10 @@ function reachedOf({ plan, at }: CorePlan, trace: readonly Observation[]): strin
     if (
       action.t === "admin" &&
       action.ahead &&
-      seen.out.some((m) => m.type === "admin.rejected" && m.reason === "stale")
-    )
+      seen.out.some((message) => message.type === "admin.rejected" && message.reason === "stale")
+    ) {
       reached.add("先の版番号");
+    }
   }
   return [...reached];
 }
@@ -330,8 +328,8 @@ oracleProperty(
         history: { constructed: "締切を過ぎてから戻す" },
         corrupt: corruptAt(
           "restored",
-          (seen) => seen.raw.some((o) => o.message.type === "room.snapshot"),
-          (seen) => ({ ...seen, raw: seen.raw.filter((o) => o.message.type !== "room.snapshot") }),
+          (seen) => seen.raw.some((outgoing) => outgoing.message.type === "room.snapshot"),
+          (seen) => ({ ...seen, raw: seen.raw.filter((outgoing) => outgoing.message.type !== "room.snapshot") }),
         ),
       },
       {
@@ -368,7 +366,7 @@ oracleProperty(
             differs(
               name,
               "書かないなら同じ",
-              seen.commits.filter((c) => !c.dirty && !c.same),
+              seen.commits.filter((commit) => !commit.dirty && !commit.same),
               [],
               where,
             ) ??
@@ -387,7 +385,7 @@ oracleProperty(
         history: { constructed: "受付中に戻して続ける" },
         corrupt: corruptAt(
           "kept",
-          (seen) => seen.commits.some((c) => c.dirty),
+          (seen) => seen.commits.some((commit) => commit.dirty),
           (seen) => ({ ...seen, commits: seen.commits.map(() => ({ dirty: false, same: false })) }),
         ),
       },
@@ -397,7 +395,7 @@ oracleProperty(
         history: { constructed: "受付中に戻して続ける" },
         corrupt: corruptAt(
           "kept",
-          (seen) => seen.commits.some((c) => !c.dirty),
+          (seen) => seen.commits.some((commit) => !commit.dirty),
           (seen) => ({ ...seen, commits: seen.commits.map(() => ({ dirty: true, same: false })) }),
         ),
       },
@@ -422,16 +420,18 @@ oracleProperty(
         ServerMessage,
         { type: "room.data" }
       >;
-      const withAnswers = data.datasets.map((d, k) => ({
-        ...d,
-        songs: d.songs.map((s, j) => ({ ...s, answers: DATASETS[k]?.songs[j]?.answers })),
+      const withAnswers = data.datasets.map((dataset, index) => ({
+        ...dataset,
+        songs: dataset.songs.map((song, j) => ({ ...song, answers: DATASETS[index]?.songs[j]?.answers })),
       }));
       const dataVerdict =
         differs("data", "答えは入らない", data.type, "room.data", "知らせの種類") ??
         differs(
           "data",
           "答えは入らない",
-          data.datasets.flatMap((d) => d.songs.filter((s) => s.answers.length > 0).map((s) => s.id)),
+          data.datasets.flatMap((dataset) =>
+            dataset.songs.filter((song) => song.answers.length > 0).map((song) => song.id),
+          ),
           [],
         ) ??
         differs("data", "答えは入らない", withAnswers, DATASETS);
@@ -439,9 +439,9 @@ oracleProperty(
       const own = trace.find((each) => each.checkpoint === "datasets")!.value;
       const ownVerdict = differs("datasets", "作ったときのデータセット", own, { kept: DATASETS, restored: DATASETS });
       if (ownVerdict) return ownVerdict;
-      for (const [i, seen] of seenOf(trace, "kept").entries()) {
+      const gated = [...seenOf(trace, "kept").entries()].filter(([i]) => GATES.has(plan.steps[i]!.t));
+      for (const [i, seen] of gated) {
         const action = plan.steps[i]!;
-        if (!GATES.has(action.t)) continue;
         const exp = expected[i]!;
         const where = `${i} 歩目（${JSON.stringify(action)}）`;
         const verdict =
@@ -473,8 +473,8 @@ oracleProperty(
         history: { constructed: "保存できずに断る" },
         corrupt: corruptAt(
           "kept",
-          (seen) => seen.out.some((m) => m.type === "bet.rejected"),
-          (seen) => ({ ...seen, out: seen.out.map((m) => ({ ...m, to: "all" })) }),
+          (seen) => seen.out.some((message) => message.type === "bet.rejected"),
+          (seen) => ({ ...seen, out: seen.out.map((message) => ({ ...message, to: "all" })) }),
         ),
       },
       {

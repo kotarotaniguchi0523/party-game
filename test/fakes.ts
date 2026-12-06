@@ -25,7 +25,10 @@ export class FakeClock {
 /** 連番の ID（id1、id2、…）。本番の `crypto.randomUUID` の代わり。 */
 function sequentialIds(prefix = "id"): () => string {
   let n = 0;
-  return () => `${prefix}${++n}`;
+  return () => {
+    n += 1;
+    return `${prefix}${n}`;
+  };
 }
 
 /** RoomCore の外の境界（時計と ID）を偽物にした deps。データセットは検査を通したもの（test/datasets.ts）。 */

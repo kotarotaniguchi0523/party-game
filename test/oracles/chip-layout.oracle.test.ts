@@ -42,7 +42,8 @@
  * チームは8つまで（MAX_TEAMS）で、並びにないチームも同じ8つのうちから出す。
  */
 import { guarded } from "./crash";
-import { differs, oracleProperty, pass, type Observation } from "@tanstack/oracles";
+import { differs, oracleProperty, pass } from "@tanstack/oracles";
+import type { Observation } from "@tanstack/oracles";
 import * as fc from "fast-check";
 import type { PileChip, PileLayout } from "../../src/client/chip-layout";
 
@@ -74,7 +75,7 @@ const JITTER = { x: 0.05, degrees: 5 };
  */
 const WORK = { ratio: 1 };
 /** 本物の置き方。読み込みで投げた例外も観察にするため、駆動の中で読み込む。 */
-const production = () => import("../../src/client/chip-layout");
+const production = async () => import("../../src/client/chip-layout");
 
 // ---- Arrange: 履歴の文法 ----
 
@@ -258,7 +259,7 @@ const states = [
   "互い違い",
   "空",
 ];
-const histories = { arbitrary, runs: 60, fixedSeeds: [20261206], constructed, states, bases: 2 };
+const histories = { arbitrary, runs: 60, fixedSeeds: [20_261_206], constructed, states, bases: 2 };
 
 // ---- Act: 本物の layoutPile に通して、公開の出力を記録する ----
 
@@ -317,8 +318,9 @@ function reachedOf(history: History, trace: readonly Observation[]): string[] {
   const reached: string[] = [];
   const teams = new Set(history.chips.map((each) => each.team));
   if (teams.size === TEAMS.length) reached.push("8チーム");
-  if (before.chips.some((each) => each.part === 0 && !history.chips.some((_, i) => `p${i}` === each.key)))
+  if (before.chips.some((each) => each.part === 0 && !history.chips.some((_, i) => `p${i}` === each.key))) {
     reached.push("両替");
+  }
   if (partsPerColumn(before).some((n) => n > BAND.levels)) reached.push("詰め");
   if (after.columns.length > before.columns.length) reached.push("列が増える");
   if (after.columns.length === before.columns.length && history.chips.length > 0) reached.push("そのまま積む");
@@ -391,11 +393,17 @@ oracleProperty(
         const { chips, columns, loose } = valueOf(trace, checkpoint);
         const outside = [
           ...chips.filter(
-            (c) => Math.abs(c.x) + c.w / 2 > budget.halfWidth + EPS || c.y < -EPS || c.y + c.h > budget.height + EPS,
+            (chip) =>
+              Math.abs(chip.x) + chip.w / 2 > budget.halfWidth + EPS ||
+              chip.y < -EPS ||
+              chip.y + chip.h > budget.height + EPS,
           ),
-          ...columns.filter((c) => Math.abs(c.x) + c.w / 2 > budget.halfWidth + EPS || c.top > budget.height + EPS),
+          ...columns.filter(
+            (column) => Math.abs(column.x) + column.w / 2 > budget.halfWidth + EPS || column.top > budget.height + EPS,
+          ),
           ...loose.filter(
-            (c) => Math.abs(c.x) + c.w / 2 > budget.halfWidth + EPS || c.y < -budget.drop - EPS || c.y > EPS,
+            (item) =>
+              Math.abs(item.x) + item.w / 2 > budget.halfWidth + EPS || item.y < -budget.drop - EPS || item.y > EPS,
           ),
         ];
         const verdict =
@@ -414,7 +422,8 @@ oracleProperty(
           trace.map((each) => {
             if (each.checkpoint !== "before") return each;
             const layout = structuredClone(each.value as PileLayout);
-            const top = layout.chips.reduce((a, b) => (b.y + b.h > a.y + a.h ? b : a));
+            // 上の端がいちばん高い絵（同じ高さなら先の方）
+            const top = layout.chips.toSorted((a, b) => b.y + b.h - (a.y + a.h))[0]!;
             top.y = BAND.height - top.h + 0.01;
             return { ...each, value: layout };
           }),
@@ -475,7 +484,7 @@ oracleProperty(
           trace.map((each) => {
             if (each.checkpoint !== "before") return each;
             const layout = structuredClone(each.value as PileLayout);
-            const dropped = layout.chips.findIndex((c) => c.part === 0 && c.team === 0);
+            const dropped = layout.chips.findIndex((chip) => chip.part === 0 && chip.team === 0);
             layout.chips.splice(dropped, 1);
             return { ...each, value: layout };
           }),
@@ -488,7 +497,7 @@ oracleProperty(
           trace.map((each) => {
             if (each.checkpoint !== "before") return each;
             const layout = structuredClone(each.value as PileLayout);
-            const first = layout.chips.find((c) => c.pending)!;
+            const first = layout.chips.find((chip) => chip.pending)!;
             first.pending = false;
             return { ...each, value: layout };
           }),
@@ -698,6 +707,12 @@ oracleProperty(
 
 // 量の順序
 type LadderHistory = { background: ChipPlan[] };
+/** t1 のほかのチームのチップ。 */
+const otherChipArb = fc.record({
+  team: fc.integer({ min: 1, max: TEAMS.length - 1 }),
+  amount: fc.constantFrom(...AMOUNTS),
+  pending: fc.boolean(),
+});
 oracleProperty(
   guarded({
     id: "chip-layout: 大きい額ほど見た目の量が多い",
@@ -709,17 +724,10 @@ oracleProperty(
     work: WORK,
     histories: {
       arbitrary: fc.record({
-        background: fc.array(
-          fc.record({
-            team: fc.integer({ min: 1, max: TEAMS.length - 1 }),
-            amount: fc.constantFrom(...AMOUNTS),
-            pending: fc.boolean(),
-          }),
-          { maxLength: 80 },
-        ),
+        background: fc.array(otherChipArb, { maxLength: 80 }),
       }),
       runs: 40,
-      fixedSeeds: [20261206],
+      fixedSeeds: [20_261_206],
       bases: 2,
       constructed: [
         { name: "ほかに賭けがない", enters: ["1チーム"], build: (): LadderHistory => ({ background: [] }) },
@@ -822,7 +830,7 @@ oracleProperty(
           trace.map((each) => {
             if (each.checkpoint !== "before" && each.checkpoint !== "again") return each;
             const layout = structuredClone(each.value as PileLayout);
-            const column = layout.columns.find((c) => c.teamId === "t1" && c.last)!;
+            const column = layout.columns.find((candidate) => candidate.teamId === "t1" && candidate.last)!;
             layout.landing = { x: column.x, y: column.y };
             return { ...each, value: layout };
           }),

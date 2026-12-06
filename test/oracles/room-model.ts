@@ -10,13 +10,14 @@
  * チームの上限8、人数の上限100、デモのコイン1000、名前の上限12）はここに書く。
  */
 import * as fc from "fast-check";
-import type { RoomCore, Outgoing, RoomCoreDeps } from "../../src/server/room-core";
+import type { Outgoing, RoomCore, RoomCoreDeps } from "../../src/server/room-core";
 import type { Dataset } from "../../src/shared/dataset";
 import { DEMO_DATASET } from "../../src/shared/demo";
 import type { AdminAction, ClientMessage, Phase, RoomView } from "../../src/shared/protocol";
 import type { Settings } from "../../src/shared/rules";
 import { datasets } from "../datasets";
-import { roomDeps, type FakeClock } from "../fakes";
+import { roomDeps } from "../fakes";
+import type { FakeClock } from "../fakes";
 
 // ---- 要件の数 ----
 
@@ -172,9 +173,9 @@ type FinalAllowed = {
 
 // ---- ルール（1つの規則を1か所に） ----
 
-const datasetOf = (artistId: string | null) => DATASETS.find((d) => d.artist.id === artistId);
+const datasetOf = (artistId: string | null) => DATASETS.find((dataset) => dataset.artist.id === artistId);
 const songOf = (artistId: string | null, songId: string | null) =>
-  datasetOf(artistId)?.songs.find((s) => s.id === songId);
+  datasetOf(artistId)?.songs.find((song) => song.id === songId);
 /** 盤面: 曲に board があればそのワード、なければ歌手のワード表全体（F5）。 */
 const boardOf = (artistId: string | null, songId: string | null): string[] => {
   const dataset = datasetOf(artistId);
@@ -224,92 +225,100 @@ const refunded = (coins: Coins, bets: readonly Bet[]) => {
 };
 
 /** 曲名を出せるのは、選んだ歌手のまだ流していない曲で、設定の曲数に達していないとき（例外32、49）。 */
-const playable = (s: State, songId: string) =>
-  s.rounds.length < s.settings.songCount &&
-  !s.rounds.some((r) => r.artistId === s.artistId && r.songId === songId) &&
-  songOf(s.artistId, songId) !== undefined;
+const playable = (model: State, songId: string) =>
+  model.rounds.length < model.settings.songCount &&
+  !model.rounds.some((r) => r.artistId === model.artistId && r.songId === songId) &&
+  songOf(model.artistId, songId) !== undefined;
 
 /** 曲名を出す（待機から、開示のあとの次の曲）。残高が最小のチップより少ないチームに救済を配る。 */
-const titled = (s: State, songId: string): State => ({
-  ...s,
+const titled = (model: State, songId: string): State => ({
+  ...model,
   phase: "titleShown",
   songId,
-  beforeTitle: s.coins,
-  coins: Object.fromEntries(Object.entries(s.coins).map(([id, c]) => [id, c < CHIP_AMOUNTS[0] ? RESCUE : c])),
+  beforeTitle: model.coins,
+  coins: Object.fromEntries(
+    Object.entries(model.coins).map(([id, coins]) => [id, coins < CHIP_AMOUNTS[0] ? RESCUE : coins]),
+  ),
   bets: [],
   beforeReveal: null,
 });
 const leaveRound = (): Partial<State> => ({ songId: null, deadline: null, bets: [], beforeReveal: null });
 
 /** 締切時刻 + 猶予を過ぎていれば締める（未決事項6、例外10）。 */
-const closes = (s: State) => s.phase === "betting" && s.deadline !== null && s.now >= s.deadline + GRACE_MS;
-const closed = (s: State): State => ({ ...s, phase: "locked", deadline: null });
+const closes = (model: State) =>
+  model.phase === "betting" && model.deadline !== null && model.now >= model.deadline + GRACE_MS;
+const closed = (model: State): State => ({ ...model, phase: "locked", deadline: null });
 
 /** 司会者の操作を本番の局面に通す。受け付けなければ null（何も変えない）。 */
-function adminRoom(s: State, action: AdminAction): State | null {
+function adminRoom(model: State, action: AdminAction): State | null {
   switch (action.kind) {
     case "updateSettings":
-      return s.phase === "lobby" ? { ...s, settings: { ...s.settings, ...action.settings } } : null;
+      return model.phase === "lobby" ? { ...model, settings: { ...model.settings, ...action.settings } } : null;
     case "addTeam":
-      if (s.phase !== "lobby" || s.teams.length >= MAX_TEAMS) return null;
-      return { ...s, teams: [...s.teams, `t${s.teams.length + 1}`] };
+      if (model.phase !== "lobby" || model.teams.length >= MAX_TEAMS) return null;
+      return { ...model, teams: [...model.teams, `t${model.teams.length + 1}`] };
     case "startGame":
-      if (s.phase !== "lobby" || s.members.length === 0) return null;
-      return { ...s, phase: "waiting", coins: Object.fromEntries(s.teams.map((t) => [t, s.settings.initialCoins])) };
+      if (model.phase !== "lobby" || model.members.length === 0) return null;
+      return {
+        ...model,
+        phase: "waiting",
+        coins: Object.fromEntries(model.teams.map((t) => [t, model.settings.initialCoins])),
+      };
     case "changeArtist":
       if (!datasetOf(action.artistId)) return null;
-      if (s.phase === "waiting") return { ...s, artistId: action.artistId };
-      if (s.phase === "revealed") return { ...s, ...leaveRound(), phase: "waiting", artistId: action.artistId };
+      if (model.phase === "waiting") return { ...model, artistId: action.artistId };
+      if (model.phase === "revealed") return { ...model, ...leaveRound(), phase: "waiting", artistId: action.artistId };
       return null;
     case "showTitle":
-      return s.phase === "waiting" && playable(s, action.songId) ? titled(s, action.songId) : null;
+      return model.phase === "waiting" && playable(model, action.songId) ? titled(model, action.songId) : null;
     case "nextSong":
-      return s.phase === "revealed" && playable(s, action.songId) ? titled(s, action.songId) : null;
+      return model.phase === "revealed" && playable(model, action.songId) ? titled(model, action.songId) : null;
     case "betStart":
-      return s.phase === "titleShown"
-        ? { ...s, phase: "betting", deadline: s.now + s.settings.betSeconds * 1000 }
+      return model.phase === "titleShown"
+        ? { ...model, phase: "betting", deadline: model.now + model.settings.betSeconds * 1000 }
         : null;
     case "abort":
-      if (s.phase !== "betting" && s.phase !== "locked") return null;
-      return { ...s, phase: "titleShown", coins: refunded(s.coins, s.bets), bets: [], deadline: null };
+      if (model.phase !== "betting" && model.phase !== "locked") return null;
+      return { ...model, phase: "titleShown", coins: refunded(model.coins, model.bets), bets: [], deadline: null };
     case "reveal": {
-      if (s.phase !== "locked") return null;
-      const dataset = datasetOf(s.artistId)!;
-      const answers = songOf(s.artistId, s.songId)!.answers;
-      const { coins, hits, deltas } = settle(s.coins, s.bets, dataset, answers);
-      const round: Round = { artistId: s.artistId!, songId: s.songId!, hits, deltas };
+      if (model.phase !== "locked") return null;
+      const dataset = datasetOf(model.artistId)!;
+      const { answers } = songOf(model.artistId, model.songId)!;
+      const { coins, hits, deltas } = settle(model.coins, model.bets, dataset, answers);
+      const round: Round = { artistId: model.artistId!, songId: model.songId!, hits, deltas };
       return {
-        ...s,
+        ...model,
         phase: "revealed",
-        beforeReveal: { coins: s.coins, rounds: s.rounds },
+        beforeReveal: { coins: model.coins, rounds: model.rounds },
         coins,
-        rounds: [...s.rounds, round],
+        rounds: [...model.rounds, round],
       };
     }
     case "undo":
       // 取り消しは直前の1段階だけ（例外20、22、24、25）
-      if (s.phase === "titleShown") return { ...s, phase: "waiting", coins: s.beforeTitle, songId: null };
-      if (s.phase === "revealed")
+      if (model.phase === "titleShown") return { ...model, phase: "waiting", coins: model.beforeTitle, songId: null };
+      if (model.phase === "revealed") {
         return {
-          ...s,
+          ...model,
           phase: "locked",
-          coins: s.beforeReveal!.coins,
-          rounds: s.beforeReveal!.rounds,
+          coins: model.beforeReveal!.coins,
+          rounds: model.beforeReveal!.rounds,
           beforeReveal: null,
         };
-      if (s.phase === "finished") return { ...s, phase: "waiting" };
+      }
+      if (model.phase === "finished") return { ...model, phase: "waiting" };
       return null;
     case "final":
-      if (s.phase !== "revealed" || s.rounds.length < s.settings.songCount) return null;
-      return { ...s, ...leaveRound(), phase: "finished" };
+      if (model.phase !== "revealed" || model.rounds.length < model.settings.songCount) return null;
+      return { ...model, ...leaveRound(), phase: "finished" };
     case "end":
-      if (s.phase === "waiting") return { ...s, phase: "finished" };
-      if (s.phase === "revealed") return { ...s, ...leaveRound(), phase: "finished" };
+      if (model.phase === "waiting") return { ...model, phase: "finished" };
+      if (model.phase === "revealed") return { ...model, ...leaveRound(), phase: "finished" };
       return null;
     case "playAgain":
-      return s.phase === "finished" ? { ...s, phase: "lobby", rounds: [] } : null;
+      return model.phase === "finished" ? { ...model, phase: "lobby", rounds: [] } : null;
     case "close":
-      return s.phase === "finished" ? { ...s, phase: "closed" } : null;
+      return model.phase === "finished" ? { ...model, phase: "closed" } : null;
     default:
       return null;
   }
@@ -320,7 +329,7 @@ const DURING_DEMO: ReadonlySet<AdminAction["kind"]> = new Set(["startGame", "und
 /** デモを開ける局面（例外44）。 */
 const DEMO_PHASES: ReadonlySet<Phase> = new Set(["lobby", "waiting", "revealed"]);
 
-function admin(s: State, action: AdminAction): State | null {
+function admin(model: State, action: AdminAction): State | null {
   const freshDemo = (teams: readonly string[]): Demo => ({
     phase: "practicing",
     coins: Object.fromEntries(teams.map((t) => [t, DEMO_COINS])),
@@ -328,56 +337,60 @@ function admin(s: State, action: AdminAction): State | null {
   });
   switch (action.kind) {
     case "demoStart":
-      return s.demo || !DEMO_PHASES.has(s.phase) ? null : { ...s, demo: freshDemo(s.teams) };
+      return model.demo || !DEMO_PHASES.has(model.phase) ? null : { ...model, demo: freshDemo(model.teams) };
     case "demoReveal": {
-      if (s.demo?.phase !== "practicing") return null;
-      const { coins } = settle(s.demo.coins, s.demo.bets, DEMO_DATASET, DEMO_DATASET.songs[0]!.answers);
-      return { ...s, demo: { ...s.demo, phase: "practiceRevealed", coins } };
+      if (model.demo?.phase !== "practicing") return null;
+      const { coins } = settle(model.demo.coins, model.demo.bets, DEMO_DATASET, DEMO_DATASET.songs[0]!.answers);
+      return { ...model, demo: { ...model.demo, phase: "practiceRevealed", coins } };
     }
     case "demoRetry":
-      return s.demo?.phase === "practiceRevealed" ? { ...s, demo: freshDemo(Object.keys(s.demo.coins)) } : null;
+      return model.demo?.phase === "practiceRevealed"
+        ? { ...model, demo: freshDemo(Object.keys(model.demo.coins)) }
+        : null;
     case "demoEnd":
-      return s.demo ? { ...s, demo: null } : null;
+      return model.demo ? { ...model, demo: null } : null;
     default:
       break;
   }
   // デモ中は本番を進めない（例外41、47）
-  if (s.demo && !DURING_DEMO.has(action.kind)) return null;
-  const next = adminRoom(s, action);
+  if (model.demo && !DURING_DEMO.has(action.kind)) return null;
+  const next = adminRoom(model, action);
   if (!next) return null;
   // 開始でデモを閉じる（例外42、43）。ロビーのデモ中に足したチームにも練習のコインを配る（決定18）
   let demo = action.kind === "startGame" ? null : next.demo;
   if (action.kind === "addTeam" && demo) demo = { ...demo, coins: { ...demo.coins, [next.teams.at(-1)!]: DEMO_COINS } };
   // 局面か歌手が変わったときだけ版番号を上げる（例外18、19）
-  const moved = next.phase !== s.phase || next.artistId !== s.artistId;
-  return { ...next, demo, version: s.version + (moved ? 1 : 0) };
+  const moved = next.phase !== model.phase || next.artistId !== model.artistId;
+  return { ...next, demo, version: model.version + (moved ? 1 : 0) };
 }
 
 // ---- 1歩 ----
 
 /** 参加していない人。駆動は部屋の知らない ID で送り、宛先はメンバーの番号に読み替えられないので -1 になる。 */
 const STRANGER = -1;
-const snap = (s: State, to: "all" | number = "all"): Msg => ({ to, type: "room.snapshot", phase: s.phase });
+const snap = (model: State, to: "all" | number = "all"): Msg => ({ to, type: "room.snapshot", phase: model.phase });
 
 /** 操作の前に締める。締めたなら全員への局面（戻したときに締めた分も、ここで知らせる）。 */
-function closeFirst(s: State): { s: State; out: Msg[] } {
-  if (s.pendingClose) return { s: { ...s, pendingClose: false }, out: [snap({ ...s, phase: "locked" })] };
-  if (!closes(s)) return { s, out: [] };
-  const next = closed(s);
-  return { s: next, out: [snap(next)] };
+function closeFirst(model: State): { model: State; out: Msg[] } {
+  if (model.pendingClose) {
+    return { model: { ...model, pendingClose: false }, out: [snap({ ...model, phase: "locked" })] };
+  }
+  if (!closes(model)) return { model, out: [] };
+  const next = closed(model);
+  return { model: next, out: [snap(next)] };
 }
 
-function bet(s0: State, move: Extract<Step, { t: "place" | "undo" }>): { s: State; out: Msg[]; accepted: boolean } {
-  const { s, out } = closeFirst(s0);
+function bet(s0: State, move: Extract<Step, { t: "place" | "undo" }>): { model: State; out: Msg[]; accepted: boolean } {
+  const { model, out } = closeFirst(s0);
   const reply = (msg: Omit<Extract<Msg, { type: "bet.rejected" }>, "to">) => ({
-    s,
+    model,
     out: [...out, { to: move.member, ...msg }],
     accepted: false,
   });
   const reject = (reason: string) => reply({ type: "bet.rejected", opId: move.opId, reason });
-  const teamId = s.members[move.member]!.teamId;
-  const inDemo = s.demo !== null;
-  const layer = s.demo ?? { coins: s.coins, bets: s.bets };
+  const { teamId } = model.members[move.member]!;
+  const inDemo = model.demo !== null;
+  const layer = model.demo ?? { coins: model.coins, bets: model.bets };
   // 同じ操作番号のチップがもう置かれていたら置き直さず、同じ知らせを送った端末にだけ返す（例外17、デザインドック6章）
   if (move.t === "place") {
     const same = layer.bets.find((b) => b.opId === move.opId);
@@ -392,13 +405,13 @@ function bet(s0: State, move: Extract<Step, { t: "place" | "undo" }>): { s: Stat
         coins: layer.coins[same.teamId] ?? 0,
         demo: inDemo,
       };
-      return { s, out: [...out, msg], accepted: false };
+      return { model, out: [...out, msg], accepted: false };
     }
   }
   // 受付中（デモは練習中）でなければ受け付けない（未決事項2、例外10）
-  const open = inDemo ? s.demo!.phase === "practicing" : s.phase === "betting";
+  const open = inDemo ? model.demo!.phase === "practicing" : model.phase === "betting";
   if (move.t === "place") {
-    const board = inDemo ? DEMO_BOARD : boardOf(s.artistId, s.songId);
+    const board = inDemo ? DEMO_BOARD : boardOf(model.artistId, model.songId);
     if (open && !board.includes(move.word)) return reject("invalid");
     if (open && (layer.coins[teamId] ?? 0) < move.amount) return reject("insufficient");
     if (!open) return reject("closed");
@@ -407,10 +420,10 @@ function bet(s0: State, move: Extract<Step, { t: "place" | "undo" }>): { s: Stat
       coins: { ...layer.coins, [teamId]: (layer.coins[teamId] ?? 0) - move.amount },
       bets: [...layer.bets, placed],
     };
-    const s2 = inDemo ? { ...s, demo: { ...s.demo!, ...next } } : { ...s, ...next };
+    const s2 = inDemo ? { ...model, demo: { ...model.demo!, ...next } } : { ...model, ...next };
     const op = { kind: "place", bet: placed };
     return {
-      s: s2,
+      model: s2,
       out: [{ to: "all", type: "bet.applied", op, teamId, coins: next.coins[teamId]!, demo: inDemo }],
       accepted: true,
     };
@@ -425,10 +438,10 @@ function bet(s0: State, move: Extract<Step, { t: "place" | "undo" }>): { s: Stat
     coins: { ...layer.coins, [owner]: (layer.coins[owner] ?? 0) + target!.amount },
     bets: layer.bets.filter((b) => b.opId !== move.target),
   };
-  const s2 = inDemo ? { ...s, demo: { ...s.demo!, ...next } } : { ...s, ...next };
+  const s2 = inDemo ? { ...model, demo: { ...model.demo!, ...next } } : { ...model, ...next };
   const op = { kind: "undo", opId: move.opId, target: move.target };
   return {
-    s: s2,
+    model: s2,
     out: [{ to: "all", type: "bet.applied", op, teamId: owner, coins: next.coins[owner]!, demo: inDemo }],
     accepted: true,
   };
@@ -436,58 +449,67 @@ function bet(s0: State, move: Extract<Step, { t: "place" | "undo" }>): { s: Stat
 
 export type StepResult = { state: State; out: Msg[]; result: unknown; accepted: boolean };
 
-export function step(s: State, action: Step): StepResult {
-  const none = (out: Msg[] = [], result: unknown = null): StepResult => ({ state: s, out, result, accepted: false });
+export function step(model: State, action: Step): StepResult {
+  const none = (out: Msg[] = [], result: unknown = null): StepResult => ({
+    state: model,
+    out,
+    result,
+    accepted: false,
+  });
   switch (action.t) {
     case "tick":
-      return { state: { ...s, now: Math.max(s.now, action.to) }, out: [], result: null, accepted: false };
+      return { state: { ...model, now: Math.max(model.now, action.to) }, out: [], result: null, accepted: false };
     case "join": {
       // ロビー（デモ中を含む）のあいだだけ入れる（例外34、40、46）
-      if (s.phase !== "lobby") return none([], "started");
-      if (s.members.length >= MAX_MEMBERS) return none([], "full");
-      if (!s.teams.includes(action.team)) return none([], "invalid");
-      const taken = s.members.filter((m) => m.teamId === action.team).map((m) => m.nickname);
+      if (model.phase !== "lobby") return none([], "started");
+      if (model.members.length >= MAX_MEMBERS) return none([], "full");
+      if (!model.teams.includes(action.team)) return none([], "invalid");
+      const taken = model.members.filter((member) => member.teamId === action.team).map((member) => member.nickname);
       const member = { nickname: numberedName(taken, action.nickname), teamId: action.team };
-      const next = { ...s, members: [...s.members, member] };
-      return { state: next, out: [snap(next)], result: s.members.length, accepted: true };
+      const next = { ...model, members: [...model.members, member] };
+      return { state: next, out: [snap(next)], result: model.members.length, accepted: true };
     }
     case "crowd": {
-      let state = s;
+      let state = model;
       const results: unknown[] = [];
       for (let i = 0; i < action.count; i++) {
         const r = step(state, { t: "join", nickname: `c${i}`, team: "t1" });
-        state = r.state;
+        ({ state } = r);
         results.push(typeof r.result === "number" ? "ok" : r.result);
       }
-      return { state, out: [], result: results.filter((r, i) => results.indexOf(r) === i), accepted: state !== s };
+      return { state, out: [], result: results.filter((r, i) => results.indexOf(r) === i), accepted: state !== model };
     }
     case "place":
     case "undo": {
-      const r = bet(s, action);
-      return { state: r.s, out: r.out, result: null, accepted: r.accepted || r.s.phase !== s.phase };
+      const r = bet(model, action);
+      return { state: r.model, out: r.out, result: null, accepted: r.accepted || r.model.phase !== model.phase };
     }
     case "update": {
-      const { s: s1, out } = closeFirst(s);
+      const { model: s1, out } = closeFirst(model);
       const self = s1.members[action.member]!;
       const teamId = action.team ?? self.teamId;
       // 名前とチームはロビーのあいだだけ変えられる（例外48）
-      if (s1.phase !== "lobby" || !s1.teams.includes(teamId))
-        return { state: s1, out: [...out, snap(s1, action.member)], result: null, accepted: s1 !== s };
-      const taken = s1.members.filter((m, i) => i !== action.member && m.teamId === teamId).map((m) => m.nickname);
+      if (s1.phase !== "lobby" || !s1.teams.includes(teamId)) {
+        return { state: s1, out: [...out, snap(s1, action.member)], result: null, accepted: s1 !== model };
+      }
+      const taken = s1.members
+        .filter((member, i) => i !== action.member && member.teamId === teamId)
+        .map((member) => member.nickname);
       const member = { nickname: numberedName(taken, action.nickname ?? self.nickname), teamId };
       // 同じ名前とチームを選び直しただけなら、保存も配信もしない
-      if (member.nickname === self.nickname && member.teamId === self.teamId)
-        return { state: s1, out, result: null, accepted: s1 !== s };
-      const next = { ...s1, members: s1.members.map((m, i) => (i === action.member ? member : m)) };
+      if (member.nickname === self.nickname && member.teamId === self.teamId) {
+        return { state: s1, out, result: null, accepted: s1 !== model };
+      }
+      const next = { ...s1, members: s1.members.map((other, i) => (i === action.member ? member : other)) };
       return { state: next, out: [snap(next)], result: null, accepted: true };
     }
     case "admin": {
-      const { s: s1, out } = closeFirst(s);
+      const { model: s1, out } = closeFirst(model);
       const reject = (reason: string): StepResult => ({
         state: s1,
         out: [...out, { to: action.member, type: "admin.rejected", version: s1.version, reason }],
         result: null,
-        accepted: s1 !== s,
+        accepted: s1 !== model,
       });
       // 古い版番号の操作は却下する（例外18、19）
       if (action.stale) return reject("stale");
@@ -502,67 +524,70 @@ export function step(s: State, action: Step): StepResult {
       };
     }
     case "alarm": {
-      const { s: s1, out } = closeFirst(s);
-      return { state: s1, out, result: null, accepted: s1 !== s };
+      const { model: s1, out } = closeFirst(model);
+      return { state: s1, out, result: null, accepted: s1 !== model };
     }
-    case "restore": {
+    case "restore":
       // 休止から起きても局面、賭け、点数は消えない（例外7）。締切 + 猶予を過ぎていれば起きたときに締める
-      if (!closes(s)) return none();
-      return { state: { ...closed(s), pendingClose: true }, out: [], result: null, accepted: true };
-    }
+      if (!closes(model)) return none();
+      return { state: { ...closed(model), pendingClose: true }, out: [], result: null, accepted: true };
+
     case "stranger": {
       // 参加していない人（部屋の知らない ID）からの操作。名前とチームは今の局面を返して何も変えない。
       // 開始は、メンバーが1人もいなければ断る（resolve はメンバーがいないときだけ開始を送る）
-      if (action.start) return step(s, { t: "admin", member: STRANGER, action: { kind: "startGame" }, stale: false });
-      const { s: s1, out } = closeFirst(s);
-      return { state: s1, out: [...out, snap(s1, STRANGER)], result: null, accepted: s1 !== s };
+      if (action.start) {
+        return step(model, { t: "admin", member: STRANGER, action: { kind: "startGame" }, stale: false });
+      }
+      const { model: s1, out } = closeFirst(model);
+      return { state: s1, out: [...out, snap(s1, STRANGER)], result: null, accepted: s1 !== model };
     }
     case "refuse": {
       // 保存できなかった操作は、送った人にだけ今ある却下の知らせで断る（デザインドック9章 dirty）
-      const m = action.message;
+      const { message } = action;
       const to = action.member;
-      if (m.type === "bet.place" || m.type === "bet.undo")
-        return none([{ to, type: "bet.rejected", opId: m.opId, reason: "invalid" }]);
-      if (m.type === "member.update") return none([snap(s, to)]);
-      return none([{ to, type: "admin.rejected", version: s.version, reason: "invalid" }]);
+      if (message.type === "bet.place" || message.type === "bet.undo") {
+        return none([{ to, type: "bet.rejected", opId: message.opId, reason: "invalid" }]);
+      }
+      if (message.type === "member.update") return none([snap(model, to)]);
+      return none([{ to, type: "admin.rejected", version: model.version, reason: "invalid" }]);
     }
     case "inUse": {
-      const limit = s.members.length === 0 ? EMPTY_MS : STALE_MS;
-      return none([], s.phase !== "closed" && action.idleMs < limit);
+      const limit = model.members.length === 0 ? EMPTY_MS : STALE_MS;
+      return none([], model.phase !== "closed" && action.idleMs < limit);
     }
     case "auth":
       return none([], action.good);
     case "restoreBad":
       // 機械の版が違う保存や、局面にならない保存は戻さない。デモの分は、デモを開いているときだけ保存に入る
-      return none([], action.corrupt.startsWith("demo") && !s.demo ? "ok" : null);
+      return none([], action.corrupt.startsWith("demo") && !model.demo ? "ok" : null);
   }
 }
 
 // ---- 観察できる形にする ----
 
-function project(s: State): ViewProjection {
-  const answers = s.phase === "revealed" ? songOf(s.artistId, s.songId)!.answers : null;
+function project(model: State): ViewProjection {
+  const answers = model.phase === "revealed" ? songOf(model.artistId, model.songId)!.answers : null;
   return {
-    phase: s.phase,
-    version: s.version,
-    settings: s.settings,
-    teams: s.teams.map((id) => ({ id, name: teamName(id), coins: s.coins[id] ?? 0 })),
-    members: s.members.map((m, id) => ({ id, nickname: m.nickname, teamId: m.teamId })),
-    artistId: s.artistId,
-    songId: s.songId,
-    played: s.rounds.length,
-    playedSongIds: s.rounds.filter((r) => r.artistId === s.artistId).map((r) => r.songId),
-    deadline: s.deadline,
-    bets: s.bets,
+    phase: model.phase,
+    version: model.version,
+    settings: model.settings,
+    teams: model.teams.map((id) => ({ id, name: teamName(id), coins: model.coins[id] ?? 0 })),
+    members: model.members.map((member, id) => ({ id, nickname: member.nickname, teamId: member.teamId })),
+    artistId: model.artistId,
+    songId: model.songId,
+    played: model.rounds.length,
+    playedSongIds: model.rounds.filter((r) => r.artistId === model.artistId).map((r) => r.songId),
+    deadline: model.deadline,
+    bets: model.bets,
     answers,
-    demo: s.demo && { phase: s.demo.phase, coins: s.demo.coins, bets: s.demo.bets },
-    alarmAt: s.phase === "betting" ? s.deadline! + GRACE_MS : null,
+    demo: model.demo && { phase: model.demo.phase, coins: model.demo.coins, bets: model.demo.bets },
+    alarmAt: model.phase === "betting" ? model.deadline! + GRACE_MS : null,
     peek: {
-      phase: s.phase,
-      teams: s.teams.map((id) => ({
+      phase: model.phase,
+      teams: model.teams.map((id) => ({
         id,
         name: teamName(id),
-        memberCount: s.members.filter((m) => m.teamId === id).length,
+        memberCount: model.members.filter((member) => member.teamId === id).length,
       })),
     },
   };
@@ -573,17 +598,17 @@ function project(s: State): ViewProjection {
  * 曲ごとの増減（正のもの）のいちばん大きいもの。同じ値なら先の曲を採る（room-machine の finalStats の約束）。
  * 同じ曲の中で同じ値が並んだときの選び方は決まっていないので、どれも許す。
  */
-function finalAllowed(s: State): FinalAllowed {
-  const shown = s.phase === "finished" || s.phase === "closed";
+function finalAllowed(model: State): FinalAllowed {
+  const shown = model.phase === "finished" || model.phase === "closed";
   if (!shown) return { shown, bestHit: [], bestRound: [] };
-  const hits = s.rounds.flatMap((r, round) => r.hits.map((h) => ({ ...h, artistId: r.artistId, round })));
+  const hits = model.rounds.flatMap((r, round) => r.hits.map((h) => ({ ...h, artistId: r.artistId, round })));
   const topOdds = Math.max(0, ...hits.map((h) => h.odds));
   const firstHitRound = Math.min(...hits.filter((h) => h.odds === topOdds).map((h) => h.round));
   const bestHit = hits
     .filter((h) => h.odds === topOdds && h.round === firstHitRound)
     .map(({ teamId, artistId, wordId, odds }) => ({ teamId, artistId, wordId, odds }));
-  const gains = s.rounds.flatMap((r, round) =>
-    r.deltas.filter(([, d]) => d > 0).map(([teamId, delta]) => ({ teamId, delta, round: round + 1 })),
+  const gains = model.rounds.flatMap((r, round) =>
+    r.deltas.filter(([, delta]) => delta > 0).map(([teamId, delta]) => ({ teamId, delta, round: round + 1 })),
   );
   const topGain = Math.max(0, ...gains.map((g) => g.delta));
   const firstGainRound = Math.min(...gains.filter((g) => g.delta === topGain).map((g) => g.round));
@@ -593,11 +618,11 @@ function finalAllowed(s: State): FinalAllowed {
 
 /** 計画から、1歩ごとの期待する観察を出す。 */
 export function expectedOf(plan: Plan): Expected[] {
-  let s = initialState(plan.settings);
+  let model = initialState(plan.settings);
   return plan.steps.map((action) => {
-    const r = step(s, action);
-    s = r.state;
-    return { out: r.out, result: r.result, view: project(s), accepted: r.accepted, final: finalAllowed(s) };
+    const r = step(model, action);
+    model = r.state;
+    return { out: r.out, result: r.result, view: project(model), accepted: r.accepted, final: finalAllowed(model) };
   });
 }
 
@@ -669,7 +694,7 @@ const intentArb = (kinds: readonly string[]) =>
     c: fc.nat({ max: 20 }),
     d: fc.boolean(),
   });
-export const historyArb = (kinds: readonly string[], maxLength: number) =>
+export const historyArb = (kinds: readonly string[], maxLength: number): fc.Arbitrary<History> =>
   fc.record({
     settings: fc.nat({ max: SETTINGS.length - 1 }),
     intents: fc.array(intentArb(kinds), { maxLength, size: "max" }),
@@ -695,19 +720,20 @@ const ADMIN_KINDS: AdminAction["kind"][] = [
   "demoRetry",
   "demoEnd",
 ];
-const ARTISTS = [...DATASETS.map((d) => d.artist.id), "nope"];
+const ARTISTS = [...DATASETS.map((dataset) => dataset.artist.id), "nope"];
 const pick = <T>(list: readonly T[], n: number): T => list[n % list.length]!;
 
 /** まだ流していない曲（なければ undefined）。 */
-const unplayedSong = (s: State) =>
-  datasetOf(s.artistId)?.songs.find((song) => !s.rounds.some((r) => r.artistId === s.artistId && r.songId === song.id))
-    ?.id;
+const unplayedSong = (model: State) =>
+  datasetOf(model.artistId)?.songs.find(
+    (song) => !model.rounds.some((r) => r.artistId === model.artistId && r.songId === song.id),
+  )?.id;
 
 /** 意図と局面から、司会者の操作を1つ作る。 */
-function adminAction(s: State, kind: AdminAction["kind"], i: Intent): AdminAction {
+function adminAction(model: State, kind: AdminAction["kind"], i: Intent): AdminAction {
   const songs = [
-    ...(datasetOf(s.artistId)?.songs.map((x) => x.id) ?? []),
-    ...DATASETS.flatMap((d) => d.songs.map((x) => x.id)),
+    ...(datasetOf(model.artistId)?.songs.map((x) => x.id) ?? []),
+    ...DATASETS.flatMap((dataset) => dataset.songs.map((x) => x.id)),
     "nope",
   ];
   switch (kind) {
@@ -727,36 +753,37 @@ function adminAction(s: State, kind: AdminAction["kind"], i: Intent): AdminActio
 }
 
 /** 進める操作: いまの局面の次に進む操作を選ぶ（受け付けられないこともある）。 */
-function progress(s: State, i: Intent): Step | null {
+function progress(model: State, i: Intent): Step | null {
   const host = 0;
-  if (s.members.length === 0) return { t: "join", nickname: pick(NICKNAMES, i.a), team: pick(s.teams, i.b) };
+  if (model.members.length === 0) return { t: "join", nickname: pick(NICKNAMES, i.a), team: pick(model.teams, i.b) };
   const go = (action: AdminAction): Step => ({ t: "admin", member: host, action, stale: false });
-  if (s.demo) return go({ kind: i.d || s.demo.phase === "practiceRevealed" ? "demoEnd" : "demoReveal" });
-  switch (s.phase) {
+  if (model.demo) return go({ kind: i.d || model.demo.phase === "practiceRevealed" ? "demoEnd" : "demoReveal" });
+  switch (model.phase) {
     case "lobby":
       return i.a % 4 === 0
-        ? { t: "join", nickname: pick(NICKNAMES, i.b), team: pick(s.teams, i.c) }
+        ? { t: "join", nickname: pick(NICKNAMES, i.b), team: pick(model.teams, i.c) }
         : go({ kind: "startGame" });
     case "waiting": {
-      const song = unplayedSong(s);
-      if (s.rounds.length >= s.settings.songCount) return go({ kind: "end" });
-      if (!s.artistId || !song)
-        return go({ kind: "changeArtist", artistId: s.artistId === ARTISTS[0] ? ARTISTS[1]! : ARTISTS[0]! });
+      const song = unplayedSong(model);
+      if (model.rounds.length >= model.settings.songCount) return go({ kind: "end" });
+      if (!model.artistId || !song) {
+        return go({ kind: "changeArtist", artistId: model.artistId === ARTISTS[0] ? ARTISTS[1]! : ARTISTS[0]! });
+      }
       return go({ kind: "showTitle", songId: song });
     }
     case "titleShown":
       return go({ kind: "betStart" });
     case "betting":
       // 締切時刻 + 猶予のちょうど、1ms 前、少しあと
-      return { t: "tick", to: s.deadline! + GRACE_MS + pick([0, -1, 5000], i.a) };
+      return { t: "tick", to: model.deadline! + GRACE_MS + pick([0, -1, 5000], i.a) };
     case "locked":
       return go({ kind: "reveal" });
     case "revealed": {
-      if (s.rounds.length >= s.settings.songCount) return go({ kind: "final" });
-      const song = unplayedSong(s);
+      if (model.rounds.length >= model.settings.songCount) return go({ kind: "final" });
+      const song = unplayedSong(model);
       return song
         ? go({ kind: "nextSong", songId: song })
-        : go({ kind: "changeArtist", artistId: s.artistId === ARTISTS[0] ? ARTISTS[1]! : ARTISTS[0]! });
+        : go({ kind: "changeArtist", artistId: model.artistId === ARTISTS[0] ? ARTISTS[1]! : ARTISTS[0]! });
     }
     case "finished":
       return go({ kind: i.a % 3 === 0 ? "close" : i.a % 3 === 1 ? "undo" : "playAgain" });
@@ -768,18 +795,18 @@ function progress(s: State, i: Intent): Step | null {
 /** 計画: 意図をモデルの局面に沿って具体的な操作にする。参加者がいないと送れない操作は落とす。 */
 export function resolve(history: History): Plan {
   const settings = SETTINGS[history.settings]!;
-  let s = initialState(settings);
+  let model = initialState(settings);
   const steps: Step[] = [];
   const opIds: string[] = [];
   for (const [n, i] of history.intents.entries()) {
-    const member = s.members.length > 0 ? i.a % s.members.length : -1;
-    const words = s.demo
+    const member = model.members.length > 0 ? i.a % model.members.length : -1;
+    const words = model.demo
       ? [...DEMO_BOARD, "a-summer"]
-      : [...(datasetOf(s.artistId)?.words.map((w) => w.id) ?? []), "zzz"];
+      : [...(datasetOf(model.artistId)?.words.map((w) => w.id) ?? []), "zzz"];
     let action: Step | null = null;
     switch (i.kind) {
       case "go":
-        action = progress(s, i);
+        action = progress(model, i);
         break;
       case "join":
         action = { t: "join", nickname: pick(NICKNAMES, i.b), team: `t${(i.c % 9) + 1}` };
@@ -788,7 +815,7 @@ export function resolve(history: History): Plan {
         action = { t: "crowd", count: 50 };
         break;
       case "stranger":
-        action = { t: "stranger", start: s.members.length === 0, team: `t${(i.c % 9) + 1}` };
+        action = { t: "stranger", start: model.members.length === 0, team: `t${(i.c % 9) + 1}` };
         break;
       case "place":
         if (member >= 0) {
@@ -799,7 +826,7 @@ export function resolve(history: History): Plan {
         break;
       case "resend":
         // 置いたチップと同じ操作番号でもう一度（自分のものか、ほかの人のもの）
-        if (member >= 0 && opIds.length > 0)
+        if (member >= 0 && opIds.length > 0) {
           action = {
             t: "place",
             member,
@@ -807,11 +834,12 @@ export function resolve(history: History): Plan {
             word: pick(words, i.c),
             amount: pick(CHIP_AMOUNTS, i.c),
           };
+        }
         break;
       case "undo":
         if (member >= 0) {
           // 自分の最後のチップ、ほかのチップ、ない操作番号
-          const mine = (s.demo ?? s).bets.findLast((b) => b.member === member)?.opId;
+          const mine = (model.demo ?? model).bets.findLast((b) => b.member === member)?.opId;
           const target = i.d && mine ? mine : pick([...opIds, "nope"], i.b);
           action = { t: "undo", member, opId: `u${n}`, target };
         }
@@ -825,7 +853,7 @@ export function resolve(history: History): Plan {
           action = {
             t: "admin",
             member,
-            action: adminAction(s, kind, i),
+            action: adminAction(model, kind, i),
             stale,
             ...(stale && i.d ? { ahead: true } : {}),
           };
@@ -833,7 +861,7 @@ export function resolve(history: History): Plan {
         break;
       case "demo":
         if (member >= 0) {
-          const kind = s.demo ? pick(["demoReveal", "demoRetry", "demoEnd"] as const, i.b) : "demoStart";
+          const kind = model.demo ? pick(["demoReveal", "demoRetry", "demoEnd"] as const, i.b) : "demoStart";
           action = { t: "admin", member, action: { kind }, stale: false };
         }
         break;
@@ -848,7 +876,7 @@ export function resolve(history: History): Plan {
         }
         break;
       case "tick":
-        action = { t: "tick", to: s.now + pick([1000, GRACE_MS, 60_000, EMPTY_MS, STALE_MS], i.b) };
+        action = { t: "tick", to: model.now + pick([1000, GRACE_MS, 60_000, EMPTY_MS, STALE_MS], i.b) };
         break;
       case "alarm":
         action = { t: "alarm" };
@@ -862,7 +890,7 @@ export function resolve(history: History): Plan {
             { type: "bet.place", opId: `r${n}`, wordId: pick(words, i.b), amount: pick(CHIP_AMOUNTS, i.c) },
             { type: "bet.undo", opId: `r${n}`, target: pick([...opIds, "nope"], i.c) },
             { type: "member.update", nickname: pick(NICKNAMES, i.c) },
-            { type: "admin", expectedVersion: s.version, action: adminAction(s, pick(ADMIN_KINDS, i.c), i) },
+            { type: "admin", expectedVersion: model.version, action: adminAction(model, pick(ADMIN_KINDS, i.c), i) },
           ];
           action = { t: "refuse", member, message: pick(messages, i.b) };
         }
@@ -877,9 +905,10 @@ export function resolve(history: History): Plan {
         action = { t: "restoreBad", corrupt: pick(CORRUPTIONS, i.b) };
         break;
     }
-    if (!action) continue;
-    steps.push(action);
-    s = step(s, action).state;
+    if (action) {
+      steps.push(action);
+      model = step(model, action).state;
+    }
   }
   return { settings, steps };
 }
@@ -953,7 +982,11 @@ export class Room {
       version: v.version,
       settings: v.settings,
       teams: v.teams,
-      members: v.members.map((m) => ({ id: this.memberIds.indexOf(m.id), nickname: m.nickname, teamId: m.teamId })),
+      members: v.members.map((member) => ({
+        id: this.memberIds.indexOf(member.id),
+        nickname: member.nickname,
+        teamId: member.teamId,
+      })),
       artistId: v.artistId,
       songId: v.songId,
       played: v.played,
@@ -972,7 +1005,7 @@ export class Room {
    * 変わっていなくても保存を作って、置いてあるものと同じかを `commits` に残す（save は保存の要否を変えない）。
    */
   private commit(out: Msg[]): { out: Msg[]; result: null } {
-    const dirty = this.core.dirty;
+    const { dirty } = this.core;
     const payload = JSON.stringify(this.core.save());
     this.commits.push({ dirty, same: payload === this.stored });
     this.stored = payload;
@@ -980,7 +1013,7 @@ export class Room {
   }
 
   /** 置いてある保存から戻す（DO が起きたとき）。戻したときに締めた分は、次に保存するまで置いてあるものに入らない。 */
-  restore() {
+  restore(): void {
     const restored = this.RoomCoreClass.restore(this.deps, JSON.parse(this.stored));
     if (!restored) throw new Error("保存したルームを戻せなかった");
     this.core = restored;
@@ -989,7 +1022,10 @@ export class Room {
   /** 壊した保存から戻してみる。戻せたかだけを返し、いまのルームはそのまま。 */
   restoreBroken(corrupt: Corruption): string | null {
     const saved = JSON.parse(this.stored);
-    const layer = corrupt.startsWith("demo") ? saved.demo : saved.room;
+    const layer = (corrupt.startsWith("demo") ? saved.demo : saved.room) as {
+      machine: { version: string };
+      status: string;
+    } | null;
     if (layer && (corrupt === "roomVersion" || corrupt === "demoVersion")) layer.machine.version = "0";
     if (layer && (corrupt === "roomStatus" || corrupt === "demoStatus")) layer.status = "done";
     if (corrupt === "noMachine") delete saved.room.machine;
@@ -1001,7 +1037,7 @@ export class Room {
   /** 1歩を本物に通して、送ったメッセージと戻り値を返す。 */
   run(action: Step): { out: Msg[]; result: unknown } {
     if (action.t !== "crowd") this.raw = [];
-    const core = this.core;
+    const { core } = this;
     const by = (member: number) => this.memberIds[member]!;
     switch (action.t) {
       case "join": {
@@ -1046,7 +1082,7 @@ export class Room {
       }
       case "admin": {
         // 端末は、受け取った局面の版番号を付けて送る。古い操作は、ひとつ前の版番号（まだ 0 なら先の版番号）にする
-        const version = core.view().version;
+        const { version } = core.view();
         const expectedVersion = action.stale ? (action.ahead || version === 0 ? version + 1 : version - 1) : version;
         return this.commit(
           this.normalize(core.handle(by(action.member), { type: "admin", expectedVersion, action: action.action })),

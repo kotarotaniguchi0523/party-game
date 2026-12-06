@@ -3,13 +3,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { boardOf, checkDataset } from "../src/shared/dataset";
 import { payout, ranking, settleRound } from "../src/shared/payout";
 import { DEMO_DATASET, DEMO_SONG } from "../src/shared/demo";
-import {
-  ClientMessageSchema,
-  JoinRoomInputSchema,
-  PassSchema,
-  type AdminAction,
-  type Bet,
-} from "../src/shared/protocol";
+import { ClientMessageSchema, JoinRoomInputSchema, PassSchema } from "../src/shared/protocol";
+import type { AdminAction, Bet } from "../src/shared/protocol";
 import { CHIPS } from "../src/shared/rules";
 import { artistA, artistB, sampleDatasets } from "./fixtures";
 

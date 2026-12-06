@@ -8,6 +8,7 @@ import { withoutAnswers } from "../src/shared/dataset";
 import type { AdminAction } from "../src/shared/protocol";
 import { DEFAULT_SETTINGS } from "../src/shared/rules";
 import {
+  asIs,
   bettingRoom,
   datasets,
   FakeNetwork,
@@ -21,8 +22,8 @@ import {
   startedRoom,
   Terminal,
   undoChip,
-  type SeatBet,
 } from "./fixtures";
+import type { SeatBet } from "./fixtures";
 
 /** BETスタートした曲A1 のルームに、アリス（t1）の端末をつなぐ。 */
 function bettingTerminal(settings = DEFAULT_SETTINGS) {
@@ -75,6 +76,22 @@ describe("つないだとき", () => {
     // Assert
     expect(store.get(atoms.me)?.id).toBe(room.bob);
     expect(store.get(atoms.myTeam)?.id).toBe("t2");
+  });
+
+  it("メンバーにいない端末は、受付中でもチップを置けない", () => {
+    // Arrange: 本物のサーバー（room.server.ts）は参加証の合わない接続を断るので、この局面は本物では作れない。
+    // 端末も自分がメンバーにいなければ賭けを送らない守りを持つので、参加証を確かめない FakeNetwork につないで確かめる
+    const room = bettingRoom();
+    const network = new FakeNetwork(room);
+    const stranger = network.connect("nobody");
+
+    // Act
+    const placed = stranger.store.set(atoms.placeBet, "a-summer");
+
+    // Assert
+    expect(stranger.store.get(atoms.canBet)).toBe(false);
+    expect(placed).toBeNull();
+    expect(stranger.sent).toEqual([]);
   });
 
   it("つなぐ前（局面が届く前）は、チームの並びは空で、画面はまだない", () => {
@@ -214,7 +231,9 @@ describe("チップを置く", () => {
 
     // Assert
     expect(placed).not.toBeNull();
+
     const estimate = atoms.serverNow(alice.store.get(atoms.clockOffset));
+
     expect(estimate - room.clock.now).toBeGreaterThanOrEqual(0);
     expect(estimate - room.clock.now).toBeLessThan(1000);
   });
@@ -377,8 +396,9 @@ describe("チップを外す", () => {
   }
 
   it("同じカードに2枚あるとき、取り消しの返事を待つあいだは最後の1枚だけを取り消し中として見せる", () => {
-    // Arrange
+    // Arrange: 2枚の山を描いたあと
     const { alice } = sameCard();
+    alice.store.get(atoms.cardStack("a-summer"));
 
     // Act
     alice.store.set(atoms.undoLast);
@@ -635,6 +655,17 @@ describe("つなぎ直し", () => {
     {
       name: "中断されて同じ曲の曲名表示に戻っていたら、戻さない（チップは払い戻された）",
       meanwhile: (network: FakeNetwork) => network.go(network.room.core.view().members[0]!.id, { kind: "abort" }),
+      returned: [],
+    },
+    {
+      name: "中断されて、曲名表示を取り消して別の曲の受付中になっていたら、戻さない（流した曲の数は同じ）",
+      meanwhile: (network: FakeNetwork) => {
+        const host = network.room.core.view().members[0]!.id;
+        network.go(host, { kind: "abort" });
+        network.go(host, { kind: "undo" });
+        network.go(host, { kind: "showTitle", songId: "a2" });
+        network.go(host, { kind: "betStart" });
+      },
       returned: [],
     },
     {
@@ -1256,7 +1287,7 @@ describe("上の帯", () => {
   });
 
   it.for<{ name: string; after: (room: ReturnType<typeof startedRoom>) => void; phase: string }>([
-    { name: "最後の曲の開示のあと", after: () => {}, phase: "revealed" },
+    { name: "最後の曲の開示のあと", after: asIs, phase: "revealed" },
     {
       // 待機は次の曲を数えるが、曲数を超えない
       name: "最終結果を取り消して待機に戻った",
@@ -1290,8 +1321,10 @@ describe("上の帯", () => {
     room.go({ kind: "startGame" });
     room.go({ kind: "changeArtist", artistId: "artist-a" });
     playSong(room, "a1", [
-      [carol, "c:1", "a-bike", 500], // 当たり: 500 + 7000
-      [room.bob, "b:1", "a-tears", 500], // 外れ
+      // 当たり: 500 + 7000
+      [carol, "c:1", "a-bike", 500],
+      // 外れ
+      [room.bob, "b:1", "a-tears", 500],
     ]);
 
     // Act
@@ -1331,11 +1364,25 @@ describe("盤面", () => {
     expect(alice.store.get(atoms.board)).toBe(before);
   });
 
-  it("次の曲に進んだら、その曲の盤面にする（曲A2 は board がないのでワード表全体）", () => {
+  it("ほかのチームの賭けだけが届いたときは、同じ盤面を返す（描き直さない）", () => {
     // Arrange
+    const { room, network, alice } = bettingTerminal();
+    const before = alice.store.get(atoms.board);
+
+    // Act
+    network.send(room.bob, place("b:1", "a-tears", 10));
+
+    // Assert
+    expect(alice.store.get(atoms.cardStack("a-tears"))).toHaveLength(1);
+    expect(alice.store.get(atoms.board)).toBe(before);
+  });
+
+  it("次の曲に進んだら、その曲の盤面にする（曲A2 は board がないのでワード表全体）", () => {
+    // Arrange: 曲A1 の盤面を描いたあと
     const room = revealedRoom();
     const network = new FakeNetwork(room);
     const alice = network.connect(room.alice);
+    alice.store.get(atoms.board);
 
     // Act
     network.go(room.alice, { kind: "nextSong", songId: "a2" });
