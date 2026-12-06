@@ -29,12 +29,13 @@
  *   大きいほど、傾いた山がより内側まで散らばる。
  * - 描く順と形: items は z の大きい順（奥から）。手前のチップは、カードの山（layoutPile）に同じ額面を1枚置いたときの絵と
  *   同じ w と h で、縁の厚み（カードの山で1段上がる高さ）ずつずらして積む。
+ * - 数と揺らぎの幅: coin-layout.ts の冒頭の「数と揺らぎの幅」のとおりの数を置き、どの物も書いた幅に収まる
+ *   （下の law の文）。幅いっぱいに散ることは、1つの履歴では判定できないので test/coin-layout.test.ts で確かめる。
  *
  * オラクルの見方: モデルは level から空かどうかと上限だけを出し、ほかは不等式と、level を変えた2つの呼び出しの関係で判定する。
  *
- * 限界: 柱の高さと位置の揺らぎ、傾いた山と金貨とチップの数、散らばりの位置、傾きの向きと幅、チップの額面が変わる
- * 大きさは、数値の決めごとで判定しない。説明 1 の「奥の柱ほど高い」は揺らぎと
- * 両立しないことがあり、ここでは法則にしていない。seed は fast-check の文字列（UTF-16 の単位）で、level は整数だけ。
+ * 限界: 揺らぎの向き（左右を入れ替えた絵）、揺らぎの分布（幅の中でどう散るか）、揺らぎの種の文字は判定しない。
+ * 説明 1 の「奥の柱ほど高い」は揺らぎと両立しないことがあり、ここでは法則にしていない。seed は fast-check の文字列（UTF-16 の単位）で、level は整数だけ。
  */
 import { guarded } from "./crash";
 import { differs, oracleProperty, pass } from "@tanstack/oracles";
@@ -118,7 +119,7 @@ const law = (statement: string) => ({
   statement,
   authority: "src/client/coin-layout.ts の冒頭の説明 1〜4、styles の .hoard（両側に置いて 360px に収まる大きさ）",
   limits:
-    "柱の高さと位置の揺らぎ、傾いた山と金貨とチップの数、散らばりの位置、傾きの向きと幅、チップの額面が変わる大きさは判定しない。「奥の柱ほど高い」は法則にしていない。",
+    "揺らぎの向き（左右を入れ替えた絵）、揺らぎの分布、揺らぎの種の文字は判定しない。「奥の柱ほど高い」は法則にしていない。",
 });
 
 // ---- Assert ----
@@ -420,6 +421,173 @@ oracleProperty(
                     ...(each.value as Hoard),
                     items: (each.value as Hoard).items.map((item) =>
                       item.kind === "coin" ? { ...item, key: "" } : item,
+                    ),
+                  },
+                }
+              : each,
+          ),
+      },
+    ],
+  }),
+);
+
+/** 置き場所は小数3桁に丸めて返すので、幅の端は丸めの分だけ許す。 */
+const ROUNDED = 0.0015;
+/** `value` が [low, high] に収まらなければ、名前を返す。 */
+const outsideOf = (key: string, value: number, low: number, high: number) =>
+  value >= low - ROUNDED && value <= high + ROUNDED ? [] : [`${key}: ${value}`];
+
+oracleProperty(
+  guarded({
+    id: "coin-layout: 数と揺らぎの幅",
+    law: law(
+      "level を 1〜HOARD_MAX に丸めた大きさ s で: 端の柱は s が 1〜2 で2本、3 から3本。i 本目（端から）は x が 0.15 + 0.66i から ±0.05、枚数は s × 6 × (1 - 0.24i) の 0.85〜1.15 倍を丸めたもの（3枚より少なくしない）。傾いた山は s 個で、i 個目は柱の内側の端（0.15 + 柱の数 × 0.66）から 0.42i に +0〜0.1、金貨 2〜6 枚（6 枚は揺らぎがちょうど 1 のときだけ）、y は 0.04〜0.14、傾きは 14〜40 度。金貨は 2 + 3s 枚で、立てかけた金貨は 4枚に1枚（枚数 ÷ 4 を切り捨てた数）。x は 0.2 から傾いた山の先 0.5 まで、寝た金貨は y が -0.06〜0.08、傾きが ±18 度、立てかけた金貨は y が 0.02、傾きが ±25 度。チップの山は s が 2〜3 で1つ（100）、4 から2つ（500）で、j 個目（手前から）は s + 1 - 2j 枚。チップは山の位置から ±0.04、傾きは ±4 度で、1つ目の山は端から 0.45〜0.75、2つ目は柱の内側の端の 0.2 手前から 0.3 の幅に立つ。",
+    ),
+    owns: ["src/client/coin-layout.ts"],
+    work: WORK,
+    histories,
+    model: ({ level }) => {
+      const size = Math.min(HOARD_MAX, level);
+      const pillars = size <= 2 ? 2 : 3;
+      const inner = 0.15 + pillars * 0.66;
+      const coins = 2 + 3 * size;
+      return {
+        empty: level <= 0,
+        size,
+        pillars,
+        inner,
+        coins,
+        standing: Math.floor(coins / 4),
+        spread: inner + size * 0.42 + 0.5,
+        stacks: size >= 4 ? [500, size + 1, size - 1] : size >= 2 ? [100, size + 1] : [],
+      };
+    },
+    driver,
+    reached: (history) => reachedOf(history),
+    check: (_history, trace, expected) => {
+      if (expected.empty) return pass;
+      const { items } = valueOf(trace, "hoard");
+      const { size, inner, spread } = expected;
+      const standing = items
+        .filter((item) => item.kind === "pillar" && item.rotation === 0)
+        .toSorted((a, b) => a.x - b.x);
+      const tilted = items
+        .filter((item) => item.kind === "pillar" && item.rotation !== 0)
+        .toSorted((a, b) => a.x - b.x);
+      const coins = items.flatMap((item) => (item.kind === "coin" ? [item] : []));
+      const chips = items.flatMap((item) => (item.kind === "chip" ? [item] : []));
+      // 手前の山ほど z が小さい
+      const stacks = [...Map.groupBy(chips, (chip) => chip.z).entries()]
+        .toSorted(([a], [b]) => a - b)
+        .map(([, stack]) => stack);
+      const pillarOut = standing.flatMap((item, i) => {
+        const base = size * 6 * (1 - i * 0.24);
+        const n = item.kind === "pillar" ? item.n : Number.NaN;
+        return [
+          ...outsideOf(item.key, item.x, 0.15 + 0.66 * i - 0.05, 0.15 + 0.66 * i + 0.05),
+          ...outsideOf(
+            `${item.key} の枚数`,
+            n,
+            Math.max(3, Math.round(base * 0.85)),
+            Math.max(3, Math.round(base * 1.15)),
+          ),
+        ];
+      });
+      const tiltedOut = tilted.flatMap((item, i) => [
+        ...outsideOf(item.key, item.x, inner + 0.42 * i, inner + 0.42 * i + 0.1),
+        ...outsideOf(`${item.key} の枚数`, item.kind === "pillar" ? item.n : Number.NaN, 2, 6),
+        ...outsideOf(`${item.key} の y`, item.y, 0.04, 0.14),
+        ...outsideOf(`${item.key} の傾き`, item.rotation, 14, 40),
+      ]);
+      const coinOut = coins.flatMap((coin) => [
+        ...outsideOf(coin.key, coin.x, 0.2, spread),
+        ...(coin.face === true
+          ? [
+              ...outsideOf(`${coin.key} の y`, coin.y, 0.02, 0.02),
+              ...outsideOf(`${coin.key} の傾き`, coin.rotation, -25, 25),
+            ]
+          : [
+              ...outsideOf(`${coin.key} の y`, coin.y, -0.06, 0.08),
+              ...outsideOf(`${coin.key} の傾き`, coin.rotation, -18, 18),
+            ]),
+      ]);
+      const stackRanges = [
+        [0.45, 0.75],
+        [inner - 0.2, inner + 0.1],
+      ] as const;
+      const chipOut = stacks.flatMap((stack, j) => {
+        const [low, high] = stackRanges[j] ?? [Number.NaN, Number.NaN];
+        const xs = stack.map((chip) => chip.x);
+        return [
+          ...(Math.max(...xs) - Math.min(...xs) <= 0.08 + ROUNDED ? [] : [`${j} 個目の山の揺らぎ`]),
+          ...stack.flatMap((chip) => [
+            ...outsideOf(chip.key, chip.x, low - 0.04, high + 0.04),
+            ...outsideOf(`${chip.key} の傾き`, chip.rotation, -4, 4),
+          ]),
+        ];
+      });
+      const [denom, ...counts] = expected.stacks;
+      return (
+        differs("hoard", "数", standing.length, expected.pillars, "端の柱の数") ??
+        differs("hoard", "数", tilted.length, size, "傾いた山の数") ??
+        differs(
+          "hoard",
+          "数",
+          [coins.length, coins.filter((coin) => coin.face === true).length],
+          [expected.coins, expected.standing],
+          "金貨と立てかけた金貨の数",
+        ) ??
+        differs(
+          "hoard",
+          "数",
+          stacks.map((stack) => stack.length),
+          counts,
+          "チップの山ごとの枚数",
+        ) ??
+        differs(
+          "hoard",
+          "数",
+          chips.filter((chip) => chip.denom !== denom).map((chip) => chip.key),
+          [],
+          `チップの額面が ${denom} でない`,
+        ) ??
+        differs("hoard", "揺らぎの幅", [...pillarOut, ...tiltedOut, ...coinOut, ...chipOut], []) ??
+        pass
+      );
+    },
+    calibrations: [
+      {
+        name: "立てかけた金貨を寝かせる",
+        law: "数",
+        history: { constructed: "いちばん大きい山" },
+        corrupt: (trace) =>
+          trace.map((each) =>
+            each.checkpoint === "hoard"
+              ? {
+                  ...each,
+                  value: {
+                    ...(each.value as Hoard),
+                    items: (each.value as Hoard).items.map((item) =>
+                      item.kind === "coin" ? { ...item, face: false } : item,
+                    ),
+                  },
+                }
+              : each,
+          ),
+      },
+      {
+        name: "傾いた山を1つ大きく傾ける",
+        law: "揺らぎの幅",
+        history: { constructed: "いちばん小さい山" },
+        corrupt: (trace) =>
+          trace.map((each) =>
+            each.checkpoint === "hoard"
+              ? {
+                  ...each,
+                  value: {
+                    ...(each.value as Hoard),
+                    items: (each.value as Hoard).items.map((item) =>
+                      item.kind === "pillar" && item.rotation !== 0 ? { ...item, rotation: 60 } : item,
                     ),
                   },
                 }
