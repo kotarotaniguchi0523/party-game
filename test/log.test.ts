@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { createLogger, serializeError } from "../src/server/log.server";
+import { createLogger, makeLog, requestIdOf, serializeError } from "../src/server/log.server";
 import { captureConsole } from "./fakes";
 
 describe("logger", () => {
@@ -133,5 +133,50 @@ describe("serializeError", () => {
 
     // Assert
     expect(out).toEqual({ name: "NonError", message });
+  });
+});
+
+describe("リクエストごとのロガー", () => {
+  it("リクエスト ID は Cloudflare の Ray ID（cf-ray）。端末が名乗る X-Request-Id は読まない", () => {
+    // Arrange
+    const request = new Request("https://example.com/", { headers: { "cf-ray": "8f1-NRT", "x-request-id": "mine" } });
+
+    // Act
+    const id = requestIdOf(request);
+
+    // Assert
+    expect(id).toBe("8f1-NRT");
+  });
+
+  it("cf-ray がなければ（手元の開発）、リクエストごとに違う UUID", () => {
+    // Arrange
+    const request = () => new Request("https://example.com/", { headers: { "x-request-id": "mine" } });
+
+    // Act
+    const ids = [requestIdOf(request()), requestIdOf(request())];
+
+    // Assert
+    expect(ids.every((id) => /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/u.test(id))).toBe(true);
+    expect(ids[0]).not.toBe(ids[1]);
+  });
+
+  it("どの行にも、リクエスト ID、環境、デプロイした版を付け、LOG_LEVEL 未満は出さない", async () => {
+    // Arrange
+    const env = { LOG_LEVEL: "warn", ENVIRONMENT: "staging", CF_VERSION_METADATA: { id: "v42" } } as unknown as Env;
+    const log = makeLog(env, "req-1");
+
+    // Act
+    const lines = await captureConsole(() => {
+      log.info("hidden");
+      log.warn("shown");
+    });
+
+    // Assert
+    expect(lines).toEqual([
+      {
+        level: "warn",
+        entry: { level: "warn", message: "shown", requestId: "req-1", environment: "staging", version: "v42" },
+      },
+    ]);
   });
 });

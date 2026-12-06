@@ -7,6 +7,7 @@ import type { Dataset } from "../shared/dataset";
 import { ClientMessageSchema, CLOSE_REFUSED } from "../shared/protocol";
 import type { JoinRoomResult, RoomPeek } from "../shared/protocol";
 import type { Settings } from "../shared/rules";
+import { BURST, spend } from "./flood";
 import { makeLog, requestIdOf } from "./log.server";
 import { RoomCore } from "./room-core";
 import type { Outgoing, RoomCoreDeps, SavedRoom } from "./room-core";
@@ -14,16 +15,8 @@ import type { Outgoing, RoomCoreDeps, SavedRoom } from "./room-core";
 type Stored = { saved: SavedRoom; touchedAt: number };
 /** ルームを作ったときのデータセットとその版。作るときに1回だけ置き、新しい版を上げてもこのルームはこれを使い続ける。 */
 type StoredData = { version: string; datasets: readonly Dataset[] };
-/** 接続に持たせる参加証（メッセージのたびに確かめる）と、メッセージの残りの枠（`at` に数え直した時刻）。 */
+/** 接続に持たせる参加証（メッセージのたびに確かめる）と、メッセージの残りの枠（flood.ts）。 */
 type Who = { memberId: string; token: string; allowance: number; at: number };
-
-/**
- * 1つの接続から受けるメッセージの枠。1秒に RATE 通ずつ戻り、BURST 通までためられる（トークンバケツ）。
- * いちばん速い連打（10 のチップを続けて置く）でも人の指では届かない多さにする。ping はルームに届かないので数えない。
- * 枠は接続に持たせるので、休止から起きても続く。
- */
-const BURST = 40;
-const RATE = 20;
 
 /** 届いたメッセージ。JSON の文字列でなければ捨てる。 */
 const IncomingSchema = v.pipe(v.string(), v.parseJson(), ClientMessageSchema);
@@ -84,7 +77,7 @@ export class Room extends Server<Env> {
     if (!who || !this.#core?.authenticate(who.memberId, who.token)) return;
     // 枠を使い切った接続は、壊れた端末か悪意とみて切る（保存と配信で無料枠を食わせない）
     const now = Date.now();
-    const allowance = Math.min(BURST, who.allowance + ((now - who.at) * RATE) / 1000) - 1;
+    const allowance = spend(who, now);
     if (allowance < 0) {
       // 切ったあとに届いていた分では、記録も切り直しもしない
       if (connection.readyState !== WebSocket.OPEN) return;

@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 import { createLogger } from "../src/server/log.server";
-import { decorate, logResponse, SERVER_FN_MAX_BYTES, serverFnRejection } from "../src/server/common.server";
+import {
+  decorate,
+  isSameOrigin,
+  logResponse,
+  SERVER_FN_MAX_BYTES,
+  serverFnRejection,
+} from "../src/server/common.server";
 import { captureConsole, FakeRateLimiter } from "./fakes";
 
 /** Worker の env のうち、サーバー関数の手前の制限が読むバインディングだけを偽物にしたもの。 */
@@ -114,5 +120,25 @@ describe("応答", () => {
 
     // Assert
     expect(lines).toEqual([{ level, entry: expect.objectContaining({ message, status }) }]);
+  });
+});
+
+describe("WebSocket の接続のオリジン（isSameOrigin）", () => {
+  it.for([
+    ["同じオリジン", "https://party.example", true],
+    ["別のオリジン", "https://evil.example", false],
+    ["ポートが違う", "https://party.example:8443", false],
+    ["Origin がない", null, false],
+  ] as const)("%s なら %s", ([, origin, expected]) => {
+    // Arrange
+    const request = new Request("https://party.example/parties/room/1234", {
+      headers: origin === null ? {} : { origin },
+    });
+
+    // Act
+    const same = isSameOrigin(request);
+
+    // Assert
+    expect(same).toBe(expected);
   });
 });

@@ -49,3 +49,9 @@ export function logResponse(log: Log, fields: { method: string; path: string; st
   else if (fields.status >= 400) log.warn("request rejected", fields);
   else log.info("request", fields);
 }
+
+/** 同じオリジンの画面から来たリクエスト（WebSocket の接続）。Origin のないものは通さない（CSRF の対策）。 */
+export function isSameOrigin(request: Request): boolean {
+  const origin = request.headers.get("origin");
+  return origin !== null && origin === new URL(request.url).origin;
+}
