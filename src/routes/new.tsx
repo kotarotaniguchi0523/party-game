@@ -1,0 +1,64 @@
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
+import { useState, useTransition } from "react";
+import { Button } from "react-aria-components";
+import * as v from "valibot";
+import { RoomCodeParamSchema } from "../client/room-url";
+import { ButtonLink } from "../components/ButtonLink";
+import { SettingsFields } from "../components/SettingsFields";
+import { createRoom } from "../server/rooms.functions";
+import { DEFAULT_SETTINGS } from "../shared/rules";
+import { SITE_TITLE } from "./__root";
+
+export const Route = createFileRoute("/new")({
+  head: () => ({ meta: [{ title: `ゲーム設定 | ${SITE_TITLE}` }] }),
+  component: NewRoom,
+});
+
+/** S2 ゲーム設定。3つだけ選んでルームを作り、そのルームへ進む。 */
+function NewRoom() {
+  const create = useServerFn(createRoom);
+  const navigate = useNavigate();
+  const [settings, setSettings] = useState(DEFAULT_SETTINGS);
+  const [creating, startCreating] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <main className="page">
+      <h1 className="page-title">ゲーム設定</h1>
+      <SettingsFields
+        value={settings}
+        onChange={(change) => setSettings((now) => ({ ...now, ...change }))}
+        isDisabled={creating}
+      />
+      <p className="page-note">設定はロビーでも司会者モードから変えられます。歌手はゲームの中で選びます。</p>
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="page-actions">
+        <ButtonLink to="/" className="button plain">
+          戻る
+        </ButtonLink>
+        {/* ルームを作ってから、そのルームの画面が出るまで押せない */}
+        <Button
+          className="button primary big"
+          isPending={creating}
+          onPress={() =>
+            startCreating(async () => {
+              setError(null);
+              try {
+                const { code } = await create({ data: settings });
+                await navigate({ to: "/room/$code", params: { code: v.parse(RoomCodeParamSchema, code) } });
+              } catch {
+                setError("ルームを作れませんでした。もう一度押してください");
+              }
+            })
+          }
+        >
+          {creating ? "作っています…" : "ルームを作る"}
+        </Button>
+      </div>
+    </main>
+  );
+}

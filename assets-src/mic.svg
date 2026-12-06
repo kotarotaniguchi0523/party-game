@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 150" width="64" height="150">
+  <!-- トップの題字の札に添える、金のマイク。網の頭、金の帯、黒い柄 -->
+  <defs>
+    <radialGradient id="head" cx="38%" cy="30%" r="75%">
+      <stop offset="0" stop-color="#fffbe6"/>
+      <stop offset="0.35" stop-color="#f2cf6a"/>
+      <stop offset="0.75" stop-color="#a8761a"/>
+      <stop offset="1" stop-color="#5c3b04"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#8a5d10"/>
+      <stop offset="0.3" stop-color="#fff2b0"/>
+      <stop offset="0.6" stop-color="#d9a634"/>
+      <stop offset="1" stop-color="#6e4806"/>
+    </linearGradient>
+    <linearGradient id="grip" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#0d0a08"/>
+      <stop offset="0.35" stop-color="#4a4038"/>
+      <stop offset="0.55" stop-color="#1c1712"/>
+      <stop offset="1" stop-color="#050403"/>
+    </linearGradient>
+    <clipPath id="ball"><circle cx="32" cy="30" r="24"/></clipPath>
+  </defs>
+  <circle cx="32" cy="30" r="25.5" fill="url(#head)" stroke="#4a2f03" stroke-width="3"/>
+  <!-- 網目 -->
+  <g clip-path="url(#ball)" stroke="#5c3b04" stroke-opacity="0.55" stroke-width="1.4" fill="none">
+    <path d="M0 10H64M0 17H64M0 24H64M0 31H64M0 38H64M0 45H64M0 52H64"/>
+    <path d="M10 0V64M17 0V64M24 0V64M31 0V64M38 0V64M45 0V64M52 0V64"/>
+  </g>
+  <ellipse cx="24" cy="20" rx="9" ry="6" fill="#fff" fill-opacity="0.45" transform="rotate(-30 24 20)"/>
+  <rect x="9" y="50" width="46" height="13" rx="4" fill="url(#gold)" stroke="#4a2f03" stroke-width="2.5"/>
+  <path d="M15 63H49L42 88H22Z" fill="url(#gold)" stroke="#4a2f03" stroke-width="2.5" stroke-linejoin="round"/>
+  <rect x="21" y="86" width="22" height="58" rx="9" fill="url(#grip)" stroke="#2a1c02" stroke-width="2.5"/>
+  <rect x="19" y="100" width="26" height="6" rx="2" fill="url(#gold)" stroke="#4a2f03" stroke-width="1.5"/>
+  <path d="M27 110V138" stroke="#fff" stroke-opacity="0.25" stroke-width="3" stroke-linecap="round"/>
+</svg>

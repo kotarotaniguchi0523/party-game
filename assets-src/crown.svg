@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 120" width="160" height="120">
+  <!-- 優勝と結果の見出しに添える王冠 -->
+  <defs>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff4c1"/>
+      <stop offset="0.3" stop-color="#e9bd4c"/>
+      <stop offset="0.55" stop-color="#9c6b12"/>
+      <stop offset="0.78" stop-color="#f6d77c"/>
+      <stop offset="1" stop-color="#a87618"/>
+    </linearGradient>
+    <linearGradient id="band" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff2b0"/>
+      <stop offset="0.5" stop-color="#d9a634"/>
+      <stop offset="1" stop-color="#7a5205"/>
+    </linearGradient>
+    <radialGradient id="ruby" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#ff9fb0"/><stop offset="0.5" stop-color="#cc1940"/><stop offset="1" stop-color="#5a0614"/></radialGradient>
+    <radialGradient id="sapphire" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#a8d4ff"/><stop offset="0.5" stop-color="#1f5fbf"/><stop offset="1" stop-color="#0a2552"/></radialGradient>
+    <radialGradient id="pearl" cx="38%" cy="32%" r="70%"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d9cfb8"/></radialGradient>
+  </defs>
+  <path d="M14 92 L8 34 L44 62 L80 14 L116 62 L152 34 L146 92 Z" fill="url(#gold)" stroke="#5c3b04" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M22 84 L18 48 L44 70 L80 28 L116 70 L142 48 L138 84 Z" fill="#000" fill-opacity="0.12"/>
+  <rect x="12" y="88" width="136" height="22" rx="5" fill="url(#band)" stroke="#5c3b04" stroke-width="3"/>
+  <circle cx="8" cy="32" r="7" fill="url(#pearl)" stroke="#5c3b04" stroke-width="2"/>
+  <circle cx="80" cy="12" r="8" fill="url(#pearl)" stroke="#5c3b04" stroke-width="2"/>
+  <circle cx="152" cy="32" r="7" fill="url(#pearl)" stroke="#5c3b04" stroke-width="2"/>
+  <ellipse cx="80" cy="99" rx="10" ry="7" fill="url(#ruby)" stroke="#3d0410" stroke-width="1.5"/>
+  <ellipse cx="44" cy="99" rx="7" ry="5.5" fill="url(#sapphire)" stroke="#061633" stroke-width="1.5"/>
+  <ellipse cx="116" cy="99" rx="7" ry="5.5" fill="url(#sapphire)" stroke="#061633" stroke-width="1.5"/>
+  <path d="M80 44 L90 60 L80 76 L70 60 Z" fill="url(#ruby)" stroke="#3d0410" stroke-width="1.5"/>
+  <path d="M20 90 H140" stroke="#fff6cc" stroke-opacity="0.7" stroke-width="1.5"/>
+</svg>

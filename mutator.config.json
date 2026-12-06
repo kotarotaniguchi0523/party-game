@@ -1,0 +1,22 @@
+{
+  "$schema": "./node_modules/@mizchi/mutator/schema/mutator.config.schema.json",
+  "include": ["src/**/*.ts"],
+  "exclude": [
+    "src/**/*.d.ts",
+    "src/routeTree.gen.ts",
+    "src/server.ts",
+    "src/start.ts",
+    "src/server/room.server.ts",
+    "src/server/party.server.ts",
+    "src/server/rooms.functions.ts",
+    "src/client/session.ts",
+    "src/client/perf.ts",
+    "src/client/dom.ts",
+    "src/client/tokens.ts",
+    "src/client/effects/stage.ts",
+    "src/client/effects/flight.ts",
+    "src/client/effects/sound.ts",
+    "src/components/clock.ts"
+  ],
+  "vitestConfig": "vitest.oracle.config.ts"
+}

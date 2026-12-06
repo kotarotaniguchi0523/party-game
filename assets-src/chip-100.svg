@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+  <!-- 100: 青。真上から見た面。縁に白い帯、内側に白い輪。額の数字は HTML で白く重ねるので、絵には入れない -->
+  <defs>
+    <radialGradient id="body" cx="38%" cy="30%" r="80%">
+      <stop offset="0" stop-color="#6fa8ff"/>
+      <stop offset="0.5" stop-color="#1f55c8"/>
+      <stop offset="1" stop-color="#081a55"/>
+    </radialGradient>
+    <radialGradient id="inlay" cx="45%" cy="38%" r="70%">
+      <stop offset="0" stop-color="#1f55c8"/>
+      <stop offset="1" stop-color="#081a55"/>
+    </radialGradient>
+    <linearGradient id="spot" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#d9d9e0"/>
+    </linearGradient>
+    <radialGradient id="gloss" cx="32%" cy="20%" r="70%">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.6"/>
+      <stop offset="0.45" stop-color="#fff" stop-opacity="0.1"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <circle cx="100" cy="100" r="99" fill="url(#body)"/>
+  <rect x="89" y="1" width="22" height="27" rx="2" transform="rotate(22.5 100 100)" fill="url(#spot)" /><rect x="89" y="1" width="22" height="27" rx="2" transform="rotate(67.5 100 100)" fill="url(#spot)" /><rect x="89" y="1" width="22" height="27" rx="2" transform="rotate(112.5 100 100)" fill="url(#spot)" /><rect x="89" y="1" width="22" height="27" rx="2" transform="rotate(157.5 100 100)" fill="url(#spot)" /><rect x="89" y="1" width="22" height="27" rx="2" transform="rotate(202.5 100 100)" fill="url(#spot)" /><rect x="89" y="1" width="22" height="27" rx="2" transform="rotate(247.5 100 100)" fill="url(#spot)" /><rect x="89" y="1" width="22" height="27" rx="2" transform="rotate(292.5 100 100)" fill="url(#spot)" /><rect x="89" y="1" width="22" height="27" rx="2" transform="rotate(337.5 100 100)" fill="url(#spot)" />
+  <circle cx="100" cy="100" r="97" fill="none" stroke="#000" stroke-opacity="0.45" stroke-width="3"/>
+  <circle cx="100" cy="100" r="90" fill="none" stroke="#fff" stroke-opacity="0.25" stroke-width="1.5"/>
+  <circle cx="100" cy="100" r="71" fill="none" stroke="#000" stroke-opacity="0.35" stroke-width="4"/>
+  <circle cx="100" cy="100" r="66" fill="url(#inlay)"/>
+  <circle cx="100" cy="100" r="66" fill="none" stroke="#fff" stroke-width="5"/>
+  <circle cx="100" cy="100" r="58" fill="none" stroke="#fff" stroke-opacity="0.55" stroke-width="1.6" stroke-dasharray="3 5"/>
+  <path d="M50 4 C62 24 95 38 95 61 C95 78 80 87 66 82 C60 80 56 76 54 71 C56 82 60 90 69 96 L31 96 C40 90 44 82 46 71 C44 76 40 80 34 82 C20 87 5 78 5 61 C5 38 38 24 50 4 Z" transform="translate(63 63) scale(0.74)" fill="#000" fill-opacity="0.22"/>
+  <circle cx="100" cy="100" r="99" fill="url(#gloss)"/>
+</svg>

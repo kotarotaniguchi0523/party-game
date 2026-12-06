@@ -1,0 +1,35 @@
+import * as v from "valibot";
+
+export const CHIPS = [10, 50, 100, 500] as const;
+export const INITIAL_COINS = [500, 1000, 1500] as const;
+export const SONG_COUNTS = [5, 10, 15] as const;
+export const BET_SECONDS = [15, 20, 30] as const;
+
+/** 締切時刻のあとも、サーバーがこの時間だけ賭けを受け付ける（画面には出さない）。 */
+export const GRACE_MS = 3000;
+/** 残高が 0 のチームに、次の曲名を出すときに配る額。 */
+export const RESCUE_COINS = 100;
+export const DEFAULT_TEAM_COUNT = 3;
+export const MAX_TEAMS = 8;
+export const DEMO_COINS = 1000;
+export const NICKNAME_MAX = 12;
+/** 1つのルームに入れる人数。 */
+export const MAX_MEMBERS = 100;
+
+export const ChipSchema = v.picklist(CHIPS);
+export type Chip = v.InferOutput<typeof ChipSchema>;
+
+export const SettingsSchema = v.object({
+  initialCoins: v.picklist(INITIAL_COINS),
+  songCount: v.picklist(SONG_COUNTS),
+  betSeconds: v.picklist(BET_SECONDS),
+});
+export type Settings = v.InferOutput<typeof SettingsSchema>;
+
+export const DEFAULT_SETTINGS: Settings = { initialCoins: 1000, songCount: 10, betSeconds: 20 };
+
+/** 開示した曲数が、設定の曲数に達していない。 */
+export const songsLeft = (played: number, settings: Settings): boolean => played < settings.songCount;
+
+export const NicknameSchema = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(NICKNAME_MAX));
+export const RoomCodeSchema = v.pipe(v.string(), v.regex(/^\d{4}$/u));

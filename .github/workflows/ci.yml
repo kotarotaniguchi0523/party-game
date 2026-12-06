@@ -1,0 +1,170 @@
+name: CI
+
+# main へのデプロイは Cloudflare の GitHub 連携（Workers Builds）が行う。ここでは検査だけをする。
+# 検査はジョブに分けて同時に流す（1つのジョブの中で & で並べると、ビルドの出力 .cloudflare/ を取り合って壊れたため、
+# 並べるのはジョブの単位だけにする）。jactionlint 以外のジョブは始めに actions/checkout と .github/actions/setup（pnpm、Node、依存）を流す。
+# knip と mutator は CI では流さず、Git のフック（hk.pkl）で流す（docs/testing.md）。
+# 外のアクションとイメージは、動かない commit と digest で固定する（コメントはその版）
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# 権限はジョブごとに、要るものだけを付ける。ワークフローの既定では何も渡さない
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # 書式・lint・型（vp check。型は tsrs）
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # Worker の型（.cloudflare/types）は生成物でコミットしないので、型の検査の前に作る
+      - run: pnpm exec cf workers types
+      - run: pnpm exec vp check
+
+  # React Doctor（設定は doctor.config.jsonc）。`react-doctor ci install` が書くジョブ（公式のアクション）を、
+  # 警告でも止める・全体を見る・プルリクエストへ書き込まない、で入れた。書き込まないので contents: read だけにする。
+  # アクションは手元の依存の react-doctor（package.json の版）を流す。プルリクエストでは見つかったら止め、
+  # main への push では止めない（アクションの決まり）。点数・共有リンク・依存の採点は設定で、利用状況の送信は
+  # REACT_DOCTOR_NO_TELEMETRY で切る（外へは何も送らない）
+  react-doctor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      REACT_DOCTOR_NO_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: millionco/react-doctor@695e46eee203a5d1855020191aa7e9c010a1250e # v2.4.0
+        with:
+          blocking: warning
+          scope: full
+          comment: false
+          review-comments: false
+          commit-status: false
+
+  # GitHub Actions のワークフローと composite action の検査（jactionlint。jdx が actionlint を引き継いで手入れしているもの）。
+  # 公式のイメージ（shellcheck と pyflakes 入り）を digest で固定して流す。版は mise.toml と同じにする。
+  # 知らせ（warn、info）でも止める
+  jactionlint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: >-
+          docker run --rm --user "$(id -u):$(id -g)" --volume "${PWD}:/repo" --workdir /repo
+          ghcr.io/jdx/jactionlint:2.7.0@sha256:51fa174f6b0f7f6850a404ac0df0f366ff37d0a80ff7d6dc52baa7b4a860b8bb
+          --format github --strict-exit
+
+  # Node だけの単体テストと、workerd の中で動かす Worker のテスト（Worker の型は要らない）
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm exec vp test
+
+  # 画面と Worker のビルド（事前生成を含む）と、デプロイする中身の確認（Cloudflare へは何も送らない）
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm exec vp run build
+      - run: pnpm exec cf deploy --prebuilt --dry-run
+      # cf は TanStack Start と判定すると --mode を通さないので、検証環境は vp で直接ビルドしてから確かめる
+      - run: pnpm exec vp run build:staging
+      - run: pnpm exec cf deploy --prebuilt --dry-run --mode staging
+
+  # e2e の effects、flows（docs/testing.md）。止める。開発サーバーを立て、Playwright の公式のイメージ
+  # （@playwright/test と同じ版。ブラウザとその依存が入っている）の中で流す。
+  # 落ちたら HTML の報告と test-results（trace、画面）を成果物に上げる
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27
+      # 1001 は runner のユーザー（checkout したファイルを読み書きできる）。Chromium の共有メモリにホストの IPC を使う
+      options: --user 1001 --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        # テストを何台に分けて流すか（Playwright の --shard）。いまは1台で足りる（docs/testing.md）。
+        # 分けるときはこの1行を ["1/2", "2/2"] のようにする
+        shard: ["1/1"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm exec playwright test -c e2e/playwright.config.ts e2e/effects/ e2e/flows/ --shard=${{ matrix.shard }}
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-report-${{ strategy.job-index }}
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
+
+  # 見た目の回帰テスト（docs/visual-regression.md）。止めない。基準の画像は開発用のコンテナの Chromium で撮ってあり、
+  # このイメージの Chromium とフォントでは同じ画素になると限らないため。基準をこのイメージで撮り直したら止めるようにする。
+  # 差があってもジョブは通し、注釈で知らせる。基準・今回・差分の画像（test-results）と HTML の報告は毎回上げる
+  vrt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27
+      options: --user 1001 --ipc=host
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - id: vrt
+        run: pnpm vrt
+        continue-on-error: true
+      - if: steps.vrt.outcome == 'failure'
+        run: echo "::warning title=VRT::基準の画像と違う画面があります。成果物 vrt-report の test-results で、基準・今回・差分を見てください"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vrt-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
+          if-no-files-found: ignore

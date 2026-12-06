@@ -1,0 +1,79 @@
+/**
+ * 見た目の回帰テスト（docs/visual-regression.md）。偽のサーバー（e2e/fake-server.ts）が流す決まった局面を、
+ * 幅とチーム数ごとに撮り、e2e/__screenshots__ の基準の画像と比べる。
+ */
+import { CODE, viewOf } from "../fake-server";
+import { expect, test } from "../fixtures";
+import type { Phone } from "../pages/phone";
+
+const WIDTHS = [360, 390, 430];
+const TEAMS = [3, 8];
+const HEIGHT = 844;
+
+/** 撮るたびに変わるもの（残り時間）は隠す。 */
+const shoot = async ({ page, room }: Phone, name: string) =>
+  expect(page).toHaveScreenshot(`${name}.png`, { fullPage: true, mask: [room.timer] });
+
+for (const width of WIDTHS) {
+  test.describe(`幅 ${width}px`, () => {
+    test.use({ viewport: { width, height: HEIGHT } });
+
+    test("トップ", async ({ phone }) => {
+      // Act: 開いて、読み込みが落ち着くまで待つ
+      await phone.home.open();
+
+      // Assert: 基準の画像と同じ
+      await shoot(phone, `top-${width}`);
+    });
+
+    for (const teams of TEAMS) {
+      test(`${teams}チーム: ロビー`, async ({ phone, fakeRoom }) => {
+        // Arrange: 偽のサーバーが局面を流す
+        await fakeRoom(viewOf(teams, "lobby"));
+
+        // Act: 開いて、描き終わるまで待つ
+        await phone.room.open(CODE);
+        await expect(phone.room.lobbyTeams).toBeVisible();
+
+        // Assert: 基準の画像と同じ
+        await shoot(phone, `lobby-${teams}teams-${width}`);
+      });
+
+      test(`${teams}チーム: 賭けの最中の盤面`, async ({ phone, fakeRoom }) => {
+        // Arrange: 偽のサーバーが局面を流す
+        await fakeRoom(viewOf(teams, "betting"));
+
+        // Act: 開いて、描き終わるまで待つ
+        await phone.room.open(CODE);
+        await expect(phone.room.timer).toBeVisible();
+
+        // Assert: 基準の画像と同じ
+        await shoot(phone, `board-${teams}teams-${width}`);
+      });
+
+      test(`${teams}チーム: ラウンド結果`, async ({ phone, fakeRoom }) => {
+        // Arrange: 偽のサーバーが局面を流す
+        await fakeRoom(viewOf(teams, "revealed"));
+
+        // Act: 開いて、描き終わるまで待つ
+        await phone.room.open(CODE);
+        await expect(phone.room.answers).toBeVisible();
+
+        // Assert: 基準の画像と同じ
+        await shoot(phone, `result-${teams}teams-${width}`);
+      });
+
+      test(`${teams}チーム: 最終結果`, async ({ phone, fakeRoom }) => {
+        // Arrange: 偽のサーバーが局面を流す
+        await fakeRoom(viewOf(teams, "finished"));
+
+        // Act: 開いて、描き終わるまで待つ
+        await phone.room.open(CODE);
+        await expect(phone.room.winnerCoins).toBeVisible();
+
+        // Assert: 基準の画像と同じ
+        await shoot(phone, `final-${teams}teams-${width}`);
+      });
+    }
+  });
+}

@@ -1,0 +1,14 @@
+import handler from "@tanstack/react-start/server-entry";
+import { routeParty } from "./server/party.server";
+
+// ルームの Durable Object。cloudflare.config.ts の exports と同じ名前で書き出す
+export { Room } from "./server/room.server";
+
+export default {
+  async fetch(request, env) {
+    // WebSocket はルームへ（Start のミドルウェアは通らない）
+    if (new URL(request.url).pathname.startsWith("/parties/")) return routeParty(request, env);
+    // 画面とサーバー関数は Start へ。2 つめの引数はリクエストの設定として読まれるので、Workers の env は渡さない
+    return handler.fetch(request);
+  },
+} satisfies ExportedHandler<Env>;

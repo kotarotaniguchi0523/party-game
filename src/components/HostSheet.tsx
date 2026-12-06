@@ -1,0 +1,309 @@
+import { useAtomValue, useSetAtom } from "jotai/react";
+import { useState } from "react";
+import type { JSX, ReactNode } from "react";
+import {
+  Button,
+  Dialog,
+  DialogTrigger,
+  Heading,
+  Label,
+  Modal,
+  ModalOverlay,
+  Radio,
+  RadioGroup,
+} from "react-aria-components";
+import * as atoms from "../client/atoms";
+import type { Dataset } from "../shared/dataset";
+import type { AdminAction, Stage } from "../shared/protocol";
+import { MAX_TEAMS, songsLeft } from "../shared/rules";
+import { SettingsFields } from "./SettingsFields";
+
+const WATCH: ReadonlySet<Stage> = new Set([
+  "betting",
+  "revealed",
+  "finished",
+  "closed",
+  "practicing",
+  "practiceRevealed",
+]);
+
+/**
+ * S5 司会者モード。盤面とは色を変えた、下から出るシート。チップの列と離して上の帯のボタンから開く。
+ * いまの局面で使える操作だけを出す（設計の 6.6）。
+ */
+export function HostSheet(): JSX.Element {
+  const stage = useAtomValue(atoms.stage)!;
+  const version = useAtomValue(atoms.version);
+  const [open, setOpen] = useState(false);
+  // みんなが盤面や結果を見る局面（受付中、結果、デモ）に進んだらシートを閉じる。司会者も賭けて、結果を見られるように
+  const watch = WATCH.has(stage) ? `${stage}:${version}` : null;
+  const [seen, setSeen] = useState(watch);
+  if (watch !== seen) {
+    setSeen(watch);
+    if (watch !== null) setOpen(false);
+  }
+  return (
+    <DialogTrigger isOpen={open} onOpenChange={setOpen}>
+      <Button className="host-open">司会</Button>
+      <ModalOverlay className="sheet-overlay" isDismissable>
+        <Modal className="sheet">
+          <Dialog className="sheet-dialog" aria-label="司会者モード">
+            <div className="sheet-head">
+              <Heading slot="title">司会者モード</Heading>
+              <Button slot="close" className="button ghost small">
+                閉じる
+              </Button>
+            </div>
+            <HostActions />
+          </Dialog>
+        </Modal>
+      </ModalOverlay>
+    </DialogTrigger>
+  );
+}
+
+type ActProps = {
+  action: AdminAction;
+  tone?: "primary" | "danger";
+  isDisabled?: boolean;
+  children: ReactNode;
+};
+
+/**
+ * 司会者の操作のボタン。押したボタンが、押した結果（返事待ち、チームの上限）で無効になるとフォーカスが外れるので、
+ * 無効にするのはつながっていないときだけにする。返事待ちは isPending、押せないときは aria-disabled で知らせ、押しても何もしない。
+ */
+function Act({ action, tone, isDisabled, children }: ActProps) {
+  const live = useAtomValue(atoms.live);
+  const busy = useAtomValue(atoms.adminBusy);
+  const request = useSetAtom(atoms.requestAdmin);
+  return (
+    <Button
+      className={`button ${tone ?? "plain"}`}
+      isDisabled={!live}
+      isPending={busy}
+      aria-disabled={isDisabled || undefined}
+      onPress={() => {
+        if (!isDisabled) request(action);
+      }}
+    >
+      {children}
+    </Button>
+  );
+}
+
+// デモ中にも出すもの（ロビーのチーム追加、開示の取り消し）
+function AddTeam() {
+  const teamCount = useAtomValue(atoms.teamIds).length;
+  return (
+    <Act action={{ kind: "addTeam" }} isDisabled={teamCount >= MAX_TEAMS}>
+      チームを追加
+    </Act>
+  );
+}
+
+function UndoReveal() {
+  return <Act action={{ kind: "undo" }}>取り消し（開示の前に戻す）</Act>;
+}
+
+/** デモ中の操作。デモを始めた局面（ロビーか開示のあと）の操作も残す。 */
+function PracticeActions({ revealed }: { revealed: boolean }) {
+  const phase = useAtomValue(atoms.phase);
+  const noMembers = useAtomValue(atoms.members)!.length === 0;
+  return (
+    <div className="actions">
+      <p className="sheet-note">練習中です。本番の点数には数えません。</p>
+      {revealed ? (
+        <Act action={{ kind: "demoRetry" }} tone="primary">
+          やり直す
+        </Act>
+      ) : (
+        <Act action={{ kind: "demoReveal" }} tone="primary">
+          答えを開示（デモ）
+        </Act>
+      )}
+      {phase === "lobby" && (
+        <>
+          <Act action={{ kind: "startGame" }} isDisabled={noMembers}>
+            デモを終了して開始
+          </Act>
+          <AddTeam />
+        </>
+      )}
+      {phase === "revealed" && <UndoReveal />}
+      <Act action={{ kind: "demoEnd" }}>デモ終了</Act>
+    </div>
+  );
+}
+
+function HostActions() {
+  const stage = useAtomValue(atoms.stage);
+  const settings = useAtomValue(atoms.settings)!;
+  const noMembers = useAtomValue(atoms.members)!.length === 0;
+  const played = useAtomValue(atoms.played)!;
+  const request = useSetAtom(atoms.requestAdmin);
+  const live = useAtomValue(atoms.live);
+
+  const more = songsLeft(played, settings);
+  switch (stage) {
+    case "practicing":
+    case "practiceRevealed":
+      return <PracticeActions revealed={stage === "practiceRevealed"} />;
+    case "lobby":
+      return (
+        <div className="actions">
+          {/* 返事待ちのあいだに選んでも requestAdmin が捨てる。無効にすると、選んだ項目からフォーカスが外れる */}
+          <SettingsFields
+            value={settings}
+            isDisabled={!live}
+            onChange={(change) => request({ kind: "updateSettings", settings: change })}
+          />
+          <AddTeam />
+          <Act action={{ kind: "demoStart" }}>デモ（ルール説明）</Act>
+          <Act action={{ kind: "startGame" }} tone="primary" isDisabled={noMembers}>
+            ゲームを開始
+          </Act>
+        </div>
+      );
+    case "waiting":
+      return (
+        <div className="actions">
+          {more ? (
+            <>
+              <ArtistPicker />
+              <SongPicker kind="showTitle" label="曲名を表示" />
+            </>
+          ) : (
+            <p className="sheet-note">設定の曲数を流し終えました。「終了」で最終結果に進みます。</p>
+          )}
+          <Act action={{ kind: "demoStart" }}>デモ（ルール説明）</Act>
+          <Act action={{ kind: "end" }} tone="danger">
+            終了
+          </Act>
+        </div>
+      );
+    case "titleShown":
+      return (
+        <div className="actions">
+          <Act action={{ kind: "betStart" }} tone="primary">
+            BETスタート
+          </Act>
+          <Act action={{ kind: "undo" }}>取り消し（曲を選ぶ前に戻す）</Act>
+        </div>
+      );
+    case "betting":
+      return (
+        <div className="actions">
+          <Act action={{ kind: "abort" }} tone="danger">
+            中断（賭けを全部戻す）
+          </Act>
+        </div>
+      );
+    case "locked":
+      return (
+        <div className="actions">
+          <Act action={{ kind: "reveal" }} tone="primary">
+            答えを開示
+          </Act>
+          <Act action={{ kind: "abort" }} tone="danger">
+            中断（賭けを全部戻す）
+          </Act>
+        </div>
+      );
+    case "revealed":
+      return (
+        <div className="actions">
+          {more ? (
+            <>
+              <SongPicker kind="nextSong" label="次の曲へ" />
+              <ArtistPicker />
+            </>
+          ) : (
+            <Act action={{ kind: "final" }} tone="primary">
+              最終結果へ
+            </Act>
+          )}
+          <UndoReveal />
+          <Act action={{ kind: "demoStart" }}>デモ（ルール説明）</Act>
+          {more && (
+            <Act action={{ kind: "end" }} tone="danger">
+              終了
+            </Act>
+          )}
+        </div>
+      );
+    case "finished":
+      return (
+        <div className="actions">
+          <Act action={{ kind: "playAgain" }} tone="primary">
+            もう一度遊ぶ
+          </Act>
+          <Act action={{ kind: "undo" }}>取り消し（ゲームを続ける）</Act>
+          <Act action={{ kind: "close" }} tone="danger">
+            閉じる（結果だけ残す）
+          </Act>
+        </div>
+      );
+    case "closed":
+      return <p className="sheet-note">このルームは閉じました。</p>;
+    case undefined:
+      return null;
+  }
+}
+
+function ArtistPicker() {
+  const artistId = useAtomValue(atoms.artistId) ?? null;
+  const datasets = useAtomValue(atoms.data);
+  const live = useAtomValue(atoms.live);
+  const request = useSetAtom(atoms.requestAdmin);
+  // 設定と同じく、返事待ちのあいだも無効にしない（選んだ歌手からフォーカスが外れる）
+  return (
+    <RadioGroup
+      className="picker"
+      value={artistId}
+      isDisabled={!live}
+      onChange={(next) => request({ kind: "changeArtist", artistId: next })}
+    >
+      <Label>{artistId ? "歌手を変える" : "歌手を選ぶ"}</Label>
+      {datasets.map(({ artist }) => (
+        <Radio key={artist.id} value={artist.id} className="pick">
+          {artist.name}
+        </Radio>
+      ))}
+    </RadioGroup>
+  );
+}
+
+function SongPicker({ kind, label }: { kind: "showTitle" | "nextSong"; label: string }) {
+  const { dataset } = useAtomValue(atoms.table);
+  if (!dataset) return <p className="sheet-note">先に歌手を選んでください。</p>;
+  // 曲の ID は歌手ごとに付いている。歌手を変えたら、選びかけの曲は捨てる
+  return <Songs key={dataset.artist.id} dataset={dataset} kind={kind} label={label} />;
+}
+
+function Songs({ dataset, kind, label }: { dataset: Dataset; kind: "showTitle" | "nextSong"; label: string }) {
+  const { songs } = dataset;
+  const playedSongIds = useAtomValue(atoms.playedSongIds)!;
+  const [songId, setSongId] = useState<string | null>(null);
+  const played = new Set(playedSongIds);
+  if (songs.every((song) => played.has(song.id))) {
+    return <p className="sheet-note">この歌手の曲はすべて流しました。歌手を変えるか、終了してください。</p>;
+  }
+  const chosen = songId !== null && !played.has(songId);
+  return (
+    <>
+      <RadioGroup className="picker songs" value={songId} onChange={setSongId}>
+        <Label>曲を選ぶ（{dataset.artist.name}）</Label>
+        {songs.map((song) => (
+          <Radio key={song.id} value={song.id} className="pick" isDisabled={played.has(song.id)}>
+            {song.title}
+            {played.has(song.id) && <span className="played">済</span>}
+          </Radio>
+        ))}
+      </RadioGroup>
+      <Act action={{ kind, songId: songId ?? "" }} tone="primary" isDisabled={!chosen}>
+        {label}
+      </Act>
+    </>
+  );
+}

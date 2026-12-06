@@ -1,0 +1,63 @@
+/**
+ * テストのデータセット。どれもアプリと同じ検査（src/shared/dataset.ts の checkDataset）を通したものだけを渡す。
+ *
+ * - `sampleDatasets`: 本物のデータ（src/data/*.json）。ビルドと同じ読み込み（scripts/datasets.ts の loadDatasets。
+ *   ファイル名、形、ID の重複、参照の検査）で読む。src/data は Workers KV の中身で置き換わるので、ここの値（ワードの ID や
+ *   オッズ）をテストに書き写さない。使うときはデータから選ぶ（`sets[0].songs` など）。
+ * - `artistA`、`artistB`: 本物のデータにない場合を持つ小さなデータセット（盤面を `board` で絞る曲、答えのない曲）。
+ *   ルールの数（払い戻しの額など）を決めて確かめるテストと、オラクル（test/oracles）が使う。
+ *
+ * RoomCore を読み込まない（オラクルは本物を駆動の中で読み込むため）。
+ */
+import { DATA_DIR, loadDatasets } from "../scripts/datasets";
+import { checkDataset } from "../src/shared/dataset";
+import type { Dataset } from "../src/shared/dataset";
+
+/** アプリと同じ検査を通す。通らなければテストのデータが壊れているので、読み込みで止める。 */
+function checked(input: Dataset): Dataset {
+  const result = checkDataset(input);
+  if (!result.ok) {
+    throw new Error(`テストのデータセット ${input.artist.id} が検査を通らない: ${result.issues.join("、")}`);
+  }
+  return result.dataset;
+}
+
+/** 盤面を `board` で絞る曲と、ワード表全体を使う曲の両方を持つ歌手。 */
+export const artistA: Dataset = checked({
+  schemaVersion: 1,
+  artist: { id: "artist-a", name: "歌手A" },
+  words: [
+    { id: "a-summer", text: "夏", odds: 2.2 },
+    { id: "a-tears", text: "涙", odds: 4.2 },
+    { id: "a-bike", text: "自転車", odds: 14 },
+    { id: "a-sky", text: "空", odds: 1.5 },
+  ],
+  songs: [
+    { id: "a1", title: "曲A1", answers: ["a-summer", "a-bike"], board: ["a-summer", "a-tears", "a-bike"] },
+    { id: "a2", title: "曲A2", answers: ["a-tears"] },
+    { id: "a3", title: "曲A3", answers: ["a-sky"] },
+  ],
+});
+
+/** 答えのない曲（b2）を持つ歌手。 */
+export const artistB: Dataset = checked({
+  schemaVersion: 1,
+  artist: { id: "artist-b", name: "歌手B" },
+  words: [
+    { id: "b-love", text: "愛", odds: 1.8 },
+    { id: "b-star", text: "星", odds: 3.5 },
+  ],
+  songs: [
+    { id: "b1", title: "曲B1", answers: ["b-star"] },
+    { id: "b2", title: "曲B2", answers: [] },
+  ],
+});
+
+export const datasets = [artistA, artistB];
+
+let samples: readonly Dataset[] | undefined;
+/** 本物のデータセット（src/data）。ビルドが Worker に埋め込むものと同じ読み込みと検査を通す。初めて使うときに1回だけ読む。 */
+export function sampleDatasets(): readonly Dataset[] {
+  samples ??= loadDatasets(DATA_DIR).datasets;
+  return samples;
+}

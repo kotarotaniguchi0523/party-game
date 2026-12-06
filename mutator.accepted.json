@@ -1,0 +1,298 @@
+{
+  "11aeqrwkwpt": {
+    "reason": "ASCII だけの正規表現なので、u フラグを外しても当てはまる文字列は同じ（同じ動き）",
+    "where": "src/shared/dataset.ts:3:45 /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/u -> /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/"
+  },
+  "11v1blxg8gg": {
+    "reason": "正解ワード（answers）はサーバーが開示の局面にだけ載せるので、局面が revealed かを見なくても同じ（同じ動き）",
+    "where": "src/client/atoms.ts:140:10 current === \"revealed\" -> true"
+  },
+  "12nci4yti1y": {
+    "reason": "3列までは列どうしが重ならない（列の間が列の幅より広い）ので、描く順を偶数番目からにしても絵は同じ（同じ動き）",
+    "where": "src/client/chip-layout.ts:222:7 zigzag -> true"
+  },
+  "131siq1k3qi": {
+    "reason": "決めていない見た目: 散らすもののうち、どちらを先に（チップか金貨か）置くか。チップと金貨を同じ数ずつ置くことと、それぞれの大きさは test/chip-layout.test.ts で確かめる",
+    "where": "src/client/chip-layout.ts:293:20 i % 2 === 0 -> i % 2 !== 0"
+  },
+  "136dein57cd": {
+    "reason": "版の確かめを外しても、xstate/persist の restoreActor が版の違う保存を error の局面にし、次の行の status の確かめで null になる（同じ動き）",
+    "where": "src/server/room-core.ts:153:9 !sameVersion(machine, saved.room) || (saved.demo && !sameVe… -> (!sameVersion(machine, saved.room) && (saved.demo && !sameV…"
+  },
+  "13vypdeykv7": {
+    "reason": "x がちょうど 8（幅 - 8）になるのは、端に押し戻したコマだけで、そのとき向きはもう内へ変えてある。乱数で決まる位置がちょうど端になることは、ほかにない（同じ動き）",
+    "where": "src/client/effects/hit.ts:149:27 particle.x > width - 8 -> particle.x >= width - 8"
+  },
+  "15itqihv9rt": {
+    "reason": "版の確かめを外しても、xstate/persist の restoreActor が版の違う保存を error の局面にし、次の行の status の確かめで null になる（同じ動き）",
+    "where": "src/server/room-core.ts:69:3 persisted.machine?.version === machine.version -> true"
+  },
+  "16nbmt1cfdz": {
+    "reason": "取り消し中の集合に、どのチップの操作番号とも重ならない値が1つ増えるだけ（同じ動き）",
+    "where": "src/client/atoms.ts:198:107 [] -> [\"Stryker was here!\"]"
+  },
+  "18ozps7sem5": {
+    "reason": "決めていない見た目: 噴き出す位置と横に流れる向きの乱数は左右対称なので、符号を入れ替えても同じ分布（左右を入れ替えた絵）。幅は test/coin-shower.test.ts で確かめる",
+    "where": "src/client/effects/hit.ts:147:5 particle.x += coin.vx * ms -> particle.x -= coin.vx * ms"
+  },
+  "18zb634kt38": {
+    "reason": "行き先を出すための試しのチップ。行き先は列の位置だけを使い、操作番号（揺らぎの種）と返事待ちかは列の位置を変えない（同じ動き）",
+    "where": "src/client/chip-layout.ts:314:82 true -> false"
+  },
+  "190ko5os9j9": {
+    "reason": "曲はデータセットの中の物なので、同じ曲なら同じデータセット。曲がないときは盤面も結果も空（同じ動き）",
+    "where": "src/client/atoms.ts:121:13 a.dataset === b.dataset -> true"
+  },
+  "192zpym22ye": {
+    "reason": "つなぎ直せない（unreachable）のは、一度も局面が届かないまま切れたときだけで、そのときは次の局面がないかの確かめで同じく戻る（同じ動き）",
+    "where": "src/client/room-link.ts:73:30 now === \"unreachable\" -> false"
+  },
+  "19dvnazis6i": {
+    "reason": "決めていない見た目: 決まった形の山に手で置いた金貨の傾きと高さ（立てかけた金貨の傾きの向き、寝た金貨とチップの沈み）。置くものの種類と数、key、足もとの高さ、チップの傾きの順は test/coin-layout.test.ts で確かめる",
+    "where": "src/components/hoards.ts:22:30 -0.05 -> +0.05"
+  },
+  "1axwxalt6yi": {
+    "reason": "保存の形の版の文字。同じビルドの中では保存と機械が同じ文字を持つので、文字そのものは見えない。違う版の保存を戻さないことは room-core.test.ts（版に -old を付けた保存）で確かめる。前のビルドの保存との互換は、決まった文字を書く（変わったら落ちるだけの）テストを置かずに、版を上げる人が決める",
+    "where": "src/server/room-machine.ts:168:14 \"1\" -> \"\""
+  },
+  "1bx68t1ceb8": {
+    "reason": "版の確かめを外しても、xstate/persist の restoreActor が版の違う保存を error の局面にし、次の行の status の確かめで null になる（同じ動き）",
+    "where": "src/server/room-core.ts:153:47 saved.demo && !sameVersion(demoMachine, saved.demo) -> false"
+  },
+  "1d2q5azhsj3": {
+    "reason": "外すものがないときに filter しても中身は同じで、配列が作り直されるだけ（同じ動き）",
+    "where": "src/client/atoms.ts:352:31 ops.some((op) => op.opId === opId) -> true"
+  },
+  "1d4axhkr2qn": {
+    "reason": "Float32Array の範囲の外に書いても何も起きず、読む列は x を 8〜幅-8 に収めたあとの 1〜幅/10 だけ（0 番と、いちばん右の列は読まない）。範囲の確かめを外しても、ゆるめても、山は同じ（同じ動き）",
+    "where": "src/client/effects/hit.ts:184:35 column + offset < heap.length -> column + offset <= heap.length"
+  },
+  "1h2r89iv4jk": {
+    "reason": "知らせと却下の番号は、出すたびに前と違えばよい。1つの数え手を減らしても番号は重ならない（同じ動き）",
+    "where": "src/client/atoms.ts:293:3 serial += 1 -> serial -= 1"
+  },
+  "1idjph6vjyj": {
+    "reason": "数字でない文字を全部消す式なので、u フラグを外して絵文字などのサロゲートペアを2つの半分として消しても、残る文字列は同じ（同じ動き）",
+    "where": "src/client/room-url.ts:25:52 /\\D/gu -> /\\D/g"
+  },
+  "1ink163s7k4": {
+    "reason": "デモは待機、ロビー、開示のあとにしか開けない（demoAllowed）ので、片方だけデモの局面で本番の側の比べ方に回っても、受付中か受付終了にはならない（同じ動き）",
+    "where": "src/client/atoms.ts:306:3 before.demo || after.demo -> (before.demo && after.demo)"
+  },
+  "1j9ze203fnm": {
+    "reason": "Float32Array の範囲の外に書いても何も起きず、読む列は x を 8〜幅-8 に収めたあとの 1〜幅/10 だけ（0 番と、いちばん右の列は読まない）。範囲の確かめを外しても、ゆるめても、山は同じ（同じ動き）",
+    "where": "src/client/effects/hit.ts:184:11 column + offset >= 0 -> true"
+  },
+  "1jqrtug2npo": {
+    "reason": "決めていない見た目: 散らすものを自分の列の左と右のどちらから置くか（左右を入れ替えた絵）。左右に2つずつ、列から 0.35〜0.65 に置くことは test/chip-layout.test.ts で確かめる",
+    "where": "src/client/chip-layout.ts:299:59 i % 4 < 2 -> i % 4 >= 2"
+  },
+  "1js78m95kz4": {
+    "reason": "決めていない見た目: 決まった形の山に手で置いた金貨の傾きと高さ（立てかけた金貨の傾きの向き、寝た金貨とチップの沈み）。置くものの種類と数、key、足もとの高さ、チップの傾きの順は test/coin-layout.test.ts で確かめる",
+    "where": "src/components/hoards.ts:42:48 -16 -> +16"
+  },
+  "1k1f6ky6qgv": {
+    "reason": "接続元の IP がないときの数える鍵の名前が変わるだけ（どちらも1つの鍵にまとめる）",
+    "where": "src/server/common.server.ts:37:60 \"unknown\" -> \"\""
+  },
+  "1kslqn4sbxi": {
+    "reason": "合言葉（tokens）は参加のとき、版番号はルームの局面か歌手が変わったときだけ変わり、どちらも room も変わるので dirty は同じ（同じ動き）",
+    "where": "src/server/room-core.ts:133:7 this.tokens !== saved.tokens -> false"
+  },
+  "1l8wq47r86k": {
+    "reason": "決めていない見た目: 列の揺らぎの向き（左右を入れ替えた絵）。揺らぎの幅 ±JITTER_X と散らばりは test/chip-layout.test.ts で確かめる",
+    "where": "src/client/chip-layout.ts:258:18 x + (dx - 0.5) * 2 * JITTER_X * scale -> x - (dx - 0.5) * 2 * JITTER_X * scale"
+  },
+  "1ncl82y98he": {
+    "reason": "戻すチップが0枚のときに足しても中身は同じで、配列が作り直されるだけ（同じ動き）",
+    "where": "src/client/atoms.ts:368:15 lost.length > 0 -> lost.length >= 0"
+  },
+  "1pjr09q8csz": {
+    "reason": "決めていない見た目: 柱、チップの山の横の揺らぎの向き（左右を入れ替えた絵）。揺らぎの幅は test/coin-layout.test.ts で確かめる",
+    "where": "src/client/coin-layout.ts:115:18 x + (turn - 0.5) * 0.08 -> x - (turn - 0.5) * 0.08"
+  },
+  "1q9u1b7kt7b": {
+    "reason": "まだ流れ込む時刻を決めていないコイン（Infinity）は、次の『時刻が窓の終わりより後』の確かめでも選ばれるので、Infinity を先に見なくても同じ（同じ動き）",
+    "where": "src/client/effects/hit.ts:137:44 coin.departAt === Infinity -> false"
+  },
+  "1r8npuggbyt": {
+    "reason": "流れ込ませる時刻を決めたあと、次のコマでもう一度決め直しても、決めた時刻は新しい窓の終わりより前なので選ばれず、何も変わらない（同じ動き）",
+    "where": "src/client/effects/hit.ts:244:17 true -> false"
+  },
+  "1s6wkkijo2x": {
+    "reason": "合言葉（tokens）は参加のとき、版番号はルームの局面か歌手が変わったときだけ変わり、どちらも room も変わるので dirty は同じ（同じ動き）",
+    "where": "src/server/room-core.ts:134:7 this.version !== saved.version -> false"
+  },
+  "1v5nad24t3p": {
+    "reason": "決めていない見た目: コインの回る向き。始めの角度の乱数が半周の幅なので、逆に回すと同じ見た目の逆回し。回る速さの幅は test/coin-shower.test.ts で確かめる",
+    "where": "src/client/effects/hit.ts:156:7 coin.spin += coin.turn * ms -> coin.spin -= coin.turn * ms"
+  },
+  "1v8r3vyo7pw": {
+    "reason": "開示の結果があるときは曲があり、曲の盤面は空でないので、盤面が空かの確かめは結果がないときにしか真にならない（同じ動き）",
+    "where": "src/client/atoms.ts:251:19 words.length === 0 -> false"
+  },
+  "1vlu3ai0joj": {
+    "reason": "決めていない見た目: 決まった形の山に手で置いた金貨の傾きと高さ（立てかけた金貨の傾きの向き、寝た金貨とチップの沈み）。置くものの種類と数、key、足もとの高さ、チップの傾きの順は test/coin-layout.test.ts で確かめる",
+    "where": "src/components/hoards.ts:48:30 -0.1 -> +0.1"
+  },
+  "1wxm26mkzt2": {
+    "reason": "最初の絵では below が 0 なので、割ると Infinity になり、Math.min で squeeze は 1 のまま（同じ動き）",
+    "where": "src/client/chip-layout.ts:234:11 below > 0 -> below >= 0"
+  },
+  "1z04c8rhl57": {
+    "reason": "決めていない見た目: 決まった形の山に手で置いた金貨の傾きと高さ（立てかけた金貨の傾きの向き、寝た金貨とチップの沈み）。置くものの種類と数、key、足もとの高さ、チップの傾きの順は test/coin-layout.test.ts で確かめる",
+    "where": "src/components/hoards.ts:49:29 -0.05 -> +0.05"
+  },
+  "1zkuowjmlnf": {
+    "reason": "決めていない見た目: 決まった形の山に手で置いた金貨の傾きと高さ（立てかけた金貨の傾きの向き、寝た金貨とチップの沈み）。置くものの種類と数、key、足もとの高さ、チップの傾きの順は test/coin-layout.test.ts で確かめる",
+    "where": "src/components/hoards.ts:31:47 -20 -> +20"
+  },
+  "1zs71cpm6f3": {
+    "reason": "Float32Array の範囲の外に書いても何も起きず、読む列は x を 8〜幅-8 に収めたあとの 1〜幅/10 だけ（0 番と、いちばん右の列は読まない）。範囲の確かめを外しても、ゆるめても、山は同じ（同じ動き）",
+    "where": "src/client/effects/hit.ts:184:11 column + offset >= 0 -> column + offset > 0"
+  },
+  "21py1i6kfw4": {
+    "reason": "コインが床（rest）にちょうど着いたまま落ちる向きの速さを持つことと、速さがちょうど 0 になることは、跳ねたコマ（速さを上向きにする）のほかにない（同じ動き）",
+    "where": "src/client/effects/hit.ts:155:30 coin.vy < 0 -> coin.vy <= 0"
+  },
+  "222j8vzmxub": {
+    "reason": "決めていない見た目: 紙吹雪の揺れと、粒の回る向き。始めの角度の乱数が一周（回るほうは半周）の幅なので、逆に進めると同じ見た目の逆回し。進む速さは test/celebration.test.ts で確かめる",
+    "where": "src/client/effects/winner.ts:125:11 bit.sway += 0.004 * ms -> bit.sway -= 0.004 * ms"
+  },
+  "240he44fn0k": {
+    "reason": "山の高さの配列が長くなるだけ。読む列は x を 8〜幅-8 に収めたあとの Math.round(x / 10) までで、そこまでの値は同じ（同じ動き）",
+    "where": "src/client/effects/hit.ts:94:43 width / COLUMN_PX -> width * COLUMN_PX"
+  },
+  "248viru1x01": {
+    "reason": "開示の演出は revealed のときにしか見ず、開示に入るときは流した曲の数がいつも1つ増えて演出の曲が決め直されるので、開示の外で消すか、局面の種類も比べるかは見えない（同じ動き）",
+    "where": "src/client/atoms.ts:378:27 before.phase !== \"revealed\" -> false"
+  },
+  "27ndohqjq3h": {
+    "reason": "決めていない見た目: チップの山の位置の揺らぎの種の文字。空にすると2つの山が同じ揺らぎを使うが、どちらも決めた範囲（端から 0.45〜0.75、柱の内側の 0.2 手前から 0.3）に収まる",
+    "where": "src/client/coin-layout.ts:104:21 `chips${stack}` -> ``"
+  },
+  "28sqjzvasjy": {
+    "reason": "決めていない見た目: 柱、チップの山の横の揺らぎの向き（左右を入れ替えた絵）。揺らぎの幅は test/coin-layout.test.ts で確かめる",
+    "where": "src/client/coin-layout.ts:59:16 0.15 + i * 0.66 + (b - 0.5) * 0.1 -> 0.15 + i * 0.66 - (b - 0.5) * 0.1"
+  },
+  "28yqu34t9tl": {
+    "reason": "流れ込ませる時刻を決めたあと、次のコマでもう一度決め直しても、決めた時刻は新しい窓の終わりより前なので選ばれず、何も変わらない（同じ動き）",
+    "where": "src/client/effects/hit.ts:226:17 true -> false"
+  },
+  "29g0ilkg4ze": {
+    "reason": "コインが床（rest）にちょうど着いたまま落ちる向きの速さを持つことと、速さがちょうど 0 になることは、跳ねたコマ（速さを上向きにする）のほかにない（同じ動き）",
+    "where": "src/client/effects/hit.ts:155:9 particle.y < rest -> particle.y <= rest"
+  },
+  "2agleet3k59": {
+    "reason": "自分がメンバーにいないときの、どのチームの ID とも重ならない値が変わるだけ（同じ動き）",
+    "where": "src/client/atoms.ts:203:39 \"\" -> \"Stryker was here!\""
+  },
+  "2cbtaojnklw": {
+    "reason": "流れ込む時刻がちょうど早送りの窓の終わりに当たるコインを選び直すかどうか。選び直しても窓の中の同じ時刻か前に飛ぶだけで、着く順と、全部が着く時刻の上限（test/coin-shower.test.ts）は変わらない",
+    "where": "src/client/effects/hit.ts:137:74 coin.departAt > start + spread -> coin.departAt >= start + spread"
+  },
+  "2ccq4ymwot8": {
+    "reason": "決めていない見た目: 散らすものを自分の列の左と右のどちらから置くか（左右を入れ替えた絵）。左右に2つずつ、列から 0.35〜0.65 に置くことは test/chip-layout.test.ts で確かめる",
+    "where": "src/client/chip-layout.ts:299:51 home + (i % 4 < 2 ? 1 : -1) * (0.35 + 0.3 * a) * scale -> home - (i % 4 < 2 ? 1 : -1) * (0.35 + 0.3 * a) * scale"
+  },
+  "2ep39lfq1hp": {
+    "reason": "valibot の brand の名前は型だけのもので、実行時の値は変わらない",
+    "where": "src/client/room-url.ts:9:67 \"RoomCode\" -> \"\""
+  },
+  "2gikl1iz7n1": {
+    "reason": "x がちょうど 8（幅 - 8）になるのは、端に押し戻したコマだけで、そのとき向きはもう内へ変えてある。乱数で決まる位置がちょうど端になることは、ほかにない（同じ動き）",
+    "where": "src/client/effects/hit.ts:149:9 particle.x < 8 -> particle.x <= 8"
+  },
+  "3lyrnjf9d0": {
+    "reason": "最初の絵では below が 0 なので、割ると Infinity になり、Math.min で squeeze は 1 のまま（同じ動き）",
+    "where": "src/client/chip-layout.ts:234:11 below > 0 -> true"
+  },
+  "3wn367cq8o": {
+    "reason": "局面の順番の数はどれも違い、前と後が同じ局面のときは先に null を返すので、> と >= は同じ答え",
+    "where": "src/client/transition.ts:37:10 ORDER[after] > ORDER[before] -> ORDER[after] >= ORDER[before]"
+  },
+  "6ork1ht0vz": {
+    "reason": "保存の形の版の文字。同じビルドの中では保存と機械が同じ文字を持つので、文字そのものは見えない。違う版の保存を戻さないことは room-core.test.ts（版に -old を付けた保存）で確かめる。前のビルドの保存との互換は、決まった文字を書く（変わったら落ちるだけの）テストを置かずに、版を上げる人が決める",
+    "where": "src/server/demo-machine.ts:18:12 \"1\" -> \"\""
+  },
+  "9o3wwemqxu": {
+    "reason": "origin が null なら、次の比べ（URL のオリジンの文字列と同じか）が false になるので、null を先に見なくても答えは同じ（同じ動き）",
+    "where": "src/server/common.server.ts:56:10 origin !== null -> true"
+  },
+  "9tjji18ypi": {
+    "reason": "Float32Array の範囲の外に書いても何も起きず、読む列は x を 8〜幅-8 に収めたあとの 1〜幅/10 だけ（0 番と、いちばん右の列は読まない）。範囲の確かめを外しても、ゆるめても、山は同じ（同じ動き）",
+    "where": "src/client/effects/hit.ts:184:35 column + offset < heap.length -> true"
+  },
+  "9xe7xd8wt6": {
+    "reason": "行き先を出すための試しのチップ。行き先は列の位置だけを使い、操作番号（揺らぎの種）と返事待ちかは列の位置を変えない（同じ動き）",
+    "where": "src/client/chip-layout.ts:314:29 \"landing\" -> \"\""
+  },
+  "dx9ym5ht6p": {
+    "reason": "道具の限界: ルームの機械はデータセットの組ごとに1回だけ作る（room-core の machines）ので、mutator は最初に機械を作ったテストだけが通ると見る。手で壊すと 51 のテストが落ちる",
+    "where": "src/server/room-machine.ts:266:50 { deadline: null } -> {}"
+  },
+  "gcxmcet1cl": {
+    "reason": "決めていない見た目: 決まった形の山に手で置いた金貨の傾きと高さ（立てかけた金貨の傾きの向き、寝た金貨とチップの沈み）。置くものの種類と数、key、足もとの高さ、チップの傾きの順は test/coin-layout.test.ts で確かめる",
+    "where": "src/components/hoards.ts:21:46 -18 -> +18"
+  },
+  "i4j3c6pn5s": {
+    "reason": "ping の印（pinged）を最初に立てても、見張りを掛けるのは何かが届いたあと（received が印を下ろす）か ping を送ったときだけ。待つもの（返事待ちのチップ、司会者の操作）は局面が届いたあとにしか生まれない（同じ動き）",
+    "where": "src/client/room-link.ts:81:16 false -> true"
+  },
+  "irhmkdj9yg": {
+    "reason": "Float32Array の範囲の外に書いても何も起きず、読む列は x を 8〜幅-8 に収めたあとの 1〜幅/10 だけ（0 番と、いちばん右の列は読まない）。範囲の確かめを外しても、ゆるめても、山は同じ（同じ動き）",
+    "where": "src/client/effects/hit.ts:184:11 column + offset >= 0 && column + offset < heap.length -> true"
+  },
+  "kgr3phle9g": {
+    "reason": "降り始める時刻は乱数（実数）なので、いまの時刻とちょうど同じになることはない（同じ動き）",
+    "where": "src/client/effects/winner.ts:114:55 bit.at > now -> bit.at >= now"
+  },
+  "my3w4hscio": {
+    "reason": "曲ごとの盤面の作り置きを使わなくても、作る盤面は同じ（出力は同じで計算だけ増える。oracle-gaps の計算の量の法則が断る）",
+    "where": "src/server/room-machine.ts:118:9 !board -> true"
+  },
+  "opc8cdshop": {
+    "reason": "戻すチップが0枚のときに足しても中身は同じで、配列が作り直されるだけ（同じ動き）",
+    "where": "src/client/atoms.ts:368:15 lost.length > 0 -> true"
+  },
+  "rw38pchfub": {
+    "reason": "Float32Array の範囲の外に書いても何も起きず、読む列は x を 8〜幅-8 に収めたあとの 1〜幅/10 だけ（0 番と、いちばん右の列は読まない）。範囲の確かめを外しても、ゆるめても、山は同じ（同じ動き）",
+    "where": "src/client/effects/hit.ts:184:11 column + offset >= 0 && column + offset < heap.length -> (column + offset >= 0 || column + offset < heap.length)"
+  },
+  "s2vjvign0h": {
+    "reason": "待つものがなくなるのは、返事が届いたとき（received の中）だけで、そこで見張りを先に外している。外す側の枝を消しても、外したあとに呼ぶだけ（同じ動き）",
+    "where": "src/client/room-link.ts:94:12 { unset(); } -> {}"
+  },
+  "u8wmii8mby": {
+    "reason": "ASCII だけの正規表現なので、u フラグを外しても当てはまる文字列は同じ（同じ動き）",
+    "where": "src/shared/rules.ts:35:58 /^\\d{4}$/u -> /^\\d{4}$/"
+  },
+  "ubdd4xcor3": {
+    "reason": "待つものがなくなるのは、返事が届いたとき（received の中）だけで、そこで見張りを先に外している。外す側の枝を消しても、外したあとに呼ぶだけ（同じ動き）",
+    "where": "src/client/room-link.ts:95:7 unset(); -> ;"
+  },
+  "wlozw3nqzf": {
+    "reason": "決めていない見た目: 紙吹雪の揺れと、粒の回る向き。始めの角度の乱数が一周（回るほうは半周）の幅なので、逆に進めると同じ見た目の逆回し。進む速さは test/celebration.test.ts で確かめる",
+    "where": "src/client/effects/winner.ts:128:11 bit.spin += bit.turn * ms -> bit.spin -= bit.turn * ms"
+  },
+  "wp1tec6fyn": {
+    "reason": "決めていない見た目: 噴き出す位置と横に流れる向きの乱数は左右対称なので、符号を入れ替えても同じ分布（左右を入れ替えた絵）。幅は test/coin-shower.test.ts で確かめる",
+    "where": "src/client/effects/hit.ts:105:10 origin.x + (Math.random() - 0.5) * 40 -> origin.x - (Math.random() - 0.5) * 40"
+  },
+  "yi5w21djai": {
+    "reason": "外すものがないときに filter しても中身は同じで、配列が作り直されるだけ（同じ動き）",
+    "where": "src/client/atoms.ts:352:48 op.opId === opId -> true"
+  },
+  "ypl28u1j4e": {
+    "reason": "開示の演出は revealed のときにしか見ず、開示に入るときは流した曲の数がいつも1つ増えて演出の曲が決め直されるので、開示の外で消すか、局面の種類も比べるかは見えない（同じ動き）",
+    "where": "src/client/atoms.ts:377:11 view.phase !== \"revealed\" -> false"
+  },
+  "zanwarow45": {
+    "reason": "版の確かめを外しても、xstate/persist の restoreActor が版の違う保存を error の局面にし、次の行の status の確かめで null になる（同じ動き）",
+    "where": "src/server/room-core.ts:153:9 !sameVersion(machine, saved.room) || (saved.demo && !sameVe… -> false"
+  },
+  "zvc022xpni": {
+    "reason": "降り始める時刻は乱数（実数）なので、いまの時刻とちょうど同じになることはない（同じ動き）",
+    "where": "src/client/effects/winner.ts:121:13 elapsed < bit.at -> elapsed <= bit.at"
+  }
+}
