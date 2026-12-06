@@ -1218,11 +1218,12 @@ describe("ロビー", () => {
     expect(alice.store.get(atoms.teamIds)).toBe(before);
   });
 
-  it("チームが増えたら、チームの並びが変わる", () => {
+  it("チームが増えたら、チームの並びが変わる（前の並びを読んだあとでも）", () => {
     // Arrange
     const room = lobbyRoom();
     const network = new FakeNetwork(room);
     const alice = network.connect(room.alice);
+    alice.store.get(atoms.teamIds);
 
     // Act
     network.go(room.alice, { kind: "addTeam" });
