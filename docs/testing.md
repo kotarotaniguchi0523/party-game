@@ -23,18 +23,19 @@
 
 ### 外の境界の偽物
 
-| 偽物                      | どこ                          | 代わりにするもの                                                            | 振る舞い                                                                                                                                        |
-| ------------------------- | ----------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `FakeClock`               | `test/fakes.ts`               | `Date.now`（RoomCore の `now`）                                             | `now` を書き換えて時間を進める。始まりは 1,000,000                                                                                              |
-| 連番の ID                 | `test/fakes.ts`（`roomDeps`） | `crypto.randomUUID`（RoomCore の `newId`）                                  | `id1`、`id2`、… を返す。参加するたびに `memberId` と `token` に続けて2つ使う（最初の参加は `id1` と `id2`）                                     |
-| `roomDeps(datasets)`      | `test/fakes.ts`               | RoomCore の外の境界（`RoomCoreDeps`）                                       | 偽の時計と連番の ID を付けた deps。オラクル（`test/oracles/room-model.ts`）も同じものを使う                                                     |
-| `captureConsole(act)`     | `test/fakes.ts`               | ログの出口（`console` の log、warn、error。Workers Logs が拾うもの）        | `act` のあいだだけ console を差し替え、出した行を `{ level, entry }` の並びで返す。終わったら（投げても）本物に戻す                             |
-| `FakeRateLimiter`         | `test/fakes.ts`               | Workers の Rate Limiting バインディング（`RateLimit`）                      | キーごとに `allowance` 回まで通す。`down` で、バインディングの障害のように投げる                                                                |
-| `FakeScene`               | `test/fakes.ts`               | 演出の描き手（PixiJS の canvas。`Scene`）                                   | 届いた指示（`play`、`finish`、`destroy`）を `commands` に順に残す。`end()` で描き終わり（context lost）を知らせる。`fails` に挙げた指示で投げる |
-| `FakeNetwork`、`Terminal` | `test/fixtures.ts`            | 端末とルームのあいだの WebSocket（`room.server.ts` と `session.ts` の配線） | 本物の RoomCore と、つないだ端末の本物の store をつなぐ（下の「端末のテスト」）                                                                 |
-| `meterStorage(code)`      | `test/worker/party.test.ts`   | Durable Object の保存先（`storage.kv.put`）                                 | 書いた回数（無料枠の1日10万行に数える外への出力）を数える。`fail` で、書けなかったこと（rows written limit）にして投げる                        |
-| `openRoom(page, view)`    | `e2e/fixtures.ts`             | ブラウザから見たルームの WebSocket（`page.routeWebSocket`）                 | データセットと局面を1つ送る。返す `push(view)` で、あとから局面をもう1つ送れる                                                                  |
-| `page.route`              | e2e の各テスト                | 絵などの取りに行くもの                                                      | 届かないことにする（`route.abort()`）。演出の絵が読めない端末を作る                                                                             |
+| 偽物                                            | どこ                          | 代わりにするもの                                                            | 振る舞い                                                                                                                                                                                       |
+| ----------------------------------------------- | ----------------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FakeClock`                                     | `test/fakes.ts`               | `Date.now`（RoomCore の `now`）                                             | `now` を書き換えて時間を進める。始まりは 1,000,000                                                                                                                                             |
+| 連番の ID                                       | `test/fakes.ts`（`roomDeps`） | `crypto.randomUUID`（RoomCore の `newId`）                                  | `id1`、`id2`、… を返す。参加するたびに `memberId` と `token` に続けて2つ使う（最初の参加は `id1` と `id2`）                                                                                    |
+| `roomDeps(datasets)`                            | `test/fakes.ts`               | RoomCore の外の境界（`RoomCoreDeps`）                                       | 偽の時計と連番の ID を付けた deps。オラクル（`test/oracles/room-model.ts`）も同じものを使う                                                                                                    |
+| `captureConsole(act)`                           | `test/fakes.ts`               | ログの出口（`console` の log、warn、error。Workers Logs が拾うもの）        | `act` のあいだだけ console を差し替え、出した行を `{ level, entry }` の並びで返す。終わったら（投げても）本物に戻す                                                                            |
+| `FakeRateLimiter`                               | `test/fakes.ts`               | Workers の Rate Limiting バインディング（`RateLimit`）                      | キーごとに `allowance` 回まで通す。`down` で、バインディングの障害のように投げる                                                                                                               |
+| `FakeScene`                                     | `test/fakes.ts`               | 演出の描き手（PixiJS の canvas。`Scene`）                                   | 届いた指示（`play`、`finish`、`destroy`）を `commands` に順に残す。`end()` で描き終わり（context lost）を知らせる。`fails` に挙げた指示で投げる                                                |
+| `FakeStorage`、`withLocalStorage(storage, act)` | `test/fakes.ts`               | 端末の保存先（`localStorage`。Node にはない）                               | メモリに置き、置いたものは `items` で見える。`blocked` で、保存を切った端末のように触るたびに SecurityError を投げる。`withLocalStorage` は `act` のあいだだけ置き、終わったら（投げても）戻す |
+| `FakeNetwork`、`Terminal`                       | `test/fixtures.ts`            | 端末とルームのあいだの WebSocket（`room.server.ts` と `session.ts` の配線） | 本物の RoomCore と、つないだ端末の本物の store をつなぐ（下の「端末のテスト」）                                                                                                                |
+| `meterStorage(code)`                            | `test/worker/party.test.ts`   | Durable Object の保存先（`storage.kv.put`）                                 | 書いた回数（無料枠の1日10万行に数える外への出力）を数える。`fail` で、書けなかったこと（rows written limit）にして投げる                                                                       |
+| `openRoom(page, view)`                          | `e2e/fixtures.ts`             | ブラウザから見たルームの WebSocket（`page.routeWebSocket`）                 | データセットと局面を1つ送る。返す `push(view)` で、あとから局面をもう1つ送れる                                                                                                                 |
+| `page.route`                                    | e2e の各テスト                | 絵などの取りに行くもの                                                      | 届かないことにする（`route.abort()`）。演出の絵が読めない端末を作る                                                                                                                            |
 
 偽物の型は本番の型（`RateLimit`、`Scene`、`RoomCoreDeps`）から取る。`test/fakes.ts` は本物のコードを型しか読み込まない（オラクルは本物を駆動の中で読み込むため）。
 
@@ -51,6 +52,7 @@
 | `lock(room)`                                    | 締切時刻 + 猶予まで時計を進め、アラームで締める                                                                 |
 | `stored(core)`、`restoreFrom(room, saved)`      | JSON を通した保存（Durable Object に書くもの）と、そこからの復元                                                |
 | `admin`、`hostGo`、`place`、`undoChip`、`types` | 送るメッセージと、返したメッセージの種類                                                                        |
+| `asIs`                                          | 何も足さない組み立て（表の行で、そのままの局面を確かめるとき）                                                  |
 
 端末のテスト（`test/atoms.test.ts`）は、本物の RoomCore を `FakeNetwork` でつなぐ。
 
@@ -69,7 +71,8 @@ expect(alice.store.get(atoms.cardStack("a-summer"))).toMatchObject([{ pending: f
 ```
 
 - `network.connect(memberId)` は端末をつなぐ。同じ参加証で何度でもつなげる（別のタブ）。
-- 端末が送ったメッセージは `flush()` までルームに届かない（返事待ちの局面を見るため）。`terminal.sent` は WebSocket に載せたメッセージ。
+- 端末が送ったメッセージは `flush()` までルームに届かない（返事待ちの局面を見るため）。`flush(count)` は先の `count` 個だけを届ける（返事待ちが2枚あるときの確かめ）。`terminal.sent` は WebSocket に載せたメッセージ。
+- 本物のルームが作れない知らせが1つだけある。端末は自分の最後の1枚しか外さないので、取り消しへの `notYours` の断りは届かない。そのテストだけは、返事待ちの取り消しへの断りの1通を `terminal.receive` で手で届ける（テストに理由を書いた）。
 - `drop({ reached })` は切れたことにする。送ったうち先の `reached` 個だけがルームに届き、返事は届かない。`reconnect()` はつなぎ直し、データセットと局面を受け取る。
 - `network.send(memberId, message)`、`network.go(memberId, action)` は、ほかの端末からの操作。`network.alarm()` は締め切りのアラーム。
 - 画面が読まない中の atom（返事待ちの一覧、司会者の操作の流れの形、賭けの一覧）は export していない。テストは画面が読む atom（`cardStack`、`spendable`、`confirm`、`adminBusy`、`cardRejection`、`myStake`、`returned` など）で確かめる。
@@ -94,6 +97,8 @@ expect(alice.store.get(atoms.cardStack("a-summer"))).toMatchObject([{ pending: f
 | `e2e/**`  | `eslint/no-restricted-imports`、`eslint/no-restricted-properties` | `vitest`、`vite-plus/test` の読み込みと、`vi.mock`、`vi.fn`、`vi.spyOn` など                                                                                                                   |
 
 外の境界の偽物が要るときは、`test/fakes.ts` に本番の型を満たすクラスか関数として足す（`vi.fn` で作らない）。
+
+ほかに Vitest の規則で、書き方を揃える。テストはどれも最上位の `describe` の中に置く（`require-top-level-describe`）。`beforeEach` などの前後の処理は使わず、組み立ての関数を Arrange で呼ぶ（`no-hooks`）。1つのテストの `expect` は 7 まで（`max-expects`）。`it` と `expect` のまとまりの前後に空行を置く（`padding-around-*`）。外した Vitest の規則は `vite.config.ts` に理由を書いた。
 
 ### e2e
 
@@ -300,31 +305,34 @@ expect(alice.store.get(atoms.cardStack("a-summer"))).toMatchObject([{ pending: f
 
 ### 足したテスト
 
-どれも新しいファイルで、ふるまいの名前を付けた（前からあるテストのファイルは変えていない）。ルームの画面の store は `test/room-store.ts`、ルームは `test/fixtures.ts` で作る。偽物は外の境界（時計、`localStorage`、`console`）だけ。前からあるファイルへ寄せるなら、右の列のファイルが候補。
+mutator の時期に、まず 21 の新しいファイル（ルームの画面の局面を手で作る `test/room-store.ts` を含む）として足し、あとで本物の `RoomCore` と `FakeNetwork` で書き直して、前からあるファイルへ寄せた。`test/room-store.ts` は消した。前からあるテストと同じことを確かめていたものは寄せずに消した。
 
-| ファイル                        | 確かめること                                                                                                                       | 寄せる先の候補        |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
-| `client-message-schema.test.ts` | 端末から届くメッセージの形（司会者の操作の全部、要る項目、断る値）。`safeParse` は断っても `output` を入れるので、`success` も見る | `shared.test.ts`      |
-| `dataset-format.test.ts`        | データセットの ID の文字と長さ、オブジェクトでないもの、デモのデータセット                                                         | `shared.test.ts`      |
-| `team-format.test.ts`           | チームの残高の書き方と色                                                                                                           | -                     |
-| `room-best-hit.test.ts`         | 最終結果の最高配当ワード（高いオッズを先に当てたら、あとの低いオッズで置き換えない）                                               | `room-core.test.ts`   |
-| `room-song-choice.test.ts`      | 開示まで済んだ曲は次の曲に選べない                                                                                                 | `room-core.test.ts`   |
-| `song-id-per-artist.test.ts`    | 流した曲は歌手ごとに覚える（`src/data` の2つは、どちらも `s001` から始まる）                                                       | `room-core.test.ts`   |
-| `room-undo-reply.test.ts`       | 取り消しの返事は、外したチップのチームの残高を載せる                                                                               | `room-core.test.ts`   |
-| `room-demo-undo.test.ts`        | デモの中で開示を取り消しても、デモの台帳はそのまま                                                                                 | `room-core.test.ts`   |
-| `room-restore-version.test.ts`  | 機械の版が違う保存（ルームとデモ）は戻さない                                                                                       | `room-core.test.ts`   |
-| `server-fn-guard.test.ts`       | content-length のない GET を通す、HSTS の値                                                                                        | `common.test.ts`      |
-| `log-format.test.ts`            | ログの重さ、cause のたどり方、Error でないもの                                                                                     | `log.test.ts`         |
-| `stage-change-abort.test.ts`    | 受付中と受付終了から曲名表示へは「戻る」                                                                                           | `effects.test.ts`     |
-| `pass-storage.test.ts`          | 参加証を端末に置いて読む、保存を切った端末                                                                                         | -                     |
-| `chip-pile-geometry.test.ts`    | 列を左右同じに散らす、小さくしても縦横の比と縁の厚みの比は同じ、2000 で寝かせたチップと金貨を同じ数、散らすものは自分の列の近く    | `chip-layout.test.ts` |
-| `win-tier.test.ts`              | 開示の演出の段階（300 で medium、1000 で large、いちばん高いオッズを当てたら jackpot）                                             | `atoms.test.ts`       |
-| `bet-deadline-clock.test.ts`    | 締切の1ミリ秒前は置け、ちょうどからは置けない。サーバーの時計とのずれ                                                              | `atoms.test.ts`       |
-| `bet-replies.test.ts`           | 置いた、外したの知らせ、返事待ち、却下の印と知らせ                                                                                 | `atoms.test.ts`       |
-| `admin-request-flow.test.ts`    | 確認ダイアログを開く操作、取り消せない操作、返事を待つあいだ                                                                       | `atoms.test.ts`       |
-| `reconnect-chips.test.ts`       | つなぎ直したときに手元へ戻すチップ（練習の最中のまま、同じ曲の受付中か受付終了のときだけ。ほかの歌手の同じ ID の曲では戻さない）   | `atoms.test.ts`       |
-| `result-celebrations.test.ts`   | 開示の演出と最終結果の演出を1回だけ出す                                                                                            | `atoms.test.ts`       |
-| `room-screen-state.test.ts`     | 自分と自チーム、置けない局面、ラウンドの番号、デモの印、盤面とカードの山の作り直し                                                 | `atoms.test.ts`       |
+| 足したときのファイル            | 確かめること                                                                                                                       | 寄せた先                                        |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `client-message-schema.test.ts` | 端末から届くメッセージの形（司会者の操作の全部、要る項目、断る値）。`safeParse` は断っても `output` を入れるので、`success` も見る | `shared.test.ts`                                |
+| `dataset-format.test.ts`        | データセットの ID の文字と長さ、オブジェクトでないもの、デモのデータセット                                                         | `shared.test.ts`                                |
+| `team-format.test.ts`           | チームの残高の書き方と色                                                                                                           | そのまま（表のテストにした）                    |
+| `room-best-hit.test.ts`         | 最終結果の最高配当ワード（高いオッズを先に当てたら、あとの低いオッズで置き換えない）                                               | `room-core.test.ts`                             |
+| `room-song-choice.test.ts`      | 開示まで済んだ曲は次の曲に選べない                                                                                                 | 消した（`room-core.test.ts` にある）            |
+| `song-id-per-artist.test.ts`    | 流した曲は歌手ごとに覚える（`src/data` の2つは、どちらも `s001` から始まる）                                                       | `room-core.test.ts`（本物のデータセット）       |
+| `room-undo-reply.test.ts`       | 取り消しの返事は、外したチップのチームの残高を載せる                                                                               | `room-core.test.ts`                             |
+| `room-demo-undo.test.ts`        | デモの中で開示を取り消しても、デモの台帳はそのまま                                                                                 | `room-core.test.ts`                             |
+| `room-restore-version.test.ts`  | 機械の版が違う保存（ルームとデモ）は戻さない                                                                                       | 消した（`room-core.test.ts` にある）            |
+| `server-fn-guard.test.ts`       | content-length のない GET を通す、HSTS の値                                                                                        | `common.test.ts`                                |
+| `log-format.test.ts`            | ログの重さ、cause のたどり方、Error でないもの                                                                                     | `log.test.ts`（console は `captureConsole`）    |
+| `stage-change-abort.test.ts`    | 受付中と受付終了から曲名表示へは「戻る」                                                                                           | `effects.test.ts`                               |
+| `pass-storage.test.ts`          | 参加証を端末に置いて読む、保存を切った端末                                                                                         | そのまま（`FakeStorage` と `withLocalStorage`） |
+| `chip-pile-geometry.test.ts`    | 列を左右同じに散らす、小さくしても縦横の比と縁の厚みの比は同じ、2000 で寝かせたチップと金貨を同じ数、散らすものは自分の列の近く    | `chip-layout.test.ts`                           |
+| `win-tier.test.ts`              | 開示の演出の段階（300 で medium、1000 で large、いちばん高いオッズを当てたら jackpot）                                             | `atoms.test.ts`                                 |
+| `bet-deadline-clock.test.ts`    | 締切の直前は置け、ちょうどからは置けない。サーバーの時計とのずれ（`vi.useFakeTimers` をやめ、ルームの偽の時計とのずれで作る）      | `atoms.test.ts`                                 |
+| `bet-replies.test.ts`           | 置いた、外したの知らせ、返事待ち、却下の印と知らせ                                                                                 | `atoms.test.ts`                                 |
+| `admin-request-flow.test.ts`    | 確認ダイアログを開く操作、取り消せない操作、返事を待つあいだ                                                                       | `atoms.test.ts`                                 |
+| `reconnect-chips.test.ts`       | つなぎ直したときに手元へ戻すチップ（練習の最中のまま、同じ曲の受付中か受付終了のときだけ。ほかの歌手の同じ ID の曲では戻さない）   | `atoms.test.ts`                                 |
+| `result-celebrations.test.ts`   | 開示の演出と最終結果の演出を1回だけ出す（デモから戻っても繰り返さない、は前からあるので消した）                                    | `atoms.test.ts`                                 |
+| `room-screen-state.test.ts`     | 自分と自チーム、置けない局面、ラウンドの番号、デモの印、盤面とカードの山の作り直し（受付終了では置けない、は前からあるので消した） | `atoms.test.ts`                                 |
+
+- `vp test` は、寄せる前が 39 のファイル、1553 のテスト。寄せたあとは 20 のファイル、1591 のテスト（表のテストの行が増えた）。
+- 寄せたあと、`atoms.ts` に 7 の生き残りが出た（手で作った局面では通っていた、作り直した値の同じさの比べ）。どれも、先に atom を読んでから局面を変えて確かめるテストを `atoms.test.ts` に足して倒した（1594 のテスト）。`selectAtom` の同じさの比べは、前の値を読んだことがあるときにだけ効く。
 
 ### 受け入れた壊し方（`mutator.accepted.json`、28）
 
