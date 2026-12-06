@@ -4,7 +4,7 @@ import { boardOf, checkDataset } from "../src/shared/dataset";
 import { payout, ranking, settleRound } from "../src/shared/payout";
 import { ClientMessageSchema, JoinRoomInputSchema, type Bet } from "../src/shared/protocol";
 import { CHIPS } from "../src/shared/rules";
-import { artistA, artistB } from "./fixtures";
+import { artistA, artistB, sampleDatasets } from "./fixtures";
 
 const issuesOf = (input: unknown) => {
   const result = checkDataset(input);
@@ -13,86 +13,157 @@ const issuesOf = (input: unknown) => {
 const withSongs = (songs: unknown[]) => ({ ...artistA, songs });
 
 describe("checkDataset", () => {
-  it("正しいデータセットはそのまま返す", () => {
-    expect(checkDataset(artistA)).toEqual({ ok: true, dataset: artistA });
-    expect(checkDataset(artistB).ok).toBe(true);
+  it.for([artistA, artistB])("正しいデータセットはそのまま返す: $artist.id", (dataset) => {
+    // Act
+    const result = checkDataset(dataset);
+
+    // Assert
+    expect(result).toEqual({ ok: true, dataset });
   });
 
-  it("形の誤りは、どこが違うかを付けて返す", () => {
-    expect(issuesOf({ ...artistA, schemaVersion: 2 })).toEqual(["schemaVersion: 1 にしてください"]);
-    expect(issuesOf({ ...artistA, words: [] })).toEqual(["words: 1つ以上必要です"]);
-    expect(issuesOf({ ...artistA, songs: [] })).toEqual(["songs: 1つ以上必要です"]);
-    expect(issuesOf({ ...artistA, artist: { id: "歌手", name: " " } })).toEqual([
-      "artist.id: 半角の英数字、-、_ で40文字まで",
-      "artist.name: 空にできません",
-    ]);
-    expect(issuesOf(withSongs([{ id: "s", title: "曲", answers: [], board: [] }]))).toEqual([
-      "songs.0.board: 空にできません",
-    ]);
-    expect(issuesOf(null)).toHaveLength(1);
+  it("本物のデータセット（src/data）は、どれも検査を通る", () => {
+    // Arrange
+    const sets = sampleDatasets();
+
+    // Act
+    const results = sets.map((each) => checkDataset(each));
+
+    // Assert
+    expect(results.length).toBeGreaterThan(0);
+    expect(results.filter((result) => !result.ok)).toEqual([]);
   });
 
-  it("オッズは1より大きい数で、小数1桁まで", () => {
-    const words = (odds: unknown) => ({ ...artistA, words: [{ id: "w", text: "夏", odds }], songs: [] });
-    const oddsIssues = (odds: unknown) => issuesOf(words(odds)).filter((issue) => issue.startsWith("words.0.odds"));
-    expect(oddsIssues("2.2")).toEqual(["words.0.odds: 数にしてください"]);
-    expect(oddsIssues(1)).toEqual(["words.0.odds: 1より大きい数にしてください"]);
-    expect(oddsIssues(0.5)).toEqual(["words.0.odds: 1より大きい数にしてください"]);
-    expect(oddsIssues(2.25)).toEqual(["words.0.odds: 小数は1桁までです"]);
-    for (const odds of [1.1, 2.2, 4.2, 14, 29.9]) expect(oddsIssues(odds)).toEqual([]);
+  it.for<{ name: string; input: unknown; issues: string[] }>([
+    { name: "版", input: { ...artistA, schemaVersion: 2 }, issues: ["schemaVersion: 1 にしてください"] },
+    { name: "ワードがない", input: { ...artistA, words: [] }, issues: ["words: 1つ以上必要です"] },
+    { name: "曲がない", input: { ...artistA, songs: [] }, issues: ["songs: 1つ以上必要です"] },
+    {
+      name: "歌手",
+      input: { ...artistA, artist: { id: "歌手", name: " " } },
+      issues: ["artist.id: 半角の英数字、-、_ で40文字まで", "artist.name: 空にできません"],
+    },
+    {
+      name: "空の盤面",
+      input: withSongs([{ id: "s", title: "曲", answers: [], board: [] }]),
+      issues: ["songs.0.board: 空にできません"],
+    },
+  ])("形の誤りは、どこが違うかを付けて返す: $name", ({ input, issues }) => {
+    // Act
+    const found = issuesOf(input);
+
+    // Assert
+    expect(found).toEqual(issues);
   });
 
-  it("ID の重複と、words にないワードの参照", () => {
-    expect(issuesOf({ ...artistA, words: [...artistA.words, { id: "a-sky", text: "そら", odds: 2 }] })).toEqual([
-      "words: ID「a-sky」が重複しています",
-    ]);
-    expect(issuesOf(withSongs([...artistA.songs, { id: "a1", title: "もう一度", answers: [] }]))).toEqual([
-      "songs: ID「a1」が重複しています",
-    ]);
-    expect(issuesOf(withSongs([{ id: "s", title: "曲", answers: ["nope", "a-sky", "a-sky"] }]))).toEqual([
-      "songs「s」.answers: 「nope」は words にありません",
-      "songs「s」.answers: 「a-sky」が重複しています",
-    ]);
-    expect(issuesOf(withSongs([{ id: "s", title: "曲", answers: [], board: ["a-sky", "nope", "a-sky"] }]))).toEqual([
-      "songs「s」.board: 「nope」は words にありません",
-      "songs「s」.board: 「a-sky」が重複しています",
-    ]);
+  it("データセットでないものは、誤りを1つ返す", () => {
+    // Act
+    const found = issuesOf(null);
+
+    // Assert
+    expect(found).toHaveLength(1);
   });
 
-  it("board があるときは answers が board に入っていること", () => {
-    expect(issuesOf(withSongs([{ id: "s", title: "曲", answers: ["a-sky", "a-bike"], board: ["a-bike"] }]))).toEqual([
-      "songs「s」.answers: 「a-sky」が board に入っていません",
-    ]);
+  it.for<{ odds: unknown; issues: string[] }>([
+    { odds: "2.2", issues: ["words.0.odds: 数にしてください"] },
+    { odds: 1, issues: ["words.0.odds: 1より大きい数にしてください"] },
+    { odds: 0.5, issues: ["words.0.odds: 1より大きい数にしてください"] },
+    { odds: 2.25, issues: ["words.0.odds: 小数は1桁までです"] },
+    { odds: 1.1, issues: [] },
+    { odds: 2.2, issues: [] },
+    { odds: 4.2, issues: [] },
+    { odds: 14, issues: [] },
+    { odds: 29.9, issues: [] },
+  ])("オッズは1より大きい数で、小数1桁まで: $odds", ({ odds, issues }) => {
+    // Arrange
+    const input = { ...artistA, words: [{ id: "w", text: "夏", odds }], songs: [] };
+
+    // Act
+    const found = issuesOf(input).filter((issue) => issue.startsWith("words.0.odds"));
+
+    // Assert
+    expect(found).toEqual(issues);
+  });
+
+  it.for<{ name: string; input: unknown; issues: string[] }>([
+    {
+      name: "ワードの ID の重複",
+      input: { ...artistA, words: [...artistA.words, { id: "a-sky", text: "そら", odds: 2 }] },
+      issues: ["words: ID「a-sky」が重複しています"],
+    },
+    {
+      name: "曲の ID の重複",
+      input: withSongs([...artistA.songs, { id: "a1", title: "もう一度", answers: [] }]),
+      issues: ["songs: ID「a1」が重複しています"],
+    },
+    {
+      name: "答えの参照",
+      input: withSongs([{ id: "s", title: "曲", answers: ["nope", "a-sky", "a-sky"] }]),
+      issues: ["songs「s」.answers: 「nope」は words にありません", "songs「s」.answers: 「a-sky」が重複しています"],
+    },
+    {
+      name: "盤面の参照",
+      input: withSongs([{ id: "s", title: "曲", answers: [], board: ["a-sky", "nope", "a-sky"] }]),
+      issues: ["songs「s」.board: 「nope」は words にありません", "songs「s」.board: 「a-sky」が重複しています"],
+    },
+    {
+      name: "board に入っていない答え",
+      input: withSongs([{ id: "s", title: "曲", answers: ["a-sky", "a-bike"], board: ["a-bike"] }]),
+      issues: ["songs「s」.answers: 「a-sky」が board に入っていません"],
+    },
+  ])("ID の重複と、words や board にないワードの参照: $name", ({ input, issues }) => {
+    // Act
+    const found = issuesOf(input);
+
+    // Assert
+    expect(found).toEqual(issues);
   });
 });
 
 describe("boardOf", () => {
   it("board があればその単語だけを、ワード表の順に並べる", () => {
+    // Arrange
     const song = { id: "s", title: "曲", answers: [], board: ["a-bike", "a-summer"] };
-    expect(boardOf(artistA, song).map((w) => w.id)).toEqual(["a-summer", "a-bike"]);
+
+    // Act
+    const board = boardOf(artistA, song);
+
+    // Assert
+    expect(board.map((w) => w.id)).toEqual(["a-summer", "a-bike"]);
   });
 
   it("board がなければワード表全体", () => {
-    expect(boardOf(artistA, artistA.songs[1]!)).toBe(artistA.words);
+    // Act
+    const board = boardOf(artistA, artistA.songs[1]!);
+
+    // Assert
+    expect(board).toBe(artistA.words);
   });
 });
 
 describe("payout", () => {
-  it("賭けた額 × オッズ（賭けた分を含む）", () => {
-    expect(payout(100, 2.2)).toBe(220);
-    expect(payout(100, 4.2)).toBe(420);
-    expect(payout(100, 14)).toBe(1400);
-    expect(payout(10, 1.1)).toBe(11);
+  it.for([
+    { amount: 100, odds: 2.2, paid: 220 },
+    { amount: 100, odds: 4.2, paid: 420 },
+    { amount: 100, odds: 14, paid: 1400 },
+    { amount: 10, odds: 1.1, paid: 11 },
+  ])("賭けた額 × オッズ（賭けた分を含む）: $amount × $odds = $paid", ({ amount, odds, paid }) => {
+    // Act
+    const back = payout(amount, odds);
+
+    // Assert
+    expect(back).toBe(paid);
   });
 
-  it("どのチップと小数1桁のオッズの組み合わせでも整数になる", () => {
-    for (const chip of CHIPS) {
-      for (let tenths = 11; tenths <= 1000; tenths++) {
-        const odds = tenths / 10;
-        expect(Number.isInteger(payout(chip, odds)), `${chip} × ${odds}`).toBe(true);
-        expect(payout(chip * 7, odds)).toBe((chip * 7 * tenths) / 10);
-      }
-    }
+  it.for(CHIPS)("どの小数1桁のオッズでも、チップ %i 枚ぶんの払い戻しは整数で、端数を出さない", (chip) => {
+    // Arrange
+    const odds = Array.from({ length: 1000 - 11 + 1 }, (_, i) => (i + 11) / 10);
+
+    // Act
+    const paid = odds.map((each) => [payout(chip, each), payout(chip * 7, each)] as const);
+
+    // Assert
+    expect(paid.filter(([single]) => !Number.isInteger(single))).toEqual([]);
+    expect(paid.map(([, seven]) => seven)).toEqual(odds.map((each) => (chip * 7 * Math.round(each * 10)) / 10));
   });
 });
 
@@ -106,12 +177,18 @@ describe("settleRound", () => {
   });
 
   it("当たりは別々に計算して足し、外れは失う。賭けていないチームは出さない", () => {
-    const song = artistA.songs[0]!; // 夏と自転車が当たり
-    const result = settleRound(
-      [bet("t1", "a-summer", 100), bet("t1", "a-bike", 10), bet("t1", "a-tears", 50), bet("t2", "a-tears", 500)],
-      artistA,
-      song,
-    );
+    // Arrange: 曲A1 は夏と自転車が当たり
+    const bets = [
+      bet("t1", "a-summer", 100),
+      bet("t1", "a-bike", 10),
+      bet("t1", "a-tears", 50),
+      bet("t2", "a-tears", 500),
+    ];
+
+    // Act
+    const result = settleRound(bets, artistA, artistA.songs[0]!);
+
+    // Assert
     expect(result).toEqual({
       answers: ["a-summer", "a-bike"],
       payouts: { t1: 220 + 140, t2: 0 },
@@ -120,12 +197,17 @@ describe("settleRound", () => {
   });
 
   it("賭けがなければ空", () => {
-    expect(settleRound([], artistB, artistB.songs[1]!)).toEqual({ answers: [], payouts: {}, deltas: {} });
+    // Act
+    const result = settleRound([], artistB, artistB.songs[1]!);
+
+    // Assert
+    expect(result).toEqual({ answers: [], payouts: {}, deltas: {} });
   });
 });
 
 describe("ranking", () => {
-  it("残高の多い順。同じ残高は同じ順位で、次は人数分飛ばす", () => {
+  it("残高の多い順。同じ残高は同じ順位で、次は人数分飛ばす。渡した並びは変えない", () => {
+    // Arrange
     const teams = [
       { id: "a", name: "A", coins: 500 },
       { id: "b", name: "B", coins: 1200 },
@@ -133,7 +215,12 @@ describe("ranking", () => {
       { id: "d", name: "D", coins: 0 },
       { id: "e", name: "E", coins: 500 },
     ];
-    expect(ranking(teams).map(({ team, rank }) => [team.id, rank])).toEqual([
+
+    // Act
+    const ranked = ranking(teams);
+
+    // Assert
+    expect(ranked.map(({ team, rank }) => [team.id, rank])).toEqual([
       ["b", 1],
       ["c", 1],
       ["a", 3],
@@ -141,19 +228,38 @@ describe("ranking", () => {
       ["d", 5],
     ]);
     expect(teams.map((t) => t.id)).toEqual(["a", "b", "c", "d", "e"]);
-    expect(ranking([])).toEqual([]);
+  });
+
+  it("チームがなければ空", () => {
+    // Act
+    const ranked = ranking([]);
+
+    // Assert
+    expect(ranked).toEqual([]);
   });
 });
 
 describe("ニックネームの検査（入口）", () => {
-  it("参加のときも変えるときも、前後の空白を落とし、空白だけの名前は断る", () => {
-    const join = (nickname: string) => v.safeParse(JoinRoomInputSchema, { code: "1234", nickname, teamId: "t1" });
-    expect(join("  たろう ").output).toEqual({ code: "1234", nickname: "たろう", teamId: "t1" });
-    expect(join("   ").success).toBe(false);
-    expect(join("1234567890123").success).toBe(false);
+  it.for([
+    { nickname: "  たろう ", output: { code: "1234", nickname: "たろう", teamId: "t1" } },
+    { nickname: "   ", output: undefined },
+    { nickname: "1234567890123", output: undefined },
+  ])("参加のときは前後の空白を落とし、空白だけの名前と長すぎる名前は断る: 「$nickname」", ({ nickname, output }) => {
+    // Act
+    const result = v.safeParse(JoinRoomInputSchema, { code: "1234", nickname, teamId: "t1" });
 
-    const update = (nickname: string) => v.safeParse(ClientMessageSchema, { type: "member.update", nickname });
-    expect(update(" はなこ  ").output).toEqual({ type: "member.update", nickname: "はなこ" });
-    expect(update("   ").success).toBe(false);
+    // Assert
+    expect(result.success ? result.output : undefined).toEqual(output);
+  });
+
+  it.for([
+    { nickname: " はなこ  ", output: { type: "member.update", nickname: "はなこ" } },
+    { nickname: "   ", output: undefined },
+  ])("変えるときも前後の空白を落とし、空白だけの名前は断る: 「$nickname」", ({ nickname, output }) => {
+    // Act
+    const result = v.safeParse(ClientMessageSchema, { type: "member.update", nickname });
+
+    // Assert
+    expect(result.success ? result.output : undefined).toEqual(output);
   });
 });

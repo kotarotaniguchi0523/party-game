@@ -135,6 +135,9 @@ const temporal = [
 ];
 
 it("締切時刻 + 猶予の前に届いたチップだけが残り、過ぎたら締まる", async () => {
+  // Arrange: モデル（deadlineModel）、SUT（sut。本物の RoomCore と偽の時計）、時相の性質（temporal）はこのファイルの上で用意した
+
+  // Act: ランダムな操作の列を流し、1手ごとにモデルと SUT の見えるものを突き合わせる（合わなければここで失敗する）
   const { coverage } = await propertyTest(deadlineModel, {
     seed: 42,
     failures: true,
@@ -162,6 +165,8 @@ it("締切時刻 + 猶予の前に届いたチップだけが残り、過ぎた�
     temporal,
     reachable: ["#deadline.locked"],
   });
+
+  // Assert: 全部の遷移と要件を通り、時相の性質がどれも一度は成り立った
   assertTestCoverage(coverage, {
     transitions: 1,
     transitionTargets: 1,

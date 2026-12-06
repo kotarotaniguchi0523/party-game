@@ -12,17 +12,6 @@ import {
 import { CHIPS } from "../src/shared/rules";
 
 const TEAMS = ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8"];
-// 操作番号を重ならないようにするだけで、どのテストも値そのものには頼らない
-// oxlint-disable-next-line vitest/require-hook
-let serial = 0;
-const chip = (teamId: string, amount: number, pending = false): PileChip => ({
-  opId: `op${++serial}`,
-  teamId,
-  amount,
-  pending,
-});
-const many = (teamId: string, amount: number, count: number) =>
-  Array.from({ length: count }, () => chip(teamId, amount));
 
 /** 見た目の量。描いたチップの体積（直径² × 縁の厚み）の合計。 */
 const mass = ({ chips }: PileLayout) => chips.reduce((sum, { w, h }) => sum + w ** 2 * (h - w * FACE_RATIO), 0);
@@ -40,190 +29,316 @@ const ChipsArb = fc.array(
   }),
   { maxLength: 160 },
 );
-const withIds = (list: { teamId: string; amount: number; pending: boolean }[]) =>
-  list.map((each, i) => ({ ...each, opId: `p${i}` }));
+/** 操作番号を振る。`prefix` を変えれば、別に作った並びと番号が重ならない。 */
+const withIds = (list: { teamId: string; amount: number; pending: boolean }[], prefix = "p"): PileChip[] =>
+  list.map((each, i) => ({ ...each, opId: `${prefix}${i}` }));
 
-/** 「チーム 額 [待ち]」の並びを、性質テストの入力の形にする。 */
-const pile = (...list: string[]) =>
+/** 「チーム 額 [待ち]」の並び（性質テストの入力の形）。 */
+const parse = (...list: string[]) =>
   list.map((each) => {
     const [teamId = "", amount, pending] = each.split(" ");
     return { teamId, amount: Number(amount), pending: pending === "待ち" };
   });
+/** 「チーム 額 [待ち]」の並びから、操作番号を振ったチップの並びを作る。 */
+const pile = (...list: string[]) => withIds(parse(...list));
+/** 同じチームの同じ額のチップを `count` 枚。 */
+const many = (teamId: string, amount: number, count: number, pending = false): PileChip[] =>
+  Array.from({ length: count }, (_, i) => ({ opId: `${teamId}-${amount}-${i}`, teamId, amount, pending }));
+/** 8チームのうち t2〜t8 が 10 を1枚ずつ（カードが混んで、t1 の持ち分が減る）。 */
+const crowd = () => withIds(parse(...TEAMS.slice(1).map((teamId) => `${teamId} 10`)), "crowd");
 
 describe("layoutPile", () => {
   it("同じ入力なら同じ置き方になる", () => {
-    const chips = [chip("t1", 100), chip("t2", 500), chip("t1", 10), ...many("t3", 50, 9)];
-    expect(layoutPile(chips, TEAMS)).toEqual(layoutPile(structuredClone(chips), [...TEAMS]));
+    // Arrange
+    const chips = [...pile("t1 100", "t2 500", "t1 10"), ...many("t3", 50, 9)];
+
+    // Act
+    const [first, second] = [layoutPile(chips, TEAMS), layoutPile(structuredClone(chips), [...TEAMS])];
+
+    // Assert
+    expect(first).toEqual(second);
   });
 
   it("置き足しても、前のチップは動かない", () => {
-    const before = [chip("t1", 100), chip("t2", 500), chip("t1", 10)];
-    const after = [...before, chip("t2", 10)];
-    const a = layoutPile(before, TEAMS);
-    const b = layoutPile(after, TEAMS);
-    for (const placed of a.chips) expect(b.chips.find((each) => each.key === placed.key)).toEqual(placed);
-    expect(b.chips).toHaveLength(SHOWN[100] + SHOWN[500] + SHOWN[10] * 2);
+    // Arrange
+    const before = pile("t1 100", "t2 500", "t1 10");
+    const placed = layoutPile(before, TEAMS).chips;
+
+    // Act
+    const after = layoutPile([...before, ...withIds(parse("t2 10"), "new")], TEAMS);
+
+    // Assert
+    expect(placed.map((each) => after.chips.find((moved) => moved.key === each.key))).toEqual(placed);
+    expect(after.chips).toHaveLength(SHOWN[100] + SHOWN[500] + SHOWN[10] * 2);
   });
 
-  it("1枚のチップは額面の枚数の絵で見せ、どの絵も元のチップ（data-key）が分かる", () => {
-    const placed = chip("t1", 500);
-    const { chips, columns } = layoutPile([placed], TEAMS);
-    expect(chips).toHaveLength(SHOWN[500]);
+  it("1枚のチップは額面の枚数の絵で見せ、どの絵も元のチップ（data-key）が分かる。次の目印はいちばん上の絵の上の端", () => {
+    // Arrange
+    const [placed] = pile("t1 500");
+
+    // Act
+    const { chips, columns } = layoutPile([placed!], TEAMS);
+
+    // Assert
     expect(chips.map((each) => [each.unit, each.part, each.level])).toEqual(
-      Array.from({ length: SHOWN[500] }, (_, i) => [placed.opId, i, i]),
+      Array.from({ length: SHOWN[500] }, (_, i) => [placed!.opId, i, i]),
     );
-    // 次のチップが積まれる目印は、いちばん上の絵の上の端
     const top = chips.at(-1)!;
     expect(columns[0]!.top).toBeCloseTo(top.y + top.h, 3);
   });
 
   it("列が増えても、それまでのチップは同じ列の同じ段に残る", () => {
+    // Arrange
     const before = many("t1", 10, CARD_BUDGET.levels);
-    const after = [...before, chip("t1", 10)];
-    const a = layoutPile(before, TEAMS);
-    const b = layoutPile(after, TEAMS);
-    expect(a.columns).toHaveLength(1);
-    expect(b.columns).toHaveLength(2);
-    for (const placed of a.chips) {
-      const moved = b.chips.find((each) => each.key === placed.key)!;
-      expect(moved.level).toBe(placed.level);
-      expect(moved.rotation).toBe(placed.rotation);
-    }
+    const placed = layoutPile(before, TEAMS);
+
+    // Act
+    const after = layoutPile([...before, ...withIds(parse("t1 10"), "new")], TEAMS);
+
+    // Assert
+    expect([placed.columns.length, after.columns.length]).toEqual([1, 2]);
+    const keep = ({ key, level, rotation }: PileLayout["chips"][number]) => ({ key, level, rotation });
+    expect(placed.chips.map((each) => keep(after.chips.find((moved) => moved.key === each.key)!))).toEqual(
+      placed.chips.map((each) => keep(each)),
+    );
   });
 
   it("8チームが同じカードに賭けても、山の幅と高さに収まる（文字の上の帯にはみ出さない）", () => {
     fc.assert(
+      // Arrange: fast-check がチップの並びを作る
       fc.property(ChipsArb, (list) => {
+        // Act
         const { chips, columns, loose } = layoutPile(withIds(list), TEAMS);
+
+        // Assert
         expect(columns.length).toBeLessThanOrEqual(CARD_BUDGET.columns);
-        for (const each of chips) {
-          expect(Math.abs(each.x) + each.w / 2).toBeLessThanOrEqual(CARD_BUDGET.width / 2 + 1e-9);
-          expect(each.y).toBeGreaterThanOrEqual(0);
-          expect(each.y + each.h).toBeLessThanOrEqual(CARD_BUDGET.height + 1e-9);
-        }
-        for (const each of loose) {
-          expect(Math.abs(each.x) + each.w / 2).toBeLessThanOrEqual(CARD_BUDGET.width / 2 + 1e-9);
-          expect(each.y).toBeGreaterThanOrEqual(-LOOSE_DROP);
-          expect(each.y).toBeLessThanOrEqual(0);
-        }
+        const outside = (each: { x: number; w: number }) =>
+          Math.abs(each.x) + each.w / 2 > CARD_BUDGET.width / 2 + 1e-9;
+        expect(
+          chips.filter((each) => outside(each) || each.y < 0 || each.y + each.h > CARD_BUDGET.height + 1e-9),
+        ).toEqual([]);
+        expect(loose.filter((each) => outside(each) || each.y < -LOOSE_DROP || each.y > 0)).toEqual([]);
       }),
       {
         examples: [
           // 見つかった反例: t6 の列のいちばん上は 10 だが、その下の 500 がはみ出していた
-          [pile("t1 10", "t6 10", "t8 10", "t6 500", "t7 10", "t5 10", "t6 500 待ち", "t6 10")],
+          [parse("t1 10", "t6 10", "t8 10", "t6 500", "t7 10", "t5 10", "t6 500 待ち", "t6 10")],
           // 見つかった反例: 置き場所と高さを丸めた分だけはみ出していた
-          [pile("t7 500 待ち", "t8 10", "t1 10", "t3 10", "t7 500", "t2 10", "t7 50", "t6 10", "t7 500")],
+          [parse("t7 500 待ち", "t8 10", "t1 10", "t3 10", "t7 500", "t2 10", "t7 50", "t6 10", "t7 500")],
         ],
       },
     );
   });
 
-  it("1〜3チームの山はカードの幅の 1/3 ほどの大きさで、カードの横の辺から少しはみ出すだけ", () => {
-    for (const teams of [1, 2, 3]) {
-      const chips = TEAMS.slice(0, teams).flatMap((teamId) => many(teamId, 100, 2));
-      const layout = layoutPile(chips, TEAMS);
-      const size = Math.max(...layout.chips.map((each) => each.w)) / CARD_BUDGET.card;
-      expect(size).toBeGreaterThanOrEqual(1 / 3);
-      expect(size).toBeLessThanOrEqual(2 / 5 + 0.05);
-    }
-    // 1チームの最初のチップは左下の角に立つ
-    const [first] = layoutPile([chip("t1", 10)], TEAMS).chips;
+  it.for([1, 2, 3])("%i チームの山はカードの幅の 1/3 ほどの大きさで、カードの横の辺から少しはみ出すだけ", (teams) => {
+    // Arrange
+    const chips = TEAMS.slice(0, teams).flatMap((teamId) => many(teamId, 100, 2));
+
+    // Act
+    const layout = layoutPile(chips, TEAMS);
+
+    // Assert
+    const size = Math.max(...layout.chips.map((each) => each.w)) / CARD_BUDGET.card;
+    expect(size).toBeGreaterThanOrEqual(1 / 3);
+    expect(size).toBeLessThanOrEqual(2 / 5 + 0.05);
+  });
+
+  it("1チームの最初のチップは左下の角に立つ", () => {
+    // Act
+    const [first] = layoutPile(pile("t1 10"), TEAMS).chips;
+
+    // Assert
     expect(first!.x).toBeLessThan(-CARD_BUDGET.card / 2 + 0.5);
   });
 
-  it("足もとに散らすものは、チームの賭けが 1000 以上になってから増え、額には数えない", () => {
-    const loose = (amount: number, count: number) => layoutPile(many("t1", amount, count), TEAMS).loose.length;
-    expect(loose(500, 1)).toBe(0);
-    expect(loose(500, 2)).toBeGreaterThan(0);
-    expect(loose(500, 10)).toBeGreaterThan(loose(500, 2));
-    const same = many("t2", 500, 4);
-    expect(layoutPile(same, TEAMS).loose).toEqual(layoutPile(structuredClone(same), TEAMS).loose);
+  it.for([
+    { name: "500 が1枚（1000 未満）", count: 1, some: false },
+    { name: "500 が2枚（1000）", count: 2, some: true },
+  ])("足もとに散らすものは、チームの賭けが 1000 以上になってから出す: $name", ({ count, some }) => {
+    // Act
+    const { loose } = layoutPile(many("t1", 500, count), TEAMS);
+
+    // Assert
+    expect(loose.length > 0).toBe(some);
   });
 
-  it("チップの絵、列、散らすものの名前（React の key）は重ならない", () => {
-    const unique = ({ chips, columns, loose }: PileLayout) => {
-      for (const keys of [chips, columns, loose].map((items) => items.map((each) => each.key))) {
-        expect(new Set(keys).size).toBe(keys.length);
-      }
-    };
-    // 5000 のチップ（10枚の絵）が2列にまたがる
-    unique(layoutPile(many("t1", 500, 20), TEAMS));
-    fc.assert(fc.property(ChipsArb, (list) => unique(layoutPile(withIds(list), TEAMS))));
+  it("足もとに散らすものは、賭けが増えるほど増える", () => {
+    // Act
+    const [fewer, more] = [layoutPile(many("t1", 500, 2), TEAMS), layoutPile(many("t1", 500, 10), TEAMS)];
+
+    // Assert
+    expect(more.loose.length).toBeGreaterThan(fewer.loose.length);
+  });
+
+  it("足もとに散らすものは、同じ入力なら同じ置き方になる", () => {
+    // Arrange
+    const same = many("t2", 500, 4);
+
+    // Act
+    const [first, second] = [layoutPile(same, TEAMS), layoutPile(structuredClone(same), TEAMS)];
+
+    // Assert
+    expect(first.loose).toEqual(second.loose);
+  });
+
+  /** チップの絵、列、散らすものの名前（React の key）のうち、重なったもの。 */
+  const duplicates = ({ chips, columns, loose }: PileLayout) =>
+    [chips, columns, loose].flatMap((items) => {
+      const keys = items.map((each) => each.key);
+      return keys.filter((key, i) => keys.indexOf(key) !== i);
+    });
+
+  it("5000 のチップ（10枚の絵）が2列にまたがっても、名前（React の key）は重ならない", () => {
+    // Act
+    const layout = layoutPile(many("t1", 500, 20), TEAMS);
+
+    // Assert
+    expect(duplicates(layout)).toEqual([]);
+  });
+
+  it("どの並びでも、チップの絵、列、散らすものの名前（React の key）は重ならない", () => {
+    fc.assert(
+      // Arrange: fast-check がチップの並びを作る
+      fc.property(ChipsArb, (list) => {
+        // Act
+        const layout = layoutPile(withIds(list), TEAMS);
+
+        // Assert
+        expect(duplicates(layout)).toEqual([]);
+      }),
+    );
   });
 
   it("チームごとに、見せたチップの額の合計は賭けた額と同じ。返事待ちのチップはそのまま見せる", () => {
     fc.assert(
+      // Arrange: fast-check がチップの並びを作る
       fc.property(ChipsArb, (list) => {
         const chips = withIds(list);
+
+        // Act
         const layout = layoutPile(chips, TEAMS);
-        TEAMS.forEach((teamId, team) => {
-          const stake = chips.filter((each) => each.teamId === teamId).reduce((sum, each) => sum + each.amount, 0);
-          expect(shown(layout, team)).toBe(stake);
-        });
+
+        // Assert
+        const stakes = TEAMS.map((teamId) =>
+          chips.filter((each) => each.teamId === teamId).reduce((sum, each) => sum + each.amount, 0),
+        );
+        expect(TEAMS.map((_, team) => shown(layout, team))).toEqual(stakes);
         expect(layout.total).toBe(chips.reduce((sum, each) => sum + each.amount, 0));
-        for (const each of chips.filter((item) => item.pending)) {
-          expect(layout.chips.find((placed) => placed.key === each.opId)).toMatchObject({
-            pending: true,
-            denom: each.amount,
-          });
-        }
+        const pending = chips.filter((item) => item.pending);
+        expect(pending.map((each) => layout.chips.find((placed) => placed.key === each.opId))).toEqual(
+          pending.map((each) => expect.objectContaining({ pending: true, denom: each.amount })),
+        );
       }),
     );
   });
 
   it("10、100、500、1000、5000 の順に、見た目の量がはっきり増える", () => {
-    const ladder = [[chip("t1", 10)], [chip("t1", 100)], [chip("t1", 500)], many("t1", 500, 2), many("t1", 500, 10)];
+    // Arrange
+    const ladder = [pile("t1 10"), pile("t1 100"), pile("t1 500"), many("t1", 500, 2), many("t1", 500, 10)];
+
+    // Act
     const layouts = ladder.map((chips) => layoutPile(chips, TEAMS));
-    for (let i = 1; i < layouts.length; i++) {
-      expect(mass(layouts[i]!)).toBeGreaterThan(mass(layouts[i - 1]!));
-      expect(bulk(layouts[i]!)).toBeGreaterThan(bulk(layouts[i - 1]!));
-    }
-    // 1000 を 100 で積んでも、500 1枚より多く見える
-    expect(mass(layoutPile(many("t1", 100, 10), TEAMS))).toBeGreaterThan(mass(layouts[2]!));
+
+    // Assert
+    const growing = (values: number[]) => values.slice(1).every((value, i) => value > values[i]!);
+    expect(growing(layouts.map((each) => mass(each)))).toBe(true);
+    expect(growing(layouts.map((each) => bulk(each)))).toBe(true);
   });
 
-  it("持ち分を超えたら古い小さいチップから両替し、大きい額は金のチップで見せる", () => {
-    const crowd = TEAMS.slice(1).map((teamId) => chip(teamId, 10));
-    const units = (layout: PileLayout) =>
-      layout.chips.filter((each) => each.team === 0 && each.part === 0).map((each) => each.denom);
-    const tens = layoutPile([...many("t1", 10, 20), ...crowd], TEAMS);
+  it("1000 を 100 で積んでも、500 1枚より多く見える", () => {
+    // Act
+    const [hundreds, single] = [layoutPile(many("t1", 100, 10), TEAMS), layoutPile(pile("t1 500"), TEAMS)];
+
+    // Assert
+    expect(mass(hundreds)).toBeGreaterThan(mass(single));
+  });
+
+  /** t1 が見せたチップの額面（絵の1枚目だけ）。 */
+  const units = (layout: PileLayout) =>
+    layout.chips.filter((each) => each.team === 0 && each.part === 0).map((each) => each.denom);
+
+  it("持ち分を超えたら古い小さいチップから両替する", () => {
+    // Act
+    const tens = layoutPile([...many("t1", 10, 20), ...crowd()], TEAMS);
+
+    // Assert
     expect(tens.chips.filter((each) => each.team === 0).length).toBeLessThanOrEqual(CARD_BUDGET.levels);
     expect(units(tens)).toEqual([100, 50, 50]);
+  });
 
-    const big = layoutPile([...many("t1", 500, 20), ...crowd], TEAMS);
+  it("持ち分を超えた大きい額は、金のチップで見せる", () => {
+    // Act
+    const big = layoutPile([...many("t1", 500, 20), ...crowd()], TEAMS);
+
+    // Assert
     expect(units(big)).toEqual([5000, 5000]);
   });
 
-  it("4列からは奥の列を先に描く（手前の列が奥の列の上に重なる）", () => {
-    const check = (layout: PileLayout) => {
-      const { chips, columns } = layout;
-      if (columns.length <= 3) return;
-      // 奥の列（床より上に置いた列）がすべて、手前の列より先に並ぶ
-      const back = columns.map((column) => column.y > 0);
-      expect(back.indexOf(false)).toBe(back.lastIndexOf(true) + 1);
-      // チップも列の順に並ぶ（列の名前は、その列の最初の絵の名前から作る）
-      const firsts = columns.map((column) => chips.findIndex((each) => column.key.endsWith(`:${each.key}`)));
-      expect(firsts).toEqual(firsts.toSorted((a, b) => a - b));
-    };
-    // 2チームが 500 と 100 を1枚ずつ（4列）
-    const two = layoutPile([chip("t1", 500), chip("t1", 100), chip("t2", 500), chip("t2", 100)], TEAMS);
-    expect(two.columns).toHaveLength(4);
-    check(two);
-    fc.assert(fc.property(ChipsArb, (list) => check(layoutPile(withIds(list), TEAMS))));
+  it("返事待ちのチップは両替しない", () => {
+    // Act
+    const layout = layoutPile([...many("t1", 10, 10, true), ...crowd()], TEAMS);
+
+    // Assert
+    expect(layout.chips.filter((each) => each.team === 0 && each.denom === 10)).toHaveLength(10);
   });
 
-  it("いちばん多く賭けたチームの色の番号。賭けがないか、並んだら -1", () => {
-    expect(layoutPile([], TEAMS).lead).toBe(-1);
-    expect(layoutPile([chip("t2", 100), chip("t3", 50)], TEAMS).lead).toBe(1);
-    expect(layoutPile([chip("t2", 100), chip("t3", 100)], TEAMS).lead).toBe(-1);
-    expect(layoutPile([chip("t9", 500)], TEAMS).lead).toBe(-1);
+  /** 4列からは、奥の列（床より上に置いた列）がすべて手前の列より先に並び、チップも列の順に並ぶか。 */
+  function drawOrder({ chips, columns }: PileLayout) {
+    const back = columns.map((column) => column.y > 0);
+    // 列の名前は、その列の最初の絵の名前から作る
+    const firsts = columns.map((column) => chips.findIndex((each) => column.key.endsWith(`:${each.key}`)));
+    return {
+      backFirst: back.indexOf(false) === back.lastIndexOf(true) + 1,
+      chipsInColumnOrder: firsts.every((first, i) => i === 0 || first >= firsts[i - 1]!),
+    };
+  }
+
+  it("2チームが 500 と 100 を1枚ずつ置くと4列になり、奥の列を先に描く（手前の列が奥の列の上に重なる）", () => {
+    // Act
+    const layout = layoutPile(pile("t1 500", "t1 100", "t2 500", "t2 100"), TEAMS);
+
+    // Assert
+    expect(layout.columns).toHaveLength(4);
+    expect(drawOrder(layout)).toEqual({ backFirst: true, chipsInColumnOrder: true });
+  });
+
+  it("どの並びでも、4列からは奥の列を先に描く", () => {
+    fc.assert(
+      // Arrange: fast-check がチップの並びを作る（4列に満たないものは見ない）
+      fc.property(ChipsArb, (list) => {
+        // Act
+        const layout = layoutPile(withIds(list), TEAMS);
+
+        // Assert
+        fc.pre(layout.columns.length > 3);
+        expect(drawOrder(layout)).toEqual({ backFirst: true, chipsInColumnOrder: true });
+      }),
+    );
+  });
+
+  it.for([
+    { name: "賭けがない", chips: [] as string[], lead: -1 },
+    { name: "t2 がいちばん多い", chips: ["t2 100", "t3 50"], lead: 1 },
+    { name: "並んだ", chips: ["t2 100", "t3 100"], lead: -1 },
+    { name: "部屋にないチーム", chips: ["t9 500"], lead: -1 },
+  ])("いちばん多く賭けたチームの色の番号。賭けがないか、並んだら -1: $name", ({ chips, lead }) => {
+    // Act
+    const layout = layoutPile(pile(...chips), TEAMS);
+
+    // Assert
+    expect(layout.lead).toBe(lead);
   });
 
   it("飛んでくるチップの行き先は、山があれば最後の列のいちばん上、なければ最初のチップが立つ列の足もと", () => {
     fc.assert(
+      // Arrange: fast-check がチップの並びと、飛んでくるチップを作る
       fc.property(ChipsArb, fc.constantFrom(...TEAMS), fc.constantFrom(...CHIPS), (list, teamId, amount) => {
         const chips = withIds(list);
+
+        // Act
         const { columns, landing } = layoutPile(chips, TEAMS, teamId);
+
+        // Assert
         const last = columns.find((column) => column.teamId === teamId && column.last);
         // 山がなければ、チップを置いたあとの山で、そのチームの列が立つ場所
         const after = layoutPile([...chips, { opId: "new", teamId, amount, pending: true }], TEAMS);
@@ -231,13 +346,13 @@ describe("layoutPile", () => {
         expect(landing).toEqual(last ? { x: last.x, y: last.top } : { x: column.x, y: column.y });
       }),
     );
-    expect(layoutPile([chip("t1", 10)], TEAMS).landing).toBeUndefined();
   });
 
-  it("返事待ちのチップは両替しない", () => {
-    const crowd = TEAMS.slice(1).map((teamId) => chip(teamId, 10));
-    const pending = Array.from({ length: 10 }, () => chip("t1", 10, true));
-    const layout = layoutPile([...pending, ...crowd], TEAMS);
-    expect(layout.chips.filter((each) => each.team === 0 && each.denom === 10)).toHaveLength(10);
+  it("飛んでくるチップのチームを渡さなければ、行き先はない", () => {
+    // Act
+    const { landing } = layoutPile(pile("t1 10"), TEAMS);
+
+    // Assert
+    expect(landing).toBeUndefined();
   });
 });

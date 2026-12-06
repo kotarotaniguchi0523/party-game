@@ -47,37 +47,78 @@ const SIZES: Record<string, [width: number, height: number]> = {
 };
 
 describe("絵", () => {
-  it("src/assets の絵がどれも一覧にあり、大きさが書いてあるとおり", () => {
+  it("src/assets の絵がどれも一覧にある", () => {
+    // Act
     const files = readdirSync("src/assets").filter((file) => file.endsWith(".webp"));
+
+    // Assert
     expect(files.map((file) => basename(file, ".webp")).toSorted()).toEqual(Object.keys(SIZES).toSorted());
-    for (const [name, [width, height]] of Object.entries(SIZES)) {
-      expect({ name, ...webpSize(`src/assets/${name}.webp`) }).toEqual({ name, width, height });
-    }
+  });
+
+  it.for(Object.entries(SIZES))("絵の大きさが書いてあるとおり: %s", ([name, [width, height]]) => {
+    // Act
+    const size = webpSize(`src/assets/${name}.webp`);
+
+    // Assert
+    expect(size).toEqual({ width, height });
   });
 
   it("styles が指す絵が、どれも src/assets にある", () => {
+    // Arrange
     const css = readFileSync("src/styles/app.css", "utf8");
-    for (const [, name] of css.matchAll(/url\("\.\.\/assets\/([\w-]+)\.webp"\)/gu))
-      expect(SIZES).toHaveProperty([name!]);
+
+    // Act
+    const names = [...css.matchAll(/url\("\.\.\/assets\/([\w-]+)\.webp"\)/gu)].map(([, name]) => name!);
+
+    // Assert
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((name) => !Object.hasOwn(SIZES, name))).toEqual([]);
   });
 
-  it("斜めのチップの絵（元の SVG）の縦横の比が、置き方の計算（CHIP_SHAPE）と同じ", () => {
-    for (const denom of DENOMS) {
-      const svg = readFileSync(`assets-src/chip-${denom}-side.svg`, "utf8");
-      const [width, height] = /viewBox="([^"]+)"/u.exec(svg)![1]!.split(" ").slice(2).map(Number);
-      expect(height! / width!).toBeCloseTo(chipHeight(denom) / CHIP_SHAPE[denom].size, 3);
-    }
+  it.for(DENOMS)("斜めのチップ %i の絵（元の SVG）の縦横の比が、置き方の計算（CHIP_SHAPE）と同じ", (denom) => {
+    // Arrange
+    const svg = readFileSync(`assets-src/chip-${denom}-side.svg`, "utf8");
+
+    // Act
+    const [width, height] = /viewBox="([^"]+)"/u.exec(svg)![1]!.split(" ").slice(2).map(Number);
+
+    // Assert
+    expect(height! / width!).toBeCloseTo(chipHeight(denom) / CHIP_SHAPE[denom].size, 3);
   });
 
-  it("金貨: 柱の上の面の楕円の高さの半分が厚みのちょうど2枚分で、styles の --coin-face、--coin-thickness、1枚の比が同じ", () => {
-    expect(COIN_VIEW.face / 2).toBe(2 * COIN_VIEW.thickness);
+  it("金貨: 柱の上の面の楕円の高さの半分が、厚みのちょうど2枚分", () => {
+    // Act
+    const half = COIN_VIEW.face / 2;
+
+    // Assert
+    expect(half).toBe(2 * COIN_VIEW.thickness);
+  });
+
+  it.for([
+    { name: "--coin-face", ratio: [COIN_VIEW.face, COIN_VIEW.width] },
+    { name: "--coin-thickness", ratio: [COIN_VIEW.thickness, COIN_VIEW.width] },
+  ])("金貨: styles の $name の比が絵と同じ", ({ name, ratio }) => {
+    // Arrange
     const css = readFileSync("src/styles/app.css", "utf8");
-    const ratio = (name: string) =>
-      new RegExp(`${name}:\\s*calc\\(var\\(--coin\\) \\* (\\d+) / (\\d+)\\)`, "u").exec(css)!.slice(1).map(Number);
-    expect(ratio("--coin-face")).toEqual([COIN_VIEW.face, COIN_VIEW.width]);
-    expect(ratio("--coin-thickness")).toEqual([COIN_VIEW.thickness, COIN_VIEW.width]);
-    // 斜めから見た金貨1枚（.pile-coin と .hoard-coin）の縦横の比は coin-tilt の絵の比
+
+    // Act
+    const found = new RegExp(`${name}:\\s*calc\\(var\\(--coin\\) \\* (\\d+) / (\\d+)\\)`, "u")
+      .exec(css)!
+      .slice(1)
+      .map(Number);
+
+    // Assert
+    expect(found).toEqual(ratio);
+  });
+
+  it("金貨: 斜めから見た1枚（.pile-coin と .hoard-coin）の縦横の比は coin-tilt の絵の比", () => {
+    // Arrange
+    const css = readFileSync("src/styles/app.css", "utf8");
+
+    // Act
     const [, w, h] = /\.hoard-coin \{\s*aspect-ratio: (\d+) \/ (\d+);/u.exec(css)!.map(Number);
+
+    // Assert
     expect([w, h]).toEqual([COIN_VIEW.width, COIN_VIEW.face + COIN_VIEW.thickness]);
   });
 });
