@@ -47,6 +47,10 @@
     "reason": "つなぎ直せない（unreachable）のは、一度も局面が届かないまま切れたときだけで、そのときは次の局面がないかの確かめで同じく戻る（同じ動き）",
     "where": "src/client/room-link.ts:73:30 now === \"unreachable\" -> false"
   },
+  "19dvnazis6i": {
+    "reason": "決めていない見た目: 決まった形の山に手で置いた金貨の傾きと高さ（立てかけた金貨の傾きの向き、寝た金貨とチップの沈み）。置くものの種類と数、key、足もとの高さ、チップの傾きの順は test/coin-layout.test.ts で確かめる",
+    "where": "src/components/hoards.ts:22:30 -0.05 -> +0.05"
+  },
   "1axwxalt6yi": {
     "reason": "保存の形の版の文字。同じビルドの中では保存と機械が同じ文字を持つので、文字そのものは見えない。違う版の保存を戻さないことは room-core.test.ts（版に -old を付けた保存）で確かめる。前のビルドの保存との互換は、決まった文字を書く（変わったら落ちるだけの）テストを置かずに、版を上げる人が決める",
     "where": "src/server/room-machine.ts:168:14 \"1\" -> \"\""
@@ -78,6 +82,10 @@
   "1jqrtug2npo": {
     "reason": "決めていない見た目: 散らすものを自分の列の左と右のどちらから置くか（左右を入れ替えた絵）。左右に2つずつ、列から 0.35〜0.65 に置くことは test/chip-layout.test.ts で確かめる",
     "where": "src/client/chip-layout.ts:299:59 i % 4 < 2 -> i % 4 >= 2"
+  },
+  "1js78m95kz4": {
+    "reason": "決めていない見た目: 決まった形の山に手で置いた金貨の傾きと高さ（立てかけた金貨の傾きの向き、寝た金貨とチップの沈み）。置くものの種類と数、key、足もとの高さ、チップの傾きの順は test/coin-layout.test.ts で確かめる",
+    "where": "src/components/hoards.ts:42:48 -16 -> +16"
   },
   "1k1f6ky6qgv": {
     "reason": "接続元の IP がないときの数える鍵の名前が変わるだけ（どちらも1つの鍵にまとめる）",
@@ -119,9 +127,21 @@
     "reason": "開示の結果があるときは曲があり、曲の盤面は空でないので、盤面が空かの確かめは結果がないときにしか真にならない（同じ動き）",
     "where": "src/client/atoms.ts:251:19 words.length === 0 -> false"
   },
+  "1vlu3ai0joj": {
+    "reason": "決めていない見た目: 決まった形の山に手で置いた金貨の傾きと高さ（立てかけた金貨の傾きの向き、寝た金貨とチップの沈み）。置くものの種類と数、key、足もとの高さ、チップの傾きの順は test/coin-layout.test.ts で確かめる",
+    "where": "src/components/hoards.ts:48:30 -0.1 -> +0.1"
+  },
   "1wxm26mkzt2": {
     "reason": "最初の絵では below が 0 なので、割ると Infinity になり、Math.min で squeeze は 1 のまま（同じ動き）",
     "where": "src/client/chip-layout.ts:234:11 below > 0 -> below >= 0"
+  },
+  "1z04c8rhl57": {
+    "reason": "決めていない見た目: 決まった形の山に手で置いた金貨の傾きと高さ（立てかけた金貨の傾きの向き、寝た金貨とチップの沈み）。置くものの種類と数、key、足もとの高さ、チップの傾きの順は test/coin-layout.test.ts で確かめる",
+    "where": "src/components/hoards.ts:49:29 -0.05 -> +0.05"
+  },
+  "1zkuowjmlnf": {
+    "reason": "決めていない見た目: 決まった形の山に手で置いた金貨の傾きと高さ（立てかけた金貨の傾きの向き、寝た金貨とチップの沈み）。置くものの種類と数、key、足もとの高さ、チップの傾きの順は test/coin-layout.test.ts で確かめる",
+    "where": "src/components/hoards.ts:31:47 -20 -> +20"
   },
   "1zs71cpm6f3": {
     "reason": "Float32Array の範囲の外に書いても何も起きず、読む列は 1〜幅/10 の内側だけなので、範囲の確かめを変えても、隣の列の番号の符号を入れ替えても（足す厚みは左右同じ）、山は同じ（同じ動き）",
@@ -210,6 +230,10 @@
   "dx9ym5ht6p": {
     "reason": "道具の限界: ルームの機械はデータセットの組ごとに1回だけ作る（room-core の machines）ので、mutator は最初に機械を作ったテストだけが通ると見る。手で壊すと 51 のテストが落ちる",
     "where": "src/server/room-machine.ts:266:50 { deadline: null } -> {}"
+  },
+  "gcxmcet1cl": {
+    "reason": "決めていない見た目: 決まった形の山に手で置いた金貨の傾きと高さ（立てかけた金貨の傾きの向き、寝た金貨とチップの沈み）。置くものの種類と数、key、足もとの高さ、チップの傾きの順は test/coin-layout.test.ts で確かめる",
+    "where": "src/components/hoards.ts:21:46 -18 -> +18"
   },
   "i4j3c6pn5s": {
     "reason": "ping の印（pinged）を最初に立てても、見張りを掛けるのは何かが届いたあと（received が印を下ろす）か ping を送ったときだけ。待つもの（返事待ちのチップ、司会者の操作）は局面が届いたあとにしか生まれない（同じ動き）",

@@ -1,6 +1,9 @@
 /**
  * 決まった形の金貨の山（トップ、札の両脇、盤面の足もと、ロビー）。描くのは Dressing.tsx の Hoard。
  * 部品のファイルに部品でない値を置くと、開発中の差し替え（Fast Refresh）がそのファイルを読み込み直しにするので、ここに分けた。
+ *
+ * どの山も、置くものの key（x と y から作る）は山の中で重ならない。積んだチップは、下から 0 度、右（正）、左（負）の順に
+ * 互い違いに傾け、雑に積んだ山に見せる（test/coin-layout.test.ts で確かめる）。ほかの座標と傾きは、見た目で手で置いた数。
  */
 import type { HoardItem } from "../client/coin-layout";
 
@@ -19,7 +22,7 @@ export const TOP_HOARD: readonly HoardItem[] = [
   { kind: "coin", ...at(1.7, -0.05, 12) },
 ];
 
-/** トップの作る、入るの札の両脇の山（片側）: チップの山と金貨の柱。札の後ろから端だけがのぞく。 */
+/** トップの作る、入るの札の両脇の山（片側）: チップの山と金貨の柱、立てかけた金貨。札の後ろから端だけがのぞく。 */
 export const EDGE_HOARD: readonly HoardItem[] = [
   { ...CHIP_500, ...at(0.35, 0) },
   { ...CHIP_500, ...at(0.37, 0.21, 5) },
@@ -28,7 +31,7 @@ export const EDGE_HOARD: readonly HoardItem[] = [
   { kind: "coin", face: true, ...at(0.4, 1.1, -20) },
 ];
 
-/** 盤面の足もとの山（片側）: 金貨の柱と、チームの色のチップの山、寝た金貨。足もとは下の帯の後ろに隠れる（y が負）。 */
+/** 盤面の足もとの山（片側）: 金貨の柱と、チームの色のチップの山、寝た金貨と立てかけた金貨。どれも足もとは下の帯の後ろに隠れる（y が負）。 */
 export const FOOT_HOARD: readonly HoardItem[] = [
   { kind: "pillar", n: 12, ...at(0.25, -0.4) },
   { ...CHIP_500, ...at(0.95, -0.5) },

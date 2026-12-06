@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { CHIP_SHAPE, chipHeight, round } from "../src/client/chip-layout";
 import type { Denom } from "../src/client/chip-layout";
 import { HOARD_MAX, layoutHoard, pillarHeight } from "../src/client/coin-layout";
-import type { Hoard } from "../src/client/coin-layout";
+import type { Hoard, HoardItem } from "../src/client/coin-layout";
 import { EDGE_HOARD, FOOT_HOARD, LOBBY_HOARD, TOP_HOARD } from "../src/components/hoards";
 import { expectFills } from "./fixtures";
 
@@ -276,6 +276,57 @@ describe("金貨の山の形（layoutHoard の説明 1〜4）", () => {
       expect(Math.min(...hoard.items.filter((item) => item.kind !== "chip").map((item) => item.z))).toBeGreaterThan(
         -0.15,
       );
+    },
+  );
+});
+
+describe("決まった形の山（hoards.ts）", () => {
+  const HOARDS = { TOP_HOARD, EDGE_HOARD, FOOT_HOARD, LOBBY_HOARD };
+  const kinds = (items: readonly HoardItem[]) => ({
+    pillars: items.filter((item) => item.kind === "pillar").length,
+    lying: items.filter((item) => item.kind === "coin" && item.face !== true).length,
+    standing: items.filter((item) => item.kind === "coin" && item.face === true).length,
+    chips: items.flatMap((item) => (item.kind === "chip" ? [item.denom] : [])),
+  });
+
+  it.for(Object.entries(HOARDS))("%s: 置くものがあり、key は山の中で重ならない", ([, items]) => {
+    // Act
+    const keys = items.map((item) => item.key);
+
+    // Assert
+    expect(keys.length).toBeGreaterThan(0);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it.for([
+    ["TOP_HOARD", { pillars: 2, lying: 1, standing: 1, chips: [] }],
+    ["EDGE_HOARD", { pillars: 1, lying: 0, standing: 1, chips: [500, 500, 500] }],
+    ["FOOT_HOARD", { pillars: 2, lying: 1, standing: 1, chips: [500, 500, 500] }],
+    ["LOBBY_HOARD", { pillars: 1, lying: 1, standing: 0, chips: [50, 100, 500] }],
+  ] as const)("%s に置くもの（hoards.ts の説明のとおり）", ([name, expected]) => {
+    // Act
+    const found = kinds(HOARDS[name]);
+
+    // Assert
+    expect(found).toEqual(expected);
+  });
+
+  it("盤面の足もとの山は、どれも足もとを下の帯の後ろに隠す（y が負）", () => {
+    // Act
+    const feet = FOOT_HOARD.map((item) => item.y);
+
+    // Assert
+    expect(feet.every((y) => y < 0)).toBe(true);
+  });
+
+  it.for(["EDGE_HOARD", "FOOT_HOARD", "LOBBY_HOARD"] as const)(
+    "%s: 積んだチップは、下から 0 度、右、左の順に互い違いに傾ける",
+    (name) => {
+      // Act
+      const tilts = HOARDS[name].flatMap((item) => (item.kind === "chip" ? [Math.sign(item.rotation)] : []));
+
+      // Assert
+      expect(tilts).toEqual([0, 1, -1]);
     },
   );
 });
