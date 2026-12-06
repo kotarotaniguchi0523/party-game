@@ -7,6 +7,12 @@
  * 3. 山が大きいときは、手前にチームの色のチップを積む（いちばん大きい山は2つ）。
  * 4. 大きさ（level）が大きいほど、柱が高く、散らばりが広い。
  *
+ * 数と揺らぎの幅（test/coin-layout.test.ts で確かめる。見た目で決めた数）:
+ * - 柱は大きさ 1〜2 で2本、3 からは3本。端から 0.15、0.66 ずつ（±0.05）。金貨は大きさ × 6 枚を奥から 24% ずつ減らし、±15%。
+ * - 傾いた山は大きさと同じ数。柱の内側から 0.42 ずつ（+0〜0.1）、金貨 2〜5 枚を 14〜40 度。
+ * - 金貨は 2 + 大きさ × 3 枚で、4枚に1枚を立てかける。端から 0.2 から傾いた山の先 0.5 まで、寝た金貨は ±18 度、立てかけた金貨は ±25 度。
+ * - チップの山は大きさ 2〜3 で1つ（100）、4 からは2つ（500）。チップは縁の厚みずつ積み、±0.04、±4 度だけ揺らす。
+ *
  * 長さの単位は金貨の直径。x は端から内へ（金貨の真ん中）、y は山の足もとから上へ。
  */
 import { CHIP_SHAPE, chipHeight, noise, round } from "./chip-layout";
@@ -44,9 +50,10 @@ export function layoutHoard(seed: string, level: number): Hoard {
   const pillars = Math.min(3, 1 + Math.ceil(size / 2));
   const depth = [0.3, 0.12, 0.24];
   for (let i = 0; i < pillars; i++) {
-    const [a, b] = rnd(`p${i}`);
+    const key = `p${i}`;
+    const [a, b] = rnd(key);
     items.push({
-      key: `p${i}`,
+      key,
       kind: "pillar",
       n: Math.max(3, Math.round(size * 6 * (1 - i * 0.24) * (0.85 + 0.3 * a))),
       x: round(0.15 + i * 0.66 + (b - 0.5) * 0.1),
@@ -59,9 +66,10 @@ export function layoutHoard(seed: string, level: number): Hoard {
 
   // 2. 崩れて傾いた低い山と、散らばった金貨
   for (let i = 0; i < size; i++) {
-    const [a, b] = rnd(`s${i}`);
+    const key = `s${i}`;
+    const [a, b] = rnd(key);
     items.push({
-      key: `s${i}`,
+      key,
       kind: "pillar",
       n: 2 + Math.floor(a * 4),
       x: round(inner + i * 0.42 + b * 0.1),
@@ -72,11 +80,12 @@ export function layoutHoard(seed: string, level: number): Hoard {
   }
   const spread = inner + size * 0.42 + 0.5;
   for (let i = 0; i < 2 + size * 3; i++) {
-    const [a, b] = rnd(`c${i}`);
+    const key = `c${i}`;
+    const [a, b] = rnd(key);
     const face = i % 4 === 3;
     const y = round(face ? 0.02 : -0.06 + 0.14 * b);
     items.push({
-      key: `c${i}`,
+      key,
       kind: "coin",
       face,
       x: round(0.2 + a * (spread - 0.2)),
@@ -95,9 +104,10 @@ export function layoutHoard(seed: string, level: number): Hoard {
     const [a] = rnd(`chips${stack}`);
     const x = round(stack === 0 ? 0.45 + a * 0.3 : inner - 0.2 + a * 0.3);
     for (let i = 0; i < size + 1 - stack * 2; i++) {
-      const [, turn] = rnd(`k${stack}:${i}`);
+      const key = `k${stack}:${i}`;
+      const [, turn] = rnd(key);
       items.push({
-        key: `k${stack}:${i}`,
+        key,
         kind: "chip",
         denom,
         w,

@@ -1,6 +1,15 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
-import { CARD_BUDGET, CHIP_SHAPE, FACE_RATIO, layoutPile, LOOSE_DROP, SHOWN } from "../src/client/chip-layout";
+import {
+  CARD_BUDGET,
+  CHIP_SHAPE,
+  chipHeight,
+  FACE_RATIO,
+  layoutPile,
+  LOOSE_DROP,
+  noise,
+  SHOWN,
+} from "../src/client/chip-layout";
 import type { PileChip, PileLayout } from "../src/client/chip-layout";
 import { CHIPS } from "../src/shared/rules";
 
@@ -421,5 +430,193 @@ describe("layoutPile", () => {
 
     // Assert
     expect(landing).toBeUndefined();
+  });
+});
+
+/** 列の大きさ（5000 のチップの直径 × 縮め方）から、縮め方を読む。 */
+const scaleOf = (layout: PileLayout) => layout.columns[0]!.w / CHIP_SHAPE[5000].size;
+/** 1チームが 500 を10枚（両替して 5000 の金のチップになり、2列に分かれる）。チームの名前で揺らぎが変わる。 */
+const towers = (count: number) =>
+  Array.from({ length: count }, (_, index) => {
+    const teamId = `w${index}`;
+    return { teamId, layout: layoutPile(many(teamId, 500, 10), [teamId]) };
+  });
+/** 値が [low, high] に収まり、両端の `margin` の近くまで届く。 */
+function expectFills(values: number[], low: number, high: number, margin: number) {
+  expect(Math.min(...values)).toBeGreaterThanOrEqual(low - 1e-9);
+  expect(Math.max(...values)).toBeLessThanOrEqual(high + 1e-9);
+  expect(Math.min(...values)).toBeLessThan(low + margin);
+  expect(Math.max(...values)).toBeGreaterThan(high - margin);
+}
+
+describe("揺らぎ（noise）", () => {
+  it.for([
+    ["", 0x81_1c_9d_c5],
+    ["a", 0xe4_0c_29_2c],
+    ["foobar", 0xbf_9c_f9_68],
+  ] as const)("%j の FNV-1a（32 ビット）の下と上の 16 ビットを 0〜1 にする", ([text, hash]) => {
+    // Act
+    const values = noise(text);
+
+    // Assert
+    expect(values).toEqual([(hash % 0x1_00_00) / 0xff_ff, Math.floor(hash / 0x1_00_00) / 0xff_ff]);
+  });
+});
+
+describe("チップの山の揺らぎと散らすもの（layoutPile の説明 4〜6）", () => {
+  it("どの揺らぎでも、列とチップは並べてよい幅（カードの幅と左右のはみ出し）に収まり、端まで使う", () => {
+    // Act
+    const reach = towers(2000).flatMap(({ layout }) => layout.chips.map((chip) => Math.abs(chip.x) + chip.w / 2));
+
+    // Assert
+    expect(Math.max(...reach)).toBeLessThanOrEqual(CARD_BUDGET.width / 2);
+    expect(Math.max(...reach)).toBeGreaterThan(CARD_BUDGET.width / 2 - 0.005);
+  });
+
+  it("チップは列の位置から横に ±0.05、傾きは ±5 度まで揺らし、その幅を使い切る", () => {
+    // Act: 1チームが 10 を8枚ずつ（1列）。チームの名前を変えて揺らぎを変える
+    const layouts = Array.from({ length: 200 }, (_, index) => layoutPile(many(`j${index}`, 10, 8), [`j${index}`]));
+    const offsets = layouts.flatMap((layout) => layout.chips.map((chip) => chip.x - layout.columns[0]!.x));
+    const tilts = layouts.flatMap((layout) => layout.chips.map((chip) => chip.rotation));
+
+    // Assert
+    expectFills(offsets, -0.05 - 0.001, 0.05 + 0.001, 0.005);
+    expectFills(tilts, -5, 5, 0.3);
+  });
+
+  it("列が増えてチップを縮めても、揺らぎの幅はチップと同じ割合で縮む", () => {
+    // Act: 8チームが 10 を1枚ずつ（8列、0.6 倍）
+    const layouts = Array.from({ length: 100 }, (_, index) =>
+      layoutPile(
+        TEAMS.map((teamId) => ({ opId: `z${index}-${teamId}`, teamId, amount: 10, pending: false })),
+        TEAMS,
+      ),
+    );
+    const offsets = layouts.flatMap((layout) =>
+      layout.chips.map(
+        (chip) => (chip.x - layout.columns.find((column) => column.team === chip.team)!.x) / scaleOf(layout),
+      ),
+    );
+
+    // Assert
+    expectFills(offsets, -0.05 - 0.003, 0.05 + 0.003, 0.01);
+  });
+
+  it.for([4, 8])("%i 列の奥の列は、床からチップと同じ割合で縮めた高さ（0.3 × 縮め方）に立てる", (n) => {
+    // Act
+    const layout = layoutPile(
+      TEAMS.slice(0, n).map((teamId) => ({ opId: `d-${teamId}`, teamId, amount: 10, pending: false })),
+      TEAMS,
+    );
+
+    // Assert
+    const back = layout.columns.filter((_, i) => i < n / 2);
+
+    expect(back.map((column) => column.y / scaleOf(layout))).toEqual(back.map(() => expect.closeTo(0.3, 2)));
+    expect(layout.columns.slice(n / 2).map((column) => column.y)).toEqual(back.map(() => 0));
+  });
+
+  it("列のいちばん上の端（次のチップの目印）は、列のいちばん上の絵の上の端。詰めて積んだ列でも同じ", () => {
+    // Act: 1チームが 500 を40枚（両替して金のチップが3列に詰まる）と、ほかの並び
+    const layouts = [layoutPile(many("t1", 500, 40), ["t1"]), layoutPile(many("t1", 100, 30), ["t1"])];
+    const gaps = layouts.flatMap(({ chips, columns }) =>
+      columns.map((column) => {
+        const own = chips.filter(
+          (chip) =>
+            chip.team === column.team &&
+            Math.abs(chip.x - column.x) ===
+              Math.min(...columns.filter((each) => each.team === column.team).map((each) => Math.abs(chip.x - each.x))),
+        );
+        return column.top - Math.max(...own.map((chip) => chip.y + chip.h));
+      }),
+    );
+
+    // Assert
+    expect(gaps.every((gap) => Math.abs(gap) <= 0.002)).toBe(true);
+  });
+
+  describe("足もとに散らすもの", () => {
+    it("寝かせたチップは 100 のチップの大きさ、金貨はその 0.9 倍。どちらも山と同じ割合で縮める", () => {
+      // Act: 4チームが 1000 ずつ（8列、0.6 倍）
+      const layout = layoutPile(
+        TEAMS.slice(0, 4).flatMap((teamId) => many(teamId, 500, 2)),
+        TEAMS,
+      );
+      const scale = scaleOf(layout);
+
+      // Assert
+      const chips = layout.loose.flatMap((item) => (item.kind === "chip" ? [item] : []));
+      const coins = layout.loose.filter((item) => item.kind === "coin");
+
+      expect(scale).toBeCloseTo(0.6, 2);
+      expect(chips.map((item) => [item.w, item.h])).toEqual(
+        chips.map(() => [expect.closeTo(CHIP_SHAPE[100].size * scale, 2), expect.closeTo(chipHeight(100, scale), 2)]),
+      );
+      expect(coins.map((item) => item.w)).toEqual(coins.map(() => expect.closeTo(0.9 * scale, 2)));
+      expect(chips).toHaveLength(4);
+      expect(coins).toHaveLength(4);
+    });
+
+    it.for([
+      [2000, 4],
+      [5000, 6],
+    ] as const)("%i 賭けたチームの %i つは、列の左右の両方に2つ以上ずつ散らす（片側に寄せない）", ([stake, count]) => {
+      // Act
+      const sides = Array.from({ length: 50 }, (_, index) => {
+        const teamId = `s${index}`;
+        const { columns, loose } = layoutPile(many(teamId, 500, stake / 500), [teamId]);
+        const home = columns[0]!.x;
+        return [
+          loose.filter((item) => item.x > home).length,
+          loose.filter((item) => item.x < home).length,
+          loose.length,
+        ];
+      });
+
+      // Assert
+      expect(sides.every(([right, left, total]) => total === count && right! >= 2 && left! >= 2)).toBe(true);
+    });
+
+    it("散らすものは、列から 0.35〜0.65 離して置き、カードの端からはみ出す分だけ端に沿わせる", () => {
+      // Act
+      const items = towers(300).flatMap(({ layout }) => {
+        const home = layout.columns[0]!.x;
+        return layout.loose.map((item) => ({ item, distance: Math.abs(item.x - home) }));
+      });
+      const edge = (item: (typeof items)[number]["item"]) => CARD_BUDGET.width / 2 - item.w / 2 - 0.002;
+      const clamped = items.filter(({ item }) => Math.abs(Math.abs(item.x) - edge(item)) <= 0.001);
+      const free = items.filter(({ item }) => Math.abs(Math.abs(item.x) - edge(item)) > 0.001);
+
+      // Assert
+      expect(clamped.length).toBeGreaterThan(0);
+
+      expectFills(
+        free.map(({ distance }) => distance),
+        0.35 - 0.001,
+        0.65 + 0.001,
+        0.01,
+      );
+
+      expect(items.every(({ item }) => Math.abs(item.x) <= edge(item) + 0.001)).toBe(true);
+    });
+
+    it("散らすものは ±20 度傾け、床から 0〜0.2 の深さに置く", () => {
+      // Act
+      const items = towers(300).flatMap(({ layout }) => layout.loose);
+
+      // Assert
+      expectFills(
+        items.map((item) => item.rotation),
+        -20,
+        20,
+        1,
+      );
+      expectFills(
+        items.map((item) => item.y),
+        -LOOSE_DROP,
+        0,
+        0.01,
+      );
+    });
   });
 });

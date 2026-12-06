@@ -387,6 +387,8 @@ export default defineConfig({
         rules: {
           // expect(値, 何を確かめているか) の2つ目の引数は、ループの中でどの入力が落ちたかを出すために使う
           "vitest/valid-expect": ["error", { maxArgs: 2 }],
+          // 範囲を確かめる手助け（expectFills）の中で expect を呼ぶ
+          "vitest/expect-expect": ["error", { assertFunctionNames: ["expect", "expectFills"] }],
           "vitest/padding-around-all": "error",
           "vitest/padding-around-expect-groups": "error",
           // メッセージと保存は JSON を通り、undefined のプロパティが消える。toStrictEqual は undefined のプロパティの有無まで比べ、同じ値で落ちる

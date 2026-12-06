@@ -9,8 +9,12 @@
  * 3. 列は下から埋め、段数に達したら隣の列へ移る。置き足しても前のチップは動かない（両替と列が増えたときだけ動く）。
  * 4. 列はチームの並び順に、カードの左下の角から右下の角まで散らして立てる（カードの横の辺から少しはみ出す）。
  *    4列からは奥と手前に互い違いに置き、チップを小さくして、8チームでもカードの幅に収める（少し重なる）。
- * 5. チームの賭けが 1000 以上になったら、足もとに寝かせたチップと金貨を散らす（飾り。額には数えない）。
- * 6. 位置と傾きの小さな揺らぎは opId（散らすものはチーム）から決める。同じ入力なら、いつも同じ置き方になる。
+ *    奥の列は床から DEPTH だけ上に立てる。縮めたときは、チップの大きさも奥の高さも揺らぎの幅も同じ割合で縮める。
+ * 5. チームの賭けが 1000 以上になったら、足もとに寝かせたチップと金貨を散らす（飾り。額には数えない）。寝かせたチップは
+ *    100 のチップ、金貨はその 0.9 倍の大きさ。チームの最初の列から 0.35〜0.65 離して左右に2つずつ置き、カードの端から
+ *    はみ出す分だけ端に沿わせる。
+ * 6. 位置と傾きの小さな揺らぎは opId（散らすものはチーム）から決める（FNV-1a）。同じ入力なら、いつも同じ置き方になる。
+ *    チップは列から横に ±JITTER_X、傾きは ±JITTER_DEG、散らすものは ±20 度まで揺らす。
  * 7. 飛んでくるチップの行き先として、指定したチームの次のチップが積まれる場所を返す。まだ山がなければ、
  *    そのチームのチップを1枚置いたときに立つ列の足もと（置いたあとに山が現れる場所）。
  *
@@ -282,14 +286,15 @@ export function layoutPile(chips: readonly PileChip[], teamIds: readonly string[
   for (const [j, stack] of stacks.entries()) if (!firstColumn.has(stack.teamId)) firstColumn.set(stack.teamId, j);
   for (const [t, teamId] of teams.entries()) {
     const count = LOOSE_AT.filter((at) => stakes[t]! >= at).length;
-    const home = xOf(firstColumn.get(teamId) ?? -1);
+    const home = xOf(firstColumn.get(teamId)!);
     for (let i = 0; i < count * 2; i++) {
-      const [a, b] = noise(`${teamId}:loose${i}`);
+      const key = `${teamId}:loose${i}`;
+      const [a, b] = noise(key);
       const chip = i % 2 === 0;
       const size = (chip ? CHIP_SHAPE[100].size : 0.9) * scale;
       const reach = CARD_BUDGET.width / 2 - size / 2 - 0.002;
       const item = {
-        key: `${teamId}:loose${i}`,
+        key,
         team: colourOf(teamId),
         x: round(Math.max(-reach, Math.min(reach, home + (i % 4 < 2 ? 1 : -1) * (0.35 + 0.3 * a) * scale))),
         y: round(-LOOSE_DROP * b),
