@@ -64,7 +64,7 @@
     "where": "src/client/atoms.ts:352:31 ops.some((op) => op.opId === opId) -> true"
   },
   "1d4axhkr2qn": {
-    "reason": "Float32Array の範囲の外に書いても何も起きず、読む列は 1〜幅/10 の内側だけなので、範囲の確かめを変えても、隣の列の番号の符号を入れ替えても（足す厚みは左右同じ）、山は同じ（同じ動き）",
+    "reason": "Float32Array の範囲の外に書いても何も起きず、読む列は x を 8〜幅-8 に収めたあとの 1〜幅/10 だけ（0 番と、いちばん右の列は読まない）。範囲の確かめを外しても、ゆるめても、山は同じ（同じ動き）",
     "where": "src/client/effects/hit.ts:184:35 column + offset < heap.length -> column + offset <= heap.length"
   },
   "1h2r89iv4jk": {
@@ -76,7 +76,7 @@
     "where": "src/client/atoms.ts:306:3 before.demo || after.demo -> (before.demo && after.demo)"
   },
   "1j9ze203fnm": {
-    "reason": "Float32Array の範囲の外に書いても何も起きず、読む列は 1〜幅/10 の内側だけなので、範囲の確かめを変えても、隣の列の番号の符号を入れ替えても（足す厚みは左右同じ）、山は同じ（同じ動き）",
+    "reason": "Float32Array の範囲の外に書いても何も起きず、読む列は x を 8〜幅-8 に収めたあとの 1〜幅/10 だけ（0 番と、いちばん右の列は読まない）。範囲の確かめを外しても、ゆるめても、山は同じ（同じ動き）",
     "where": "src/client/effects/hit.ts:184:11 column + offset >= 0 -> true"
   },
   "1jqrtug2npo": {
@@ -144,7 +144,7 @@
     "where": "src/components/hoards.ts:31:47 -20 -> +20"
   },
   "1zs71cpm6f3": {
-    "reason": "Float32Array の範囲の外に書いても何も起きず、読む列は 1〜幅/10 の内側だけなので、範囲の確かめを変えても、隣の列の番号の符号を入れ替えても（足す厚みは左右同じ）、山は同じ（同じ動き）",
+    "reason": "Float32Array の範囲の外に書いても何も起きず、読む列は x を 8〜幅-8 に収めたあとの 1〜幅/10 だけ（0 番と、いちばん右の列は読まない）。範囲の確かめを外しても、ゆるめても、山は同じ（同じ動き）",
     "where": "src/client/effects/hit.ts:184:11 column + offset >= 0 -> column + offset > 0"
   },
   "21py1i6kfw4": {
@@ -162,10 +162,6 @@
   "248viru1x01": {
     "reason": "開示の演出は revealed のときにしか見ず、開示に入るときは流した曲の数がいつも1つ増えて演出の曲が決め直されるので、開示の外で消すか、局面の種類も比べるかは見えない（同じ動き）",
     "where": "src/client/atoms.ts:378:27 before.phase !== \"revealed\" -> false"
-  },
-  "27jbt38eoa": {
-    "reason": "Float32Array の範囲の外に書いても何も起きず、読む列は 1〜幅/10 の内側だけなので、範囲の確かめを変えても、隣の列の番号の符号を入れ替えても（足す厚みは左右同じ）、山は同じ（同じ動き）",
-    "where": "src/client/effects/hit.ts:184:11 column + offset -> column - offset"
   },
   "27ndohqjq3h": {
     "reason": "決めていない見た目: チップの山の位置の揺らぎの種の文字。空にすると2つの山が同じ揺らぎを使うが、どちらも決めた範囲（端から 0.45〜0.75、柱の内側の 0.2 手前から 0.3）に収まる",
@@ -220,7 +216,7 @@
     "where": "src/server/common.server.ts:56:10 origin !== null -> true"
   },
   "9tjji18ypi": {
-    "reason": "Float32Array の範囲の外に書いても何も起きず、読む列は 1〜幅/10 の内側だけなので、範囲の確かめを変えても、隣の列の番号の符号を入れ替えても（足す厚みは左右同じ）、山は同じ（同じ動き）",
+    "reason": "Float32Array の範囲の外に書いても何も起きず、読む列は x を 8〜幅-8 に収めたあとの 1〜幅/10 だけ（0 番と、いちばん右の列は読まない）。範囲の確かめを外しても、ゆるめても、山は同じ（同じ動き）",
     "where": "src/client/effects/hit.ts:184:35 column + offset < heap.length -> true"
   },
   "9xe7xd8wt6": {
@@ -240,7 +236,7 @@
     "where": "src/client/room-link.ts:81:16 false -> true"
   },
   "irhmkdj9yg": {
-    "reason": "Float32Array の範囲の外に書いても何も起きず、読む列は 1〜幅/10 の内側だけなので、範囲の確かめを変えても、隣の列の番号の符号を入れ替えても（足す厚みは左右同じ）、山は同じ（同じ動き）",
+    "reason": "Float32Array の範囲の外に書いても何も起きず、読む列は x を 8〜幅-8 に収めたあとの 1〜幅/10 だけ（0 番と、いちばん右の列は読まない）。範囲の確かめを外しても、ゆるめても、山は同じ（同じ動き）",
     "where": "src/client/effects/hit.ts:184:11 column + offset >= 0 && column + offset < heap.length -> true"
   },
   "kgr3phle9g": {
@@ -260,7 +256,7 @@
     "where": "src/client/atoms.ts:368:15 lost.length > 0 -> true"
   },
   "rw38pchfub": {
-    "reason": "Float32Array の範囲の外に書いても何も起きず、読む列は 1〜幅/10 の内側だけなので、範囲の確かめを変えても、隣の列の番号の符号を入れ替えても（足す厚みは左右同じ）、山は同じ（同じ動き）",
+    "reason": "Float32Array の範囲の外に書いても何も起きず、読む列は x を 8〜幅-8 に収めたあとの 1〜幅/10 だけ（0 番と、いちばん右の列は読まない）。範囲の確かめを外しても、ゆるめても、山は同じ（同じ動き）",
     "where": "src/client/effects/hit.ts:184:11 column + offset >= 0 && column + offset < heap.length -> (column + offset >= 0 || column + offset < heap.length)"
   },
   "s2vjvign0h": {
@@ -274,10 +270,6 @@
   "ubdd4xcor3": {
     "reason": "待つものがなくなるのは、返事が届いたとき（received の中）だけで、そこで見張りを先に外している。外す側の枝を消しても、外したあとに呼ぶだけ（同じ動き）",
     "where": "src/client/room-link.ts:95:7 unset(); -> ;"
-  },
-  "vob8m18tyx": {
-    "reason": "Float32Array の範囲の外に書いても何も起きず、読む列は 1〜幅/10 の内側だけなので、範囲の確かめを変えても、隣の列の番号の符号を入れ替えても（足す厚みは左右同じ）、山は同じ（同じ動き）",
-    "where": "src/client/effects/hit.ts:184:71 column + offset -> column - offset"
   },
   "wlozw3nqzf": {
     "reason": "決めていない見た目: 紙吹雪の揺れと、粒の回る向き。始めの角度の乱数が一周（回るほうは半周）の幅なので、逆に進めると同じ見た目の逆回し。進む速さは test/celebration.test.ts で確かめる",

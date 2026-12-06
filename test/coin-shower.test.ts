@@ -413,32 +413,39 @@ describe("当たりの演出（coinShower）", () => {
       expect(touches.every(([edge, next]) => (edge === 8 ? next! > 8 : next! < WIDTH - 8))).toBe(true);
     });
 
-    it("寝かせたコインは、その列に 4px、隣の列に 2px、その隣に 1px の厚みを足し、次のコインはその上に寝る（列は 10px ごと）", () => {
-      // Arrange
-      const { heap, flying, until } = shower({ tier: "jackpot", origins: [{ x: 200, y: 700 }], ceiling: 650 });
+    it.for([
+      ["真ん中", 200],
+      ["左の端の近く", 30],
+      ["右の端の近く", WIDTH - 30],
+    ] as const)(
+      "%s: 寝かせたコインは、その列に 4px、隣の列に 2px、その隣に 1px の厚みを足し、次のコインはその上に寝る（列は 10px ごと）",
+      ([, x]) => {
+        // Arrange
+        const { heap, flying, until } = shower({ tier: "jackpot", origins: [{ x, y: 700 }], ceiling: 650 });
 
-      // Act
-      until(() => flying.particleChildren.length === 0);
+        // Act
+        until(() => flying.particleChildren.length === 0);
 
-      // Assert
-      const piled = Array.from({ length: Math.ceil(WIDTH / 10) + 1 }, () => 0);
-      const rests = heap.particleChildren.map((coin) => {
-        const column = Math.round(coin.x / 10);
-        const rest = FLOOR - piled[column]!;
-        for (const [offset, depth] of [
-          [0, 4],
-          [-1, 2],
-          [1, 2],
-          [-2, 1],
-          [2, 1],
-        ] as const) {
-          if (column + offset >= 0 && column + offset < piled.length) piled[column + offset]! += depth;
-        }
-        return [coin.y, rest];
-      });
+        // Assert
+        const piled = Array.from({ length: Math.ceil(WIDTH / 10) + 1 }, () => 0);
+        const rests = heap.particleChildren.map((coin) => {
+          const column = Math.round(coin.x / 10);
+          const rest = FLOOR - piled[column]!;
+          for (const [offset, depth] of [
+            [0, 4],
+            [-1, 2],
+            [1, 2],
+            [-2, 1],
+            [2, 1],
+          ] as const) {
+            if (column + offset >= 0 && column + offset < piled.length) piled[column + offset]! += depth;
+          }
+          return [coin.y, rest];
+        });
 
-      expect(rests.every(([y, rest]) => y === rest)).toBe(true);
-    });
+        expect(rests.every(([y, rest]) => y === rest)).toBe(true);
+      },
+    );
   });
 
   describe("残高へ流れ込む", () => {
