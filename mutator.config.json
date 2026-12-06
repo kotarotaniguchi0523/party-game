@@ -16,7 +16,7 @@
     "src/client/effects/stage.ts",
     "src/client/effects/flight.ts",
     "src/client/effects/sound.ts",
-    "src/components/clock.ts",
-    "src/components/hoards.ts"
-  ]
+    "src/components/clock.ts"
+  ],
+  "vitestConfig": "vitest.oracle.config.ts"
 }
