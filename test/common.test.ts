@@ -28,6 +28,18 @@ describe("サーバー関数の手前の制限", () => {
     expect(rejected).toBe(status);
   });
 
+  it("GET は Content-Length がなくても通す（大きさを見るのは POST だけ）", async () => {
+    // Arrange
+    const env = envWith(new FakeRateLimiter({ allowance: 1 }));
+    const request = new Request("https://example.com/_serverFn/x", { method: "GET" });
+
+    // Act
+    const rejected = await serverFnRejection(request, env, log);
+
+    // Assert
+    expect(rejected).toBeUndefined();
+  });
+
   it("同じ接続元の IP からの連打は 429", async () => {
     // Arrange
     const env = envWith(new FakeRateLimiter({ allowance: 1 }));
@@ -81,6 +93,8 @@ describe("応答", () => {
     // Assert
     expect(Object.fromEntries(res.headers)).toMatchObject({
       "x-request-id": "ray-1",
+      // HTTPS だけで来るように、180日
+      "strict-transport-security": "max-age=15552000; includeSubDomains",
       "x-content-type-options": "nosniff",
       "x-frame-options": "SAMEORIGIN",
       "referrer-policy": "strict-origin-when-cross-origin",

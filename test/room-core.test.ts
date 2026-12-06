@@ -662,6 +662,30 @@ describe("1曲の流れ", () => {
     expect(core.view().bets.map((b) => b.opId)).toEqual(["a:1"]);
   });
 
+  it("ほかのチームのチップが先に置かれていても、外したチップのチームと、そのチームの残高を知らせる", () => {
+    // Arrange: ボブ（t2）が先に置き、アリス（t1）があとから置いた
+    const { core, alice, bob } = bettingRoom();
+    core.handle(bob, place("b:1", "a-tears", 50));
+    core.handle(alice, place("a:1", "a-summer", 100));
+
+    // Act
+    const out = core.handle(alice, undoChip("a:2", "a:1"));
+
+    // Assert
+    expect(out).toEqual([
+      {
+        to: "all",
+        message: {
+          type: "bet.applied",
+          op: { kind: "undo", opId: "a:2", target: "a:1" },
+          teamId: "t1",
+          coins: 1000,
+          demo: false,
+        },
+      },
+    ]);
+  });
+
   it("外したチップはもう外せない（invalid）", () => {
     // Arrange
     const { core, alice } = twoChips();
@@ -995,6 +1019,48 @@ describe("1曲の流れ", () => {
   });
 });
 
+describe("流した曲は歌手ごとに覚える（本物のデータセット）", () => {
+  // 曲の ID はデータセットの中でだけ重ならない（src/data の2つは、どちらも s001 から始まる）。
+  // ほかの歌手の同じ ID の曲は、まだ流していない曲として出せる
+
+  /** 1人目の歌手で、2人目の歌手にも同じ ID がある曲を開示まで流したルーム。 */
+  function playedSharedId() {
+    const sets = sampleDatasets();
+    const [first, second] = sets;
+    const shared = first!.songs.find((song) => second!.songs.some((other) => other.id === song.id))!;
+    const room = startedRoom(DEFAULT_SETTINGS, first!.artist.id, sets);
+    playSong(room, shared.id);
+    return { ...room, first: first!.artist.id, second: second!.artist.id, songId: shared.id };
+  }
+
+  it("歌手を替えれば、流した曲と同じ ID の曲を出せる", () => {
+    // Arrange
+    const { core, go, second, songId } = playedSharedId();
+    go({ kind: "changeArtist", artistId: second });
+
+    // Act
+    const out = go({ kind: "showTitle", songId });
+
+    // Assert
+    expect(out.at(-1)!.message).toEqual({ type: "admin.accepted" });
+    expect(core.view()).toMatchObject({ phase: "titleShown", artistId: second, songId });
+  });
+
+  it("流した歌手に戻せば、その曲はもう出せない", () => {
+    // Arrange
+    const { core, go, first, second, songId } = playedSharedId();
+    go({ kind: "changeArtist", artistId: second });
+    go({ kind: "changeArtist", artistId: first });
+
+    // Act
+    const out = go({ kind: "showTitle", songId });
+
+    // Assert
+    expect(out.at(-1)!.message).toMatchObject({ type: "admin.rejected", reason: "invalid" });
+    expect(core.view()).toMatchObject({ phase: "waiting", artistId: first });
+  });
+});
+
 describe("最終結果ともう一度", () => {
   /** 2曲を流したルーム。1曲目はボブの自転車（+130）、2曲目は2人とも涙（+320、同じ値は先の方）。 */
   function twoSongs() {
@@ -1024,6 +1090,21 @@ describe("最終結果ともう一度", () => {
       bestRound: { teamId: "t1", delta: 320, round: 2 },
     });
     expect(core.view()).toMatchObject({ phase: "finished", songId: null, bets: [], playedSongIds: ["a1", "a2"] });
+  });
+
+  it("1曲で2つのワードを当てたら、あとから置いた低いオッズではなく、高いオッズのほうを最高配当にする", () => {
+    // Arrange: 曲A1 の答えは自転車（14倍）と夏（2.2倍）。アリスが自転車に先に、ボブが夏にあとから置いた
+    const room = startedRoom({ ...DEFAULT_SETTINGS, songCount: 5 });
+    playSong(room, "a1", [
+      [room.alice, "a:1", "a-bike", 10],
+      [room.bob, "b:1", "a-summer", 100],
+    ]);
+
+    // Act
+    room.go({ kind: "end" });
+
+    // Assert
+    expect(room.core.view().final?.bestHit).toEqual({ teamId: "t1", artistId: "artist-a", wordId: "a-bike", odds: 14 });
   });
 
   it("もう一度遊ぶとロビーに戻り、メンバーは残る", () => {
@@ -1271,6 +1352,26 @@ describe("デモ（開示から入る）", () => {
       expect(types(out)).toEqual(["admin.rejected"]);
     },
   );
+
+  it("開示を取り消しても、練習の残高と賭けはそのまま（最後のチームの残高も）", () => {
+    // Arrange: 最後のチーム（t3）にキャロルが入り、開示から入ったデモで練習のチップを置いた
+    const room = lobbyRoom();
+    const carol = joinAs(room.core, "キャロル", "t3");
+    room.go({ kind: "startGame" });
+    room.go({ kind: "changeArtist", artistId: "artist-a" });
+    playSong(room, "a1");
+    room.go({ kind: "demoStart" });
+    room.core.handle(carol, place("c:1", "d1", 100));
+    const { demo } = room.core.view();
+
+    // Act
+    room.go({ kind: "undo" });
+
+    // Assert
+    expect(room.core.view().phase).toBe("locked");
+    expect(room.core.view().demo).toEqual(demo);
+    expect(demo?.coins.t3).toBe(DEMO_COINS - 100);
+  });
 
   it("デモを終えたら、取り消した受付終了のまま", () => {
     // Arrange

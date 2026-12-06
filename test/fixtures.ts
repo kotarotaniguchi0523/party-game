@@ -198,10 +198,10 @@ export class Terminal {
     });
   }
 
-  /** 送ったメッセージをルームに届け、ルームの返事を（この端末を含む）端末に届ける。 */
-  flush(): void {
-    const texts = this.inFlight;
-    this.inFlight = [];
+  /** 送ったメッセージを（`count` を渡せば先の `count` 個だけ）ルームに届け、ルームの返事を（この端末を含む）端末に届ける。 */
+  flush(count = this.inFlight.length): void {
+    const texts = this.inFlight.slice(0, count);
+    this.inFlight = this.inFlight.slice(count);
     for (const text of texts) this.network.send(this.memberId, JSON.parse(text) as ClientMessage);
   }
 

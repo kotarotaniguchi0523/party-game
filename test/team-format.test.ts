@@ -1,38 +1,44 @@
+/**
+ * チームの色と、コインの枚数の書き方（src/components/team.ts）。区切りの記号は端末の言語で変わるので、符号と数字だけを確かめる。
+ */
 import { describe, expect, it } from "vite-plus/test";
 import { formatCoins, formatDelta, teamStyle } from "../src/components/team";
 
-// チームの色と、コインの枚数の書き方。区切りの記号は端末の言語で変わるので、符号と数字だけを確かめる
-
-const digits = (text: string) => text.replaceAll(/\D/gu, "");
+/** 書いた文字から、符号と数字だけを残す（区切りの記号を落とす）。 */
+const signAndDigits = (text: string) => text.replaceAll(/[^\d+-]/gu, "");
 
 describe("コインの枚数", () => {
-  it("枚数は符号を付けず、3桁ごとに区切っても数字は変わらない", () => {
+  it("枚数は符号を付けずに3桁ごとに区切り、数字は変えない", () => {
     // Act
     const text = formatCoins(12_500);
 
     // Assert
-    expect(digits(text)).toBe("12500");
-    expect(text.length).toBeGreaterThan("12500".length);
+    expect(signAndDigits(text)).toBe("12500");
+    expect(text).not.toBe("12500");
   });
 
-  it("増減は増えたら +、減ったら -、0 は符号なし", () => {
+  it.for([
+    { delta: 1200, shown: "+1200" },
+    { delta: -300, shown: "-300" },
+    { delta: 0, shown: "0" },
+  ])("増減は増えたら +、減ったら -、0 は符号なし: $delta", ({ delta, shown }) => {
     // Act
-    const texts = [formatDelta(1200), formatDelta(-300), formatDelta(0)];
+    const text = formatDelta(delta);
 
     // Assert
-    expect(texts[0]!.startsWith("+")).toBe(true);
-    expect(digits(texts[0]!)).toBe("1200");
-    expect(texts[1]!.startsWith("-")).toBe(true);
-    expect(texts[2]).toBe("0");
+    expect(signAndDigits(text)).toBe(shown);
   });
 });
 
 describe("チームの色", () => {
-  it("並び順の 0 番目のチームは、styles の --team-1 と --team-1-ink を使う", () => {
+  it.for([
+    { index: 0, team: "var(--team-1)", ink: "var(--team-1-ink)" },
+    { index: 7, team: "var(--team-8)", ink: "var(--team-8-ink)" },
+  ])("並び順の $index 番目のチームは、styles の色の変数を使う", ({ index, team, ink }) => {
     // Act
-    const style = teamStyle(0) as Record<string, string>;
+    const style = teamStyle(index);
 
     // Assert
-    expect(style).toEqual({ "--team": "var(--team-1)", "--team-ink": "var(--team-1-ink)" });
+    expect(style).toEqual({ "--team": team, "--team-ink": ink });
   });
 });

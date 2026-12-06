@@ -2,7 +2,14 @@ import * as v from "valibot";
 import { describe, expect, it } from "vite-plus/test";
 import { boardOf, checkDataset } from "../src/shared/dataset";
 import { payout, ranking, settleRound } from "../src/shared/payout";
-import { ClientMessageSchema, JoinRoomInputSchema, type Bet } from "../src/shared/protocol";
+import { DEMO_DATASET, DEMO_SONG } from "../src/shared/demo";
+import {
+  ClientMessageSchema,
+  JoinRoomInputSchema,
+  PassSchema,
+  type AdminAction,
+  type Bet,
+} from "../src/shared/protocol";
 import { CHIPS } from "../src/shared/rules";
 import { artistA, artistB, sampleDatasets } from "./fixtures";
 
@@ -55,12 +62,50 @@ describe("checkDataset", () => {
     expect(found).toEqual(issues);
   });
 
-  it("データセットでないものは、誤りを1つ返す", () => {
+  it.for<unknown>([null, "dataset", 42])("データセットでないものは、場所を「全体」とした誤りを1つ返す: %j", (input) => {
     // Act
-    const found = issuesOf(null);
+    const found = issuesOf(input);
 
     // Assert
-    expect(found).toHaveLength(1);
+    expect(found).toEqual([expect.stringMatching(/^全体: /u)]);
+  });
+
+  it.for(["a", "A_1", "9", "a".repeat(40)])(
+    "ID は半角の英数字で始まり、英数字と - と _ だけの40文字までなら通る: %s",
+    (id) => {
+      // Arrange: 本物のデータセットの歌手の ID だけを替える
+      const [real] = sampleDatasets();
+      const input = { ...real, artist: { ...real!.artist, id } };
+
+      // Act
+      const found = issuesOf(input);
+
+      // Assert
+      expect(found).toEqual([]);
+    },
+  );
+
+  it.for(["-a", "_a", "a.b", "ab!", "a b", "a".repeat(41)])(
+    "先頭が - か _ の ID、使えない文字のある ID、41文字以上の ID は断る: %s",
+    (id) => {
+      // Arrange
+      const [real] = sampleDatasets();
+      const input = { ...real, artist: { ...real!.artist, id } };
+
+      // Act
+      const found = issuesOf(input);
+
+      // Assert
+      expect(found).toEqual(["artist.id: 半角の英数字、-、_ で40文字まで"]);
+    },
+  );
+
+  it("練習（デモ）のデータセットも、本番と同じ検査を通る", () => {
+    // Act
+    const result = checkDataset(DEMO_DATASET);
+
+    // Assert
+    expect(result).toEqual({ ok: true, dataset: DEMO_DATASET });
   });
 
   it.for<{ odds: unknown; issues: string[] }>([
@@ -129,6 +174,15 @@ describe("boardOf", () => {
 
     // Assert
     expect(board.map((w) => w.id)).toEqual(["a-summer", "a-bike"]);
+  });
+
+  it("練習の曲の答えは、どれも練習の盤面に並ぶ", () => {
+    // Act
+    const board = boardOf(DEMO_DATASET, DEMO_SONG).map((word) => word.id);
+
+    // Assert
+    expect(DEMO_SONG.answers).not.toEqual([]);
+    expect(board).toEqual(expect.arrayContaining([...DEMO_SONG.answers]));
   });
 
   it("board がなければワード表全体", () => {
@@ -261,5 +315,106 @@ describe("ニックネームの検査（入口）", () => {
 
     // Assert
     expect(result.success ? result.output : undefined).toEqual(output);
+  });
+});
+
+describe("端末から届くメッセージの形（ClientMessageSchema）", () => {
+  // ルームの WebSocket は、ルームに通す前にこの形で確かめる（src/server/room.server.ts）。断っても output は入るので、success も見る
+  const parse = (message: unknown) => v.safeParse(ClientMessageSchema, message);
+  const [real] = sampleDatasets();
+
+  it.for<AdminAction>([
+    { kind: "updateSettings", settings: { songCount: 5 } },
+    { kind: "addTeam" },
+    { kind: "startGame" },
+    { kind: "changeArtist", artistId: real!.artist.id },
+    { kind: "showTitle", songId: real!.songs[0]!.id },
+    { kind: "betStart" },
+    { kind: "abort" },
+    { kind: "reveal" },
+    { kind: "undo" },
+    { kind: "nextSong", songId: real!.songs[1]!.id },
+    { kind: "final" },
+    { kind: "end" },
+    { kind: "playAgain" },
+    { kind: "close" },
+    { kind: "demoStart" },
+    { kind: "demoReveal" },
+    { kind: "demoRetry" },
+    { kind: "demoEnd" },
+  ])("司会者の操作は、版番号を付ければそのまま通る: $kind", (action) => {
+    // Arrange
+    const message = { type: "admin", expectedVersion: 3, action };
+
+    // Act
+    const result = parse(message);
+
+    // Assert
+    expect(result).toMatchObject({ success: true, output: message });
+  });
+
+  it.for<{ name: string; action: unknown }>([
+    { name: "歌手を選ぶのに歌手がない", action: { kind: "changeArtist" } },
+    { name: "曲名を出すのに曲がない", action: { kind: "showTitle" } },
+    { name: "次の曲に曲がない", action: { kind: "nextSong" } },
+    { name: "設定の選択肢にない曲数", action: { kind: "updateSettings", settings: { songCount: 7 } } },
+    { name: "知らない操作", action: { kind: "openDoor" } },
+    { name: "空の操作名", action: { kind: "" } },
+  ])("司会者の操作で、要る項目がないもの、選択肢にない値、知らない操作は断る: $name", ({ action }) => {
+    // Act
+    const result = parse({ type: "admin", expectedVersion: 3, action });
+
+    // Assert
+    expect(result.success).toBe(false);
+  });
+
+  it.for([
+    { type: "bet.place", opId: "op1", wordId: real!.words[0]!.id, amount: 100 },
+    { type: "bet.undo", opId: "op2", target: "op1" },
+  ])("チップを置く（操作番号、ワード、額）と外す（操作番号、外すチップ）は通る: $type", (message) => {
+    // Act
+    const result = parse(message);
+
+    // Assert
+    expect(result).toMatchObject({ success: true, output: message });
+  });
+
+  it.for<{ name: string; message: unknown }>([
+    { name: "チップにない額", message: { type: "bet.place", opId: "op1", wordId: real!.words[0]!.id, amount: 30 } },
+    { name: "空の種類", message: { type: "", opId: "op1", target: "op0" } },
+    { name: "種類がない", message: { opId: "op1", target: "op0" } },
+  ])("チップにない額と、種類のないメッセージは断る: $name", ({ message }) => {
+    // Act
+    const result = parse(message);
+
+    // Assert
+    expect(result.success).toBe(false);
+  });
+});
+
+describe("参加証の形（PassSchema）", () => {
+  it("部屋番号、メンバーの ID、合言葉がそろっていれば通る", () => {
+    // Arrange
+    const pass = { code: "0421", memberId: "m1", token: "secret" };
+
+    // Act
+    const result = v.safeParse(PassSchema, pass);
+
+    // Assert
+    expect(result).toMatchObject({ success: true, output: pass });
+  });
+
+  it.for<Record<string, string>>([
+    { code: "0421", memberId: "m1" },
+    { code: "0421", token: "secret" },
+    { memberId: "m1", token: "secret" },
+    { code: "0421", memberId: "", token: "secret" },
+    { code: "421", memberId: "m1", token: "secret" },
+  ])("どれかが欠けたもの、空のもの、部屋番号が4桁でないものは断る: %j", (pass) => {
+    // Act
+    const result = v.safeParse(PassSchema, pass);
+
+    // Assert
+    expect(result.success).toBe(false);
   });
 });

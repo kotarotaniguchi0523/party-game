@@ -1,6 +1,6 @@
 /**
  * 外の境界の偽物。テストは本物のモジュールと本物のデータで書き、ここにある偽物だけを、本番がつながる外のもの
- * （時計、ID の出どころ、ログの出口、Workers のバインディング、演出の描き手）の代わりに渡す。
+ * （時計、ID の出どころ、ログの出口、端末の保存先、Workers のバインディング、演出の描き手）の代わりに渡す。
  * どれも本番のコードが頼っている形（型）をそのまま満たし、渡されたものを覚えておくか、決めたとおりに答えるだけ。
  * ルールや計算は持たない。端末とルームのあいだの WebSocket の偽物は、本物の store と RoomCore をつなぐので test/fixtures.ts にある。
  *
@@ -54,6 +54,60 @@ export async function captureConsole(act: () => unknown): Promise<ConsoleLine[]>
     globalThis.console = real;
   }
   return lines;
+}
+
+/**
+ * 端末の保存先（localStorage）の偽物。メモリに置き、置いたものは `items` で見える。
+ * `blocked` にすると、保存を切った端末（プライベートブラウズなど）のように、触るたびに SecurityError を投げる。
+ */
+export class FakeStorage implements Storage {
+  readonly items = new Map<string, string>();
+  private readonly blocked: boolean;
+  constructor({ blocked = false }: { blocked?: boolean } = {}) {
+    this.blocked = blocked;
+  }
+  get length(): number {
+    this.guard();
+    return this.items.size;
+  }
+  key(index: number): string | null {
+    this.guard();
+    return [...this.items.keys()][index] ?? null;
+  }
+  getItem(key: string): string | null {
+    this.guard();
+    return this.items.get(key) ?? null;
+  }
+  setItem(key: string, value: string): void {
+    this.guard();
+    this.items.set(key, value);
+  }
+  removeItem(key: string): void {
+    this.guard();
+    this.items.delete(key);
+  }
+  clear(): void {
+    this.guard();
+    this.items.clear();
+  }
+  private guard() {
+    if (this.blocked) throw new DOMException("storage is blocked", "SecurityError");
+  }
+}
+
+/**
+ * `act` を流すあいだだけ、端末の保存先（globalThis.localStorage）を `storage` にする。終わったら（投げても）元に戻す。
+ * Node には localStorage がないので、ふだんは置かれていない。
+ */
+export function withLocalStorage<T>(storage: Storage, act: () => T): T {
+  const real = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { value: storage, configurable: true, writable: true });
+  try {
+    return act();
+  } finally {
+    if (real) Object.defineProperty(globalThis, "localStorage", real);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+  }
 }
 
 /**

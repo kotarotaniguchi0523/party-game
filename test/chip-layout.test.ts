@@ -2,6 +2,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 import {
   CARD_BUDGET,
+  CHIP_SHAPE,
   FACE_RATIO,
   LOOSE_DROP,
   layoutPile,
@@ -346,6 +347,65 @@ describe("layoutPile", () => {
         expect(landing).toEqual(last ? { x: last.x, y: last.top } : { x: column.x, y: column.y });
       }),
     );
+  });
+
+  /** 先頭から `n` チームが、`amount` のチップを `count` 枚ずつ置いた山。 */
+  const eachTeam = (n: number, amount: number, count = 1) =>
+    layoutPile(
+      TEAMS.slice(0, n).flatMap((teamId) => many(teamId, amount, count)),
+      TEAMS.slice(0, n),
+    );
+
+  it.for([2, 3, 5, 8])("いちばん左の列といちばん右の列は、カードの真ん中から同じだけ離れる: %i チーム", (n) => {
+    // Act
+    const xs = eachTeam(n, 10).columns.map((column) => column.x);
+
+    // Assert
+    expect(Math.min(...xs)).toBeCloseTo(-Math.max(...xs), 3);
+  });
+
+  it("8列のチップは、1列のときより小さく、絵の縦横の比は変わらない", () => {
+    // Act
+    const [one, eight] = [eachTeam(1, 100).chips[0]!, eachTeam(8, 100).chips[0]!];
+
+    // Assert
+    expect(eight.w).toBeLessThan(one.w);
+    expect(eight.h / eight.w).toBeCloseTo(one.h / one.w, 2);
+  });
+
+  it.for([1, 8])(
+    "1段ごとに上がる高さ（縁の厚み）と直径の比は、列の数で変わらず CHIP_SHAPE の比になる: %i チーム",
+    (n) => {
+      // Act: 10 のチップを3枚ずつ。どの列も詰めずに収まる
+      const [first, second] = eachTeam(n, 10, 3).chips.filter((each) => each.team === 0);
+
+      // Assert
+      expect((second!.y - first!.y) / first!.w).toBeCloseTo(CHIP_SHAPE[10].edge / CHIP_SHAPE[10].size, 2);
+    },
+  );
+
+  it("2000 賭けたチームには、寝かせたチップと金貨を同じ数だけ散らす", () => {
+    // Act
+    const { loose } = layoutPile(many("t1", 500, 4), ["t1"]);
+
+    // Assert
+    const kinds = loose.map((item) => item.kind);
+    expect(kinds.filter((kind) => kind === "chip")).toHaveLength(2);
+    expect(kinds.filter((kind) => kind === "coin")).toHaveLength(2);
+  });
+
+  it("散らすものは、ほかのチームの最初の列より、自分のチームの最初の列の近くに置く", () => {
+    // Arrange: 2チームが 2000 ずつ賭け、それぞれ3列に広がる
+    const teams = ["t1", "t2"];
+
+    // Act
+    const { columns, loose } = layoutPile([...many("t1", 500, 4), ...many("t2", 500, 4)], teams);
+
+    // Assert
+    const homes = teams.map((teamId) => columns.find((column) => column.teamId === teamId)!.x);
+    const nearest = loose.map((item) => (Math.abs(item.x - homes[0]!) < Math.abs(item.x - homes[1]!) ? 0 : 1));
+    expect(loose.length).toBeGreaterThan(0);
+    expect(nearest).toEqual(loose.map((item) => item.team));
   });
 
   it("飛んでくるチップのチームを渡さなければ、行き先はない", () => {

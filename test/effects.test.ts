@@ -238,6 +238,9 @@ describe("局面の移り変わりの種類（transition.ts）", () => {
     ["titleShown", "waiting", "stage-back"],
     ["revealed", "locked", "stage-back"],
     ["betting", "waiting", "stage-back"],
+    // 曲名表示へ移るのが進むになるのは結果から次の曲へ移るときだけで、受付中や受付終了からの中断は戻る
+    ["betting", "titleShown", "stage-back"],
+    ["locked", "titleShown", "stage-back"],
     ["finished", "lobby", "stage-back"],
     // デモに入るのは進む、デモの開示は開示、やり直しと出るのは戻る
     ["lobby", "practicing", "stage-forward"],

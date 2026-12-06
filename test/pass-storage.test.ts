@@ -1,128 +1,120 @@
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+/**
+ * 参加証の置き場所（src/client/pass.ts）。参加証は部屋番号ごとに端末（localStorage）へ置き、再読み込みしても入り直さずに
+ * つなぎ直せるようにする。localStorage は外の境界なので test/fakes.ts の FakeStorage を渡す。
+ * 読んだ参加証は手元（モジュールの中）にも持つので、テストごとに別の部屋番号を使う。
+ */
+import { describe, expect, it } from "vite-plus/test";
 import { clearPass, loadPass, savePass } from "../src/client/pass";
 import type { Pass } from "../src/shared/protocol";
+import { FakeStorage, withLocalStorage } from "./fakes";
 
-// 参加証は部屋番号ごとに端末（localStorage）へ置き、再読み込みしても入り直さずにつなぎ直せるようにする。
-// localStorage は外の境界なので、メモリに置く偽物にする。保存を切っている端末（触ると例外）も偽物で作る
-
-/** メモリに置く localStorage。`blocked` なら、保存を切った端末のように触るたびに投げる。 */
-function memoryStorage(blocked = false) {
-  const items = new Map<string, string>();
-  const guard = () => {
-    if (blocked) throw new DOMException("blocked", "SecurityError");
-  };
-  return {
-    items,
-    getItem: (key: string) => {
-      guard();
-      return items.get(key) ?? null;
-    },
-    setItem: (key: string, value: string) => {
-      guard();
-      items.set(key, value);
-    },
-    removeItem: (key: string) => {
-      guard();
-      items.delete(key);
-    },
-  };
-}
-
-let storage: ReturnType<typeof memoryStorage>;
-const useStorage = (next: ReturnType<typeof memoryStorage>) => {
-  storage = next;
-  Object.defineProperty(globalThis, "localStorage", { value: next, configurable: true, writable: true });
-};
-// 参加証は読んだあと手元にも持つので、テストごとに別の部屋番号を使う
 const passFor = (code: string): Pass => ({ code, memberId: "m1", token: "secret" });
-
-beforeEach(() => {
-  useStorage(memoryStorage());
-});
-
-afterEach(() => {
-  Reflect.deleteProperty(globalThis, "localStorage");
-});
+const keyOf = (code: string) => `party-game:pass:${code}`;
 
 describe("置いて読む", () => {
-  it("置いた参加証は、同じ部屋番号で読める。ほかの部屋番号では読めない", () => {
+  it("置いた参加証は、同じ部屋番号で読める", () => {
     // Arrange
-    const code = "1001";
-    savePass(passFor(code));
+    const storage = new FakeStorage();
+    withLocalStorage(storage, () => savePass(passFor("1001")));
 
     // Act
-    const same = loadPass(code);
-    const other = loadPass("1002");
+    const pass = withLocalStorage(storage, () => loadPass("1001"));
 
     // Assert
-    expect(same).toEqual(passFor(code));
-    expect(other).toBeNull();
+    expect(pass).toEqual(passFor("1001"));
   });
 
-  it("置いた参加証は、端末（localStorage）にも部屋番号ごとに書く", () => {
+  it("ほかの部屋番号の参加証は読めない", () => {
     // Arrange
-    const code = "1007";
+    const storage = new FakeStorage();
+    withLocalStorage(storage, () => savePass(passFor("1011")));
 
     // Act
-    savePass(passFor(code));
+    const pass = withLocalStorage(storage, () => loadPass("1012"));
 
     // Assert
-    expect(JSON.parse(storage.items.get(`party-game:pass:${code}`)!)).toEqual(passFor(code));
+    expect(pass).toBeNull();
+  });
+
+  it("置いた参加証は、端末にも部屋番号ごとに JSON で書く", () => {
+    // Arrange
+    const storage = new FakeStorage();
+
+    // Act
+    withLocalStorage(storage, () => savePass(passFor("1007")));
+
+    // Assert
+    expect(JSON.parse(storage.items.get(keyOf("1007")) ?? "null")).toEqual(passFor("1007"));
   });
 
   it("再読み込みのあと（手元に持っていない）も、端末に置いた参加証から読める", () => {
-    // Arrange: ほかのタブが置いた参加証
-    const code = "1003";
-    storage.items.set(`party-game:pass:${code}`, JSON.stringify(passFor(code)));
+    // Arrange: ほかのタブ（前の読み込み）が置いた参加証
+    const storage = new FakeStorage();
+    storage.items.set(keyOf("1003"), JSON.stringify(passFor("1003")));
 
     // Act
-    const pass = loadPass(code);
+    const pass = withLocalStorage(storage, () => loadPass("1003"));
 
     // Assert
-    expect(pass).toEqual(passFor(code));
+    expect(pass).toEqual(passFor("1003"));
   });
 
-  it("壊れた参加証や、別の部屋番号の参加証が置かれていたら、参加証はないものとする", () => {
-    for (const stored of ["{", JSON.stringify({ code: "9999", memberId: "m1", token: "t" }), "{}"]) {
-      // Arrange
-      const code = "1004";
-      storage.items.set(`party-game:pass:${code}`, stored);
-
-      // Act
-      const pass = loadPass(code);
-
-      // Assert
-      expect(pass, stored).toBeNull();
-    }
-  });
-
-  it("消した参加証は、もう読めない", () => {
+  it.for([
+    { name: "壊れた JSON", code: "1041", stored: "{" },
+    {
+      name: "別の部屋番号の参加証",
+      code: "1042",
+      stored: JSON.stringify({ code: "9999", memberId: "m1", token: "t" }),
+    },
+    { name: "形の違うもの", code: "1043", stored: "{}" },
+  ])("端末に置かれたものが参加証として読めなければ、参加証はないものとする: $name", ({ code, stored }) => {
     // Arrange
-    const code = "1005";
-    savePass(passFor(code));
+    const storage = new FakeStorage();
+    storage.items.set(keyOf(code), stored);
 
     // Act
-    clearPass(code);
+    const pass = withLocalStorage(storage, () => loadPass(code));
 
     // Assert
-    expect(loadPass(code)).toBeNull();
+    expect(pass).toBeNull();
+  });
+
+  it("消した参加証は、手元からも端末からも消え、もう読めない", () => {
+    // Arrange
+    const storage = new FakeStorage();
+    withLocalStorage(storage, () => savePass(passFor("1005")));
+
+    // Act
+    withLocalStorage(storage, () => clearPass("1005"));
+
+    // Assert
+    expect(withLocalStorage(storage, () => loadPass("1005"))).toBeNull();
     expect(storage.items.size).toBe(0);
   });
 });
 
 describe("保存を切っている端末", () => {
-  it("例外にせず、その画面のあいだは置いた参加証を読める", () => {
+  it("置いても例外にせず、その画面のあいだは手元に持った参加証を読める", () => {
     // Arrange
-    useStorage(memoryStorage(true));
-    const code = "1006";
+    const storage = new FakeStorage({ blocked: true });
+    withLocalStorage(storage, () => savePass(passFor("1006")));
 
     // Act
-    savePass(passFor(code));
-    const pass = loadPass(code);
-    clearPass(code);
+    const pass = withLocalStorage(storage, () => loadPass("1006"));
 
     // Assert
-    expect(pass).toEqual(passFor(code));
-    expect(loadPass(code)).toBeNull();
+    expect(pass).toEqual(passFor("1006"));
+  });
+
+  it("消しても例外にせず、手元からは消える", () => {
+    // Arrange
+    const storage = new FakeStorage({ blocked: true });
+    withLocalStorage(storage, () => savePass(passFor("1008")));
+
+    // Act
+    withLocalStorage(storage, () => clearPass("1008"));
+
+    // Assert
+    expect(withLocalStorage(storage, () => loadPass("1008"))).toBeNull();
   });
 });
