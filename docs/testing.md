@@ -163,7 +163,7 @@ pnpm e2e:flows --trace=on  # 操作の記録を取る（手元の既定では取
 CI（`.github/workflows/ci.yml`）では `navigation`、`effects`、`flows` を `e2e` のジョブで止める検査として流し、`vrt` は別のジョブで止めずに流す（`docs/visual-regression.md`）。どちらも Playwright の公式のイメージ（`mcr.microsoft.com/playwright:v1.63.0-noble`。`@playwright/test` と同じ版）の中で流し、落ちたら HTML の報告と `test-results`（trace、画面）を成果物に上げる。
 
 - `e2e` のジョブには、テストを何台に分けるか（`--shard`）の行列がある（いまは `["1/1"]`）。分けると1台ごとに準備（checkout、依存、イメージ）が1〜2分かかるので、1台で流すテストの時間がその2〜3倍（3〜4分）を超えるか、`e2e` が CI でいちばん長いジョブになったら分ける。いまはどちらでもない。
-- 1つのジョブの中で `&` で並べることはしない。検査を同時に流すと、ビルドの出力（`.cloudflare/`）を取り合って `cf deploy --dry-run` が出力を見つけられなかった（手元で3回とも）。並べるのはジョブの単位にした（`static`、`unit`、`build`、`e2e`、`vrt`、`mutation`）。
+- 1つのジョブの中で `&` で並べることはしない。検査を同時に流すと、ビルドの出力（`.cloudflare/`）を取り合って `cf deploy --dry-run` が出力を見つけられなかった（手元で3回とも）。並べるのはジョブの単位にした（`static`、`unit`、`build`、`e2e`、`vrt`）。
 
 ## テストの強さの測り方（オラクルと抜けの検査）
 
@@ -361,7 +361,7 @@ Node のテストが通れないファイル（workerd の中か、本物のブ�
 - 設定は `mutator.config.json`。`vitestConfig` に `vitest.oracle.config.ts`（projects のない、Node だけの設定。`oracle-gaps` と同じ）を渡す。knip には、この設定を入口として足した（`knip.jsonc`）。
 - **workerd の中のテスト（`test/worker/`）は流せない。** Worker の層を含む `vitest.config.ts` でも最初の流し（dry run）は通るが、時間切れの壊し方を流し直すときに mutator がテストの流し手を作り直すと、`@cloudflare/vitest-plugin` が `AssertionError: Message received from Worker before initialisation` で落ちる（mutator は終了コード 7）。そのため、workerd かブラウザの中でしか動かないファイルは、壊すファイルから外した（下の「壊さないファイル」）。
 - 作り置き（`.mutator/snapshot.json`）と報告（`.mutator/report/`）は `.gitignore` に入れた。作り置きは include と exclude の組ごとに分かれる。
-- CI では、プルリクエストのときだけ、別の job（`mutation`）で `mutator --since origin/<base> --time-budget 480` を流す。作り置きはブランチごとに `actions/cache` で残す。落ちなかった壊し方は差分の注釈（警告）に出すだけで、止めない（`--fail-on-survived` も `thresholds.break` も付けていない）。main への push では流さない。
+- CI では流さない。手元で、テストやコードを変えたときに `vp run test:mutation` を流す。前はプルリクエストのときだけ別の job（`mutation`）で `mutator --since origin/<base> --time-budget 480` を流していた（警告だけで止めない）が、CI でいちばん長いジョブ（8分半）だったので外した（2026-12-06）。
 
 ### 結果（2026-12-06、4コア、`-j 3`）
 

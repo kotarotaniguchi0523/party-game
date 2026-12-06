@@ -984,7 +984,7 @@ Skill は開発するパソコンで `npx skills add statelyai/skills --skill mo
 | 端末の状態 | Jotai の atom（`atoms.cardStack`、`atoms.spendable`、`atoms.screen`、つなぎ直しの突き合わせ） | Vitest で store を作り、メッセージを `store.set` して確かめる | 速い、毎回 |
 | 法則（オラクル） | 賭けの台帳、ルームとデモの機械、RoomCore（保存と復元、断り、入口）、チップと金貨の山の置き方 | `test/oracles/` の `oracleProperty`。要件から書いたモデルと不変条件で、生成した履歴と作った履歴を判定する | 速い、毎回 |
 | 画面 | ユーザーが見て押せるもの（6.6 の表） | 同じモデルを `createPlaywrightSut` で本物の画面に流す | 遅い、PR ごと |
-| テストの強さ | 上の全部のうち Node で流すもの（workerd の中のテストは除く） | @mizchi/mutator（`vp run test:mutation`） | 変えたところだけ。手元と、PR ごと（警告だけ） |
+| テストの強さ | 上の全部のうち Node で流すもの（workerd の中のテストは除く） | @mizchi/mutator（`vp run test:mutation`） | 変えたところだけ。手元で、テストやコードを変えたとき（CI には入れない） |
 | テストの強さ（法則） | オラクルの持ち主の6つのファイル | `oracle-gaps`（`vp run gaps`）。生き残りを種類で分けて出す | 手元で、法則やルールを変えたとき |
 
 ### モデルベースのテストの書き方（Skill から）
@@ -1022,7 +1022,7 @@ Skill は開発するパソコンで `npx skills add statelyai/skills --skill mo
 ### 単体テストとミューテーションテスト
 
 - 払い戻し、順位、データセットの検査は、純粋な関数にして Vitest で書く。
-- mutator（12/6）は `vp run test:mutation`（`--since main`）で、main から変えたところだけを壊す。Node だけの設定（`vitest.oracle.config.ts`）で流し、workerd の中のテストは使わない。落ちなかった壊し方が出たら、テストを足すか、要らないコードを消すか、同じ動きなら `mutator accept` で理由を付けて `mutator.accepted.json` に残す（コミットする）。作り置きと報告の `.mutator/` は `.gitignore` に入れた。CI ではプルリクエストのときだけ `mutator --since origin/<base>` を流す（落ちなかった壊し方は警告の注釈で、止めない。8分で打ち切る）。測った値と生き残りは `docs/testing.md`。
+- mutator（12/6）は `vp run test:mutation`（`--since main`）で、main から変えたところだけを壊す。Node だけの設定（`vitest.oracle.config.ts`）で流し、workerd の中のテストは使わない。落ちなかった壊し方が出たら、テストを足すか、要らないコードを消すか、同じ動きなら `mutator accept` で理由を付けて `mutator.accepted.json` に残す（コミットする）。作り置きと報告の `.mutator/` は `.gitignore` に入れた。CI には入れない（12/6 までプルリクエストごとに流していたが、CI でいちばん長いジョブ（8分半）だったので外した。手元で流す道具として残す）。測った値と生き残りは `docs/testing.md`。
 - react-doctor は CI で毎回全体を見て、警告が1件でもあれば止める（0件を保つ）。
 - オラクル（`test/oracles/`、12/6）は `@tanstack/oracles` の `oracleProperty` で書き、`vp test` で毎回流す。`oracle-gaps`（`vp run gaps`）はオラクルだけを判定に使い、ふつうのテスト（モデルのテストを含む）は情報として流すだけなので、`test/model/` はそのまま残して、オラクルを上に足した。CI には入れない（数十分かかる）。測り方、生き残りの読み方、測った値は `docs/testing.md`。
 
@@ -1068,7 +1068,7 @@ PR #1 は取り下げ、このブランチに置き換えた。このブラン�
 | Durable Object | ルームの Durable Object を足した（`cloudflare.config.ts` の `exports` の `Room`、SQLite）。バインディングは `ROOM` |
 | デプロイの道具（PR #1 は `cf`） | `cf` にそろえ、Wrangler の設定ファイルは使わない（12/4）。`@cloudflare/vite-plugin` が `cloudflare.config.ts` を直接読む。本番は `vp run build`（中で `cf build`）のあと `cf deploy --prebuilt`。検証は `vp build --mode staging` のあと `cf deploy --prebuilt --mode staging`（`cf build` と `cf deploy` は TanStack Start の構成に `--mode` を渡せないため。`vp run deploy:staging` がこの2つを続けて行う） |
 | 公開（PR #1 は GitHub Actions の Deploy） | Cloudflare の GitHub 連携（Workers Builds）にした。main に入ると本番へ出る。ビルドのコマンドは `pnpm install --frozen-lockfile && pnpm exec vp run build`、デプロイのコマンドは `pnpm exec cf deploy --prebuilt`（`docs/cloudflare.md`） |
-| CI のコマンド | `.github/workflows/ci.yml` は検査だけ: `cf workers types`、`vp check`、`knip`、`vp run doctor`、`vp test`、`vp run build`、`cf deploy --prebuilt --dry-run`（検証環境も同じく `--mode staging` で）。プルリクエストのときだけ、別の job で `mutator --since origin/<base>`（警告だけ）。Cloudflare へは何も送らない |
+| CI のコマンド | `.github/workflows/ci.yml` は検査だけ: `cf workers types`、`vp check`、`knip`、`vp run doctor`、`vp test`、`vp run build`、`cf deploy --prebuilt --dry-run`（検証環境も同じく `--mode staging` で）、e2e と VRT。mutator は CI では流さない（手元で `vp run test:mutation`）。Cloudflare へは何も送らない |
 | フォルダ構成 | 下のとおり |
 
 ```
