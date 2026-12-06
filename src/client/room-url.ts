@@ -17,6 +17,17 @@ export function parseRoomParams({ code }: { code: string }): { code: RoomCode } 
 }
 
 /**
+ * トップの部屋番号の欄に `input` を打ったときの、欄の値（全角の数字は半角にし、数字でない文字は捨て、4桁で切る）と、
+ * 先にのぞいておくルームの部屋番号。のぞくのは、欄の値がいま（`current`）から変わって4桁がそろったときだけ
+ * （4桁のまま数字でない文字を打っても、のぞき直さない）。
+ */
+export function typeRoomCode(current: string, input: string): { value: string; preload: RoomCode | null } {
+  const value = input.normalize("NFKC").replaceAll(/\D/gu, "").slice(0, 4);
+  const typed = v.safeParse(RoomCodeParamSchema, value);
+  return { value, preload: value !== current && typed.success ? typed.output : null };
+}
+
+/**
  * /room/$code の search。`?perf=1` のときだけ計測の表示を出す（docs/performance.md）。
  * ほかの値や形の崩れた値は、なかったものとして捨てる（経路をエラーにしない）。
  */

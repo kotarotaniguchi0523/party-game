@@ -1,7 +1,7 @@
 import { isNotFound } from "@tanstack/react-router";
 import * as v from "valibot";
 import { describe, expect, it } from "vite-plus/test";
-import { parseRoomParams, RoomCodeParamSchema, RoomSearchSchema } from "../src/client/room-url";
+import { parseRoomParams, RoomCodeParamSchema, RoomSearchSchema, typeRoomCode } from "../src/client/room-url";
 
 /** `parseRoomParams` が投げたもの。投げなければ null。 */
 const thrownBy = (code: string) => {
@@ -86,5 +86,53 @@ describe("RoomSearchSchema", () => {
 
     // Assert
     expect(search).toEqual({ perf: 1 });
+  });
+});
+
+describe("typeRoomCode（トップの部屋番号の欄）", () => {
+  it.for([
+    { input: "12", value: "12" },
+    { input: "１２３４", value: "1234" },
+    { input: "12a3-4", value: "1234" },
+    { input: "123456", value: "1234" },
+    { input: "abc", value: "" },
+  ])("全角の数字は半角にし、数字でない文字は捨て、4桁で切る: 「$input」→「$value」", ({ input, value }) => {
+    // Act
+    const typed = typeRoomCode("", input);
+
+    // Assert
+    expect(typed.value).toBe(value);
+  });
+
+  it("4桁がそろったときに、そのルームを先にのぞく", () => {
+    // Act
+    const typed = typeRoomCode("123", "1234");
+
+    // Assert
+    expect(typed).toEqual({ value: "1234", preload: "1234" });
+  });
+
+  it.for([
+    { name: "まだ3桁", current: "12", input: "123" },
+    { name: "4桁から1桁消した", current: "1234", input: "123" },
+    { name: "4桁のまま数字でない文字を打った", current: "1234", input: "1234x" },
+    { name: "4桁のまま5桁目を打った", current: "1234", input: "12345" },
+  ])("欄の値が4桁に変わったときでなければ、のぞかない: $name", ({ current, input }) => {
+    // Act
+    const typed = typeRoomCode(current, input);
+
+    // Assert
+    expect(typed.preload).toBeNull();
+  });
+
+  it("1桁消して打ち直したら、またのぞく", () => {
+    // Arrange
+    const erased = typeRoomCode("1234", "123");
+
+    // Act
+    const retyped = typeRoomCode(erased.value, "1234");
+
+    // Assert
+    expect(retyped.preload).toBe("1234");
   });
 });

@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router"
 import { useState, useTransition } from "react";
 import { Button, Disclosure, DisclosurePanel, Form, Heading, Input, Label, TextField } from "react-aria-components";
 import * as v from "valibot";
-import { RoomCodeParamSchema } from "../client/room-url";
+import { RoomCodeParamSchema, typeRoomCode } from "../client/room-url";
 import { ButtonLink } from "../components/ButtonLink";
 import { Hoard, Sparkles, StageDressing } from "../components/Dressing";
 import { EDGE_HOARD, TOP_HOARD } from "../components/hoards";
@@ -59,15 +59,11 @@ function Home() {
           <TextField
             className="field"
             value={code}
-            onChange={(value) => {
-              const next = value.normalize("NFKC").replaceAll(/\D/gu, "").slice(0, 4);
-              setCode(next);
-              // 4桁そろったら、そのルームの loader（参加証を読むか、ルームをのぞくだけ）を先に流し、参加するで待つ時間を減らす。
-              // 番号が変わったときだけ流す（数字でない文字を打っても流し直さない）
-              const typed = v.safeParse(RoomCodeParamSchema, next);
-              if (next !== code && typed.success) {
-                void router.preloadRoute({ to: "/room/$code", params: { code: typed.output } });
-              }
+            onChange={(input) => {
+              const { value, preload } = typeRoomCode(code, input);
+              setCode(value);
+              // 4桁そろったら、そのルームの loader（参加証を読むか、ルームをのぞくだけ）を先に流し、参加するで待つ時間を減らす
+              if (preload) void router.preloadRoute({ to: "/room/$code", params: { code: preload } });
             }}
           >
             <Label>部屋番号で参加</Label>
