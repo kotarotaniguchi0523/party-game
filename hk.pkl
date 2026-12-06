@@ -8,7 +8,13 @@ min_hk_version = "2.15.0"
 // JS と TS（型、knip、React Doctor が見るもの）
 local scripts = List("**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts", "**/*.js", "**/*.mjs", "**/*.cjs")
 
-// コミットのたびに流す検査。`hk check` と `hk fix` でも同じものが流れる。どれも数秒
+// React Doctor（設定は doctor.config.jsonc。外へは何も送らない）。`hk check` と `hk fix` では全体を見る
+local reactDoctor = new Step {
+  glob = scripts + List("doctor.config.jsonc")
+  check = "pnpm run --silent doctor"
+}
+
+// コミットのたびに流す検査（React Doctor を除く）。`hk check` と `hk fix` でも同じものが流れる。どれも数秒
 local linters = new Mapping<String, Step> {
   // 書式と lint（oxfmt、oxlint）。stage したファイルだけを見て、直せるものは直して stage し直す
   ["vp-check"] = (Builtins.vp_check) {
@@ -23,11 +29,6 @@ local linters = new Mapping<String, Step> {
   ["knip"] {
     glob = scripts + List("package.json", "knip.jsonc", "pnpm-workspace.yaml")
     check = "pnpm exec knip --no-progress"
-  }
-  // React Doctor の stage したファイルの分（全体は CI で見る。設定は doctor.config.jsonc。外へは何も送らない）
-  ["react-doctor"] {
-    glob = scripts + List("doctor.config.jsonc")
-    check = "pnpm run --silent doctor --staged"
   }
   // GitHub Actions のワークフローと composite action（jactionlint。mise.toml で入れる）。
   // CI と同じく、知らせ（warn、info）でも止める（--strict-exit）
@@ -56,6 +57,10 @@ hooks {
     stash = "git"
     steps {
       ...linters
+      // React Doctor は stage したファイルの分だけ（全体は CI で見る）
+      ["react-doctor"] = (reactDoctor) {
+        check = "pnpm run --silent doctor --staged"
+      }
       // stage した差分の壊し方だけ（作り置きの .mutator/ を使う）。ほかの検査が終わってから1つで流す。
       // 45 秒で新しい壊し方を始めるのをやめ、残りは Pending のまま次に回す（プッシュのときに流す）。
       // 生き残りが出たら止める（mutator.accepted.json で受け入れたものは数えない）
@@ -83,10 +88,16 @@ hooks {
     }
   }
   ["check"] {
-    steps = linters
+    steps {
+      ...linters
+      ["react-doctor"] = reactDoctor
+    }
   }
   ["fix"] {
     fix = true
-    steps = linters
+    steps {
+      ...linters
+      ["react-doctor"] = reactDoctor
+    }
   }
 }
