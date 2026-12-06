@@ -72,6 +72,8 @@ describe("参加と開始", () => {
       out: [{ to: "all", message: expect.objectContaining({ type: "room.snapshot" }) }],
     });
     expect(nicknameOf(core, "id1")).toBe("たろう");
+    // 全員に配る局面には、だれあてかの印（you）を付けない
+    expect("error" in joined ? undefined : joined.out[0]!.message).not.toHaveProperty("you");
     expect(JSON.stringify(core.view())).not.toContain("id2");
   });
 

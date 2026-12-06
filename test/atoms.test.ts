@@ -838,18 +838,30 @@ describe("上の帯", () => {
     expect(store.get(atoms.round)).toBe(round);
   });
 
-  it("設定の曲数を流し終えたら、ラウンドの番号は曲数で止まる（本物のデータセット）", () => {
+  it.for<{ name: string; after: (room: ReturnType<typeof startedRoom>) => void; phase: string }>([
+    { name: "最後の曲の開示のあと", after: () => {}, phase: "revealed" },
+    {
+      // 待機は次の曲を数えるが、曲数を超えない
+      name: "最終結果を取り消して待機に戻った",
+      after: (room) => {
+        room.go({ kind: "final" });
+        room.go({ kind: "undo" });
+      },
+      phase: "waiting",
+    },
+  ])("設定の曲数を流し終えたら、ラウンドの番号は曲数で止まる（本物のデータセット）: $name", ({ after, phase }) => {
     // Arrange
     const sets = sampleDatasets();
     const [artist] = sets;
     const room = startedRoom(DEFAULT_SETTINGS, artist!.artist.id, sets);
     for (const song of artist!.songs.slice(0, DEFAULT_SETTINGS.songCount)) playSong(room, song.id);
+    after(room);
 
     // Act
     const { store } = new FakeNetwork(room).connect(room.alice);
 
     // Assert
-    expect(store.get(atoms.phase)).toBe("revealed");
+    expect(store.get(atoms.phase)).toBe(phase);
     expect(store.get(atoms.round)).toBe(DEFAULT_SETTINGS.songCount);
   });
 
