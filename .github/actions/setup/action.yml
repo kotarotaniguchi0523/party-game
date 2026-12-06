@@ -1,0 +1,12 @@
+name: setup
+description: pnpm と Node（.node-version）を入れ、依存を入れる。pnpm のストアはキャッシュする。先に actions/checkout を流しておく
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version-file: .node-version
+        cache: pnpm
+    - run: pnpm install --frozen-lockfile
+      shell: bash

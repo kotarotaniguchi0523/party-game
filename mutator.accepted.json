@@ -71,6 +71,10 @@
     "reason": "知らせと却下の番号は、出すたびに前と違えばよい。1つの数え手を減らしても番号は重ならない（同じ動き）",
     "where": "src/client/atoms.ts:293:3 serial += 1 -> serial -= 1"
   },
+  "1idjph6vjyj": {
+    "reason": "数字でない文字を全部消す式なので、u フラグを外して絵文字などのサロゲートペアを2つの半分として消しても、残る文字列は同じ（同じ動き）",
+    "where": "src/client/room-url.ts:25:52 /\\D/gu -> /\\D/g"
+  },
   "1ink163s7k4": {
     "reason": "デモは待機、ロビー、開示のあとにしか開けない（demoAllowed）ので、片方だけデモの局面で本番の側の比べ方に回っても、受付中か受付終了にはならない（同じ動き）",
     "where": "src/client/atoms.ts:306:3 before.demo || after.demo -> (before.demo && after.demo)"

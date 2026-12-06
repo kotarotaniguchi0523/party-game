@@ -531,6 +531,20 @@ describe("ほかの端末の操作", () => {
     expect(alice.store.get(atoms.phase)).toBe(before.phase);
   });
 
+  it("ほかのチームの人が取り消したチップは、そのカードから外し、そのチームの残高を戻す", () => {
+    // Arrange: ボブが涙に置いた 50 がアリスの端末にも届き、ボブがそれを取り消した
+    const { alice, bob } = twoTeams();
+    bob.flush();
+    bob.store.set(atoms.undoLast);
+
+    // Act
+    bob.flush();
+
+    // Assert
+    expect(alice.store.get(atoms.cardStack("a-tears"))).toEqual([]);
+    expect(alice.store.get(atoms.roomTeams)?.find((team) => team.id === "t2")?.coins).toBe(1000);
+  });
+
   it("同じカードに2枚目が届いたら、山は2枚になる", () => {
     // Arrange
     const { room, network, alice } = twoTeams();
@@ -875,6 +889,58 @@ describe("デモ", () => {
     });
     expect(alice.store.get(atoms.table)).toMatchObject({ demo: true, open: false });
     expect(alice.store.get(atoms.screen)).toBe("board");
+  });
+
+  /** ロビーで司会者（アリス）がデモを開いたルームと、アリスとボブの端末。 */
+  function lobbyDemo() {
+    const room = lobbyRoom();
+    const network = new FakeNetwork(room);
+    const alice = network.connect(room.alice);
+    const bob = network.connect(room.bob);
+    network.go(room.alice, { kind: "demoStart" });
+    return { room, network, alice, bob };
+  }
+
+  it("参加者が練習の盤面に置いたチップは、司会者の端末のそのカードにも積む", () => {
+    // Arrange
+    const { alice, bob } = lobbyDemo();
+    bob.store.set(atoms.selectedChip, 100);
+    bob.store.set(atoms.placeBet, "d1");
+
+    // Act
+    bob.flush();
+
+    // Assert
+    expect(alice.store.get(atoms.cardStack("d1"))).toMatchObject([{ teamId: "t2", amount: 100, pending: false }]);
+  });
+
+  it("司会者がデモの答えを開示すると、参加者の端末にも練習の結果を出す（盤面のまま。きみ 100 × 1.5 = 150）", () => {
+    // Arrange: ボブが練習の盤面のきみに 100 を置いた
+    const { room, network, bob } = lobbyDemo();
+    bob.store.set(atoms.selectedChip, 100);
+    bob.store.set(atoms.placeBet, "d1");
+    bob.flush();
+
+    // Act
+    network.go(room.alice, { kind: "demoReveal" });
+
+    // Assert
+    expect(bob.store.get(atoms.stage)).toBe("practiceRevealed");
+    expect(bob.store.get(atoms.result)?.payouts).toEqual({ t2: 150 });
+    expect(bob.store.get(atoms.screen)).toBe("board");
+  });
+
+  it("司会者がデモを終えると、参加者の端末はデモを開いたロビーに戻る", () => {
+    // Arrange
+    const { room, network, bob } = lobbyDemo();
+
+    // Act
+    network.go(room.alice, { kind: "demoEnd" });
+
+    // Assert
+    expect(bob.store.get(atoms.stage)).toBe("lobby");
+    expect(bob.store.get(atoms.screen)).toBe("lobby");
+    expect(bob.store.get(atoms.table)).toMatchObject({ demo: false });
   });
 });
 

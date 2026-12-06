@@ -1,72 +1,121 @@
 name: CI
 
-# main へのデプロイは Cloudflare の GitHub 連携（Workers Builds）が行う。ここでは検査だけをする
+# main へのデプロイは Cloudflare の GitHub 連携（Workers Builds）が行う。ここでは検査だけをする。
+# 検査はジョブに分けて同時に流す（1つのジョブの中で & で並べると、ビルドの出力 .cloudflare/ を取り合って壊れたため、
+# 並べるのはジョブの単位だけにする）。どのジョブも始めに actions/checkout と .github/actions/setup（pnpm、Node、依存）を流す
 on:
   pull_request:
   push:
     branches: [main]
 
-permissions:
-  contents: read
+# 権限はジョブごとに、要るものだけを付ける。ワークフローの既定では何も渡さない
+permissions: {}
 
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  check:
+  # 書式・lint・型（vp check）、使っていないファイル・export・依存（knip.jsonc）、React Doctor（doctor.config.jsonc）
+  static:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      # Worker の型（.cloudflare/types）は生成物でコミットしないので、検査の前に作る
+      - uses: ./.github/actions/setup
+      # Worker の型（.cloudflare/types）は生成物でコミットしないので、型の検査の前に作る
       - run: pnpm exec cf workers types
-      # 書式・lint・型
       - run: pnpm exec vp check
-      # 使っていないファイル・export・依存（knip.jsonc）
       - run: pnpm knip
-      # React Doctor（React と TanStack Start の書き方）。設定は doctor.config.jsonc。外へは何も送らない
+      # 外へは何も送らない
       - run: pnpm run doctor
         env:
           REACT_DOCTOR_NO_TELEMETRY: "1"
-      # Node だけの単体テストと、workerd の中で動かす Worker のテスト
+
+  # Node だけの単体テストと、workerd の中で動かす Worker のテスト（Worker の型は要らない）
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
       - run: pnpm exec vp test
-      # 画面と Worker のビルド（事前生成を含む）と、デプロイする中身の確認（Cloudflare へは何も送らない）
+
+  # 画面と Worker のビルド（事前生成を含む）と、デプロイする中身の確認（Cloudflare へは何も送らない）
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
       - run: pnpm exec vp run build
       - run: pnpm exec cf deploy --prebuilt --dry-run
       # cf は TanStack Start と判定すると --mode を通さないので、検証環境は vp で直接ビルドしてから確かめる
       - run: pnpm exec vp run build:staging
       - run: pnpm exec cf deploy --prebuilt --dry-run --mode staging
 
-  # ミューテーションテスト（docs/testing.md）。プルリクエストで変えたところだけを壊し、テストが落ちるかを見る。
-  # 落ちなかった壊し方は差分の注釈（警告）に出すだけで、止めない。作り置き（.mutator）はブランチごとに残す
-  mutation:
-    if: github.event_name == 'pull_request'
+  # e2e の effects、flows（docs/testing.md）。止める。開発サーバーを立て、Playwright の公式のイメージ
+  # （@playwright/test と同じ版。ブラウザとその依存が入っている）の中で流す。
+  # 落ちたら HTML の報告と test-results（trace、画面）を成果物に上げる
+  e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      # 1001 は runner のユーザー（checkout したファイルを読み書きできる）。Chromium の共有メモリにホストの IPC を使う
+      options: --user 1001 --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        # テストを何台に分けて流すか（Playwright の --shard）。いまは1台で足りる（docs/testing.md）。
+        # 分けるときはこの1行を ["1/2", "2/2"] のようにする
+        shard: ["1/1"]
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: pnpm exec playwright test -c e2e/playwright.config.ts e2e/effects/ e2e/flows/ --shard=${{ matrix.shard }}
+      - if: failure()
+        uses: actions/upload-artifact@v4
         with:
-          # main との差分を取るため
-          fetch-depth: 0
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+          name: e2e-report-${{ strategy.job-index }}
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
+
+  # 見た目の回帰テスト（docs/visual-regression.md）。止めない。基準の画像は開発用のコンテナの Chromium で撮ってあり、
+  # このイメージの Chromium とフォントでは同じ画素になると限らないため。基準をこのイメージで撮り直したら止めるようにする。
+  # 差があってもジョブは通し、注釈で知らせる。基準・今回・差分の画像（test-results）と HTML の報告は毎回上げる
+  vrt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      options: --user 1001 --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - id: vrt
+        run: pnpm vrt
+        continue-on-error: true
+      - if: steps.vrt.outcome == 'failure'
+        run: echo "::warning title=VRT::基準の画像と違う画面があります。成果物 vrt-report の test-results で、基準・今回・差分を見てください"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
         with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      # 壊したコードの型検査に Worker の型が要る
-      - run: pnpm exec cf workers types
-      - uses: actions/cache@v4
-        with:
-          path: .mutator
-          key: mutator-${{ github.head_ref }}-${{ github.sha }}
-          restore-keys: mutator-${{ github.head_ref }}-
-      # 作り置きがなくても、30 ファイルを変えた差分で約4分半（4コア）。大きな差分は 8 分で打ち切り、残りは次の push で流す
-      - run: pnpm exec mutator --since origin/${{ github.base_ref }} --time-budget 480
+          name: vrt-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
+          if-no-files-found: ignore

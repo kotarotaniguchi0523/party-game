@@ -14,8 +14,10 @@ vp dev                       # ローカルで起動（http://localhost:5173、W
 vp check                     # 書式・lint・型（先に一度 `vp run types` で Worker の型を作る）
 vp run doctor                # React Doctor（React と TanStack Start の書き方。外へは何も送らない）
 vp test                      # Node の単体テストと、workerd の中の Worker のテスト
+pnpm e2e                     # 本物のブラウザの e2e（Playwright）。グループだけなら pnpm e2e:effects / e2e:flows / e2e:vrt（docs/testing.md）
+pnpm vrt                     # 見た目の回帰テスト（= pnpm e2e:vrt。docs/visual-regression.md）
 pnpm knip                    # 使っていないファイル・export・依存を探す（設定は knip.jsonc。CI でも流す）
-vp run test:mutation         # main から変えたところだけ壊して、テストが落ちるかを見る（mutator。docs/testing.md）
+vp run test:mutation         # main から変えたところだけ壊して、テストが落ちるかを見る（mutator。手元だけで CI では流さない。docs/testing.md）
 vp run build                 # 画面と Worker のビルド（事前生成を含む。出力は .cloudflare/output）
 vp run check-data <JSON>...  # データセットを上げる前の検査
 ```
