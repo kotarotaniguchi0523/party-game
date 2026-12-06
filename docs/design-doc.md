@@ -951,6 +951,7 @@ DATASETS_KV=<名前空間の ID> vp run pull-data   # KV の中身で src/data �
 | react-doctor | 0.9.23 | React のコードの問題（無駄な描き直し、effect の誤用など）を見つける |
 | tsrs | 7.1.0（ベータ） | 速い型検査。`vp check` と `typecheck` で使う |
 | Playwright | 最新 | モデルのテストを本物の画面で流すとき（`@xstate/test/playwright`） |
+| knip | 6.51 | 使っていないファイル、export、依存を見つける。設定は `knip.jsonc` |
 
 Skill は開発するパソコンで `npx skills add statelyai/skills --skill model-based-testing` で入れる。
 
@@ -968,6 +969,7 @@ Skill は開発するパソコンで `npx skills add statelyai/skills --skill mo
 | `vp run test:e2e` | Playwright でモデルのテストを画面に流す |
 | `vp run build` | 画面と Worker を作る（中で `cf build`。出力は `.cloudflare/output`） |
 | `vp run check-data <JSON>...` | データセットを上げる前の検査 |
+| `pnpm knip` | 使っていないファイル、export、依存を探す（CI でも流す） |
 | `vp run pull-data` | Workers KV のデータセットで `src/data` を置き換える（`DATASETS_KV` に名前空間の ID） |
 
 ### テストの層
@@ -1060,7 +1062,7 @@ PR #1 は取り下げ、このブランチに置き換えた。このブラン�
 | Durable Object | ルームの Durable Object を足した（`cloudflare.config.ts` の `exports` の `Room`、SQLite）。バインディングは `ROOM` |
 | デプロイの道具（PR #1 は `cf`） | `cf` にそろえ、Wrangler の設定ファイルは使わない（12/4）。`@cloudflare/vite-plugin` が `cloudflare.config.ts` を直接読む。本番は `vp run build`（中で `cf build`）のあと `cf deploy --prebuilt`。検証は `vp build --mode staging` のあと `cf deploy --prebuilt --mode staging`（`cf build` と `cf deploy` は TanStack Start の構成に `--mode` を渡せないため。`vp run deploy:staging` がこの2つを続けて行う） |
 | 公開（PR #1 は GitHub Actions の Deploy） | Cloudflare の GitHub 連携（Workers Builds）にした。main に入ると本番へ出る。ビルドのコマンドは `pnpm install --frozen-lockfile && pnpm exec vp run build`、デプロイのコマンドは `pnpm exec cf deploy --prebuilt`（`docs/cloudflare.md`） |
-| CI のコマンド | `.github/workflows/ci.yml` は検査だけ: `cf workers types`、`vp check`、`vp test`、`vp run build`、`cf deploy --prebuilt --dry-run`（検証環境も同じく `--mode staging` で）。Cloudflare へは何も送らない |
+| CI のコマンド | `.github/workflows/ci.yml` は検査だけ: `cf workers types`、`vp check`、`knip`、`vp test`、`vp run build`、`cf deploy --prebuilt --dry-run`（検証環境も同じく `--mode staging` で）。Cloudflare へは何も送らない |
 | フォルダ構成 | 下のとおり |
 
 ```

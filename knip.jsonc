@@ -1,0 +1,14 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  // ルート（src/routes）は TanStack Router のプラグインが src/routeTree.gen.ts からたどり、Worker の入口 src/server.ts も同じプラグインが入口にする。
+  // package.json の scripts、vite.config.ts、vitest.config.ts、e2e/playwright.config.ts、CI はそれぞれのプラグインが読む。
+  // ここには、どのプラグインも読まない入口だけを足す
+  "entry": [
+    // cf の CLI が読む Worker の設定（cf はプラグインがない）
+    "cloudflare.config.ts",
+    // vitest.config.ts の cloudflareTest({ main }) に文字列で渡す、workerd の中のテストの入口
+    "test/worker/entry.ts",
+  ],
+  // 外から入れた Skill（.claude/skills）の中のスクリプトはこのアプリのものではないので見ない
+  "project": ["**/*.{js,mjs,cjs,jsx,ts,tsx,mts,cts}", "!.claude/**"],
+}

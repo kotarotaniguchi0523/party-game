@@ -22,7 +22,7 @@ export type Scene = {
   readonly info: { particles: number; kept: number; renderer: string };
 };
 
-export type EffectState = "loading" | "playing" | "finishing" | "done";
+type EffectState = "loading" | "playing" | "finishing" | "done";
 
 /**
  * `load` で演出を用意して流す。`name` は計測の記録の名前（performance.measure の `effect:<name>`）。

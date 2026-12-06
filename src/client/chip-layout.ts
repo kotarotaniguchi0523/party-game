@@ -81,7 +81,7 @@ const LOOSE_AT = [1000, 2000, 5000];
 export const LOOSE_DROP = 0.2;
 
 export type PileChip = { opId: string; teamId: string; amount: number; pending: boolean };
-export type PlacedChip = {
+type PlacedChip = {
   key: string;
   /** 元のチップ（置いたときの opId か、両替した印）と、その何枚目の絵か。 */
   unit: string;
@@ -101,7 +101,7 @@ export type PlacedChip = {
 /**
  * チップの列。`w` は足もとの幅、`top` はいちばん上のチップの上の端。`last` はチームの最後の列（次のチップが積まれる列）。
  */
-export type PileColumn = {
+type PileColumn = {
   key: string;
   teamId: string;
   team: number;
@@ -112,12 +112,12 @@ export type PileColumn = {
   last: boolean;
 };
 /** 足もとに散らすもの。寝かせたチップ（chip、高さ h）か金貨（coin、高さは絵の比で styles が決める）。 */
-export type LooseItem = { key: string; team: number; x: number; y: number; w: number; rotation: number } & (
+type LooseItem = { key: string; team: number; x: number; y: number; w: number; rotation: number } & (
   | { kind: "chip"; h: number }
   | { kind: "coin" }
 );
 /** 飛んでくるチップの行き先（x と、床からの高さ y）。 */
-export type Landing = { x: number; y: number };
+type Landing = { x: number; y: number };
 export type PileLayout = {
   chips: PlacedChip[];
   columns: PileColumn[];

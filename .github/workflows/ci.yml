@@ -29,6 +29,8 @@ jobs:
       - run: pnpm exec cf workers types
       # 書式・lint・型
       - run: pnpm exec vp check
+      # 使っていないファイル・export・依存（knip.jsonc）
+      - run: pnpm knip
       # Node だけの単体テストと、workerd の中で動かす Worker のテスト
       - run: pnpm exec vp test
       # 画面と Worker のビルド（事前生成を含む）と、デプロイする中身の確認（Cloudflare へは何も送らない）
