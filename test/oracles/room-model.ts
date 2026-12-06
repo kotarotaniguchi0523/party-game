@@ -10,12 +10,13 @@
  * チームの上限8、人数の上限100、デモのコイン1000、名前の上限12）はここに書く。
  */
 import * as fc from "fast-check";
-import type { RoomCore, Outgoing } from "../../src/server/room-core";
+import type { RoomCore, Outgoing, RoomCoreDeps } from "../../src/server/room-core";
 import type { Dataset } from "../../src/shared/dataset";
 import { DEMO_DATASET } from "../../src/shared/demo";
 import type { AdminAction, ClientMessage, Phase, RoomView } from "../../src/shared/protocol";
 import type { Settings } from "../../src/shared/rules";
 import { datasets } from "../datasets";
+import { roomDeps, type FakeClock } from "../fakes";
 
 // ---- 要件の数 ----
 
@@ -885,18 +886,11 @@ export function resolve(history: History): Plan {
 
 // ---- 駆動（Act） ----
 
-/** 偽の時計と連番の ID（外の境界だけを差し替える）。 */
-export function makeDeps() {
-  const clock = { now: START_NOW };
-  let ids = 0;
-  return { clock, deps: { datasets: DATASETS, now: () => clock.now, newId: () => `id${++ids}` } };
-}
-
 /** 本物の RoomCore を動かす人。メンバーは参加順の番号で呼ぶ。 */
 export class Room {
   readonly memberIds: string[] = [];
   readonly tokens: string[] = [];
-  readonly clock: { now: number };
+  readonly clock: FakeClock;
   core: RoomCore;
   /** 置いてある保存（最後に書いたもの）。 */
   stored: string;
@@ -904,12 +898,13 @@ export class Room {
   readonly commits: { dirty: boolean; same: boolean }[] = [];
   /** 直前の1歩で送ったメッセージ（読み替える前のもの）。 */
   raw: Outgoing[] = [];
-  private readonly deps: ReturnType<typeof makeDeps>["deps"];
+  private readonly deps: RoomCoreDeps;
   private readonly RoomCoreClass: typeof RoomCore;
 
   constructor(RoomCoreClass: typeof RoomCore, settings: Settings) {
     this.RoomCoreClass = RoomCoreClass;
-    const { clock, deps } = makeDeps();
+    // 偽物は外の境界（時計と ID）だけ（test/fakes.ts）。時計はモデルと同じ時刻から始める
+    const { clock, deps } = roomDeps(DATASETS, START_NOW);
     this.clock = clock;
     this.deps = deps;
     this.core = RoomCoreClass.create(deps, { code: "1234", settings });

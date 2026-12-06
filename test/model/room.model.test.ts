@@ -755,6 +755,9 @@ const temporal = [
 
 describe("ルームの進行（モデル）", () => {
   it("全部の遷移と状態を、画面に見えるものと突き合わせて通る", async () => {
+    // Arrange: モデル（roomModel）、SUT（sut。本物の RoomCore と偽の時計）、時相の性質（temporal）はこのファイルの上で用意した
+
+    // Act: モデルの全部の辺を通る道を流し、1手ごとにモデルと SUT の見えるものを突き合わせる
     const { coverage, results } = await testPaths(roomModel, {
       pathGenerator: "edges",
       cases,
@@ -783,6 +786,8 @@ describe("ルームの進行（モデル）", () => {
         FINAL: true,
       },
     });
+
+    // Assert: 全部の遷移、状態、要件を通り、時相の性質がどれも成り立ち、どの道も通った
     assertTestCoverage(coverage, {
       transitions: 1,
       transitionTargets: 1,

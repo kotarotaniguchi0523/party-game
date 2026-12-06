@@ -54,11 +54,11 @@ export const pendingOps = atom<readonly PendingOp[]>([]);
 /** 司会者モード。この端末だけのもので、サーバーには伝えない。 */
 export const hostMode = atom(false);
 /** 司会者の操作。確認ダイアログ、返事待ち、送れるかはここから出す。 */
-export const adminRequest = atom<AdminRequest>({ status: "idle" });
+const adminRequest = atom<AdminRequest>({ status: "idle" });
 /** 画面の上に短く出す知らせ。同じ文でも出し直せるよう番号を付ける。 */
 export const notice = atom<{ id: number; text: string } | null>(null);
 /** 却下されたチップを置こうとしたカード。カードを揺らすのに使う。 */
-export const rejection = atom<{ id: number; wordId: string } | null>(null);
+const rejection = atom<{ id: number; wordId: string } | null>(null);
 /**
  * 却下されたか、つなぎ直しで届いていなかった自分のチップ。カードから手元へ飛ばして戻す。
  * 1回だけの知らせで、トレイが飛ばしたら空にする。局面が変わったときも空にする（もうカードの上にない）。
@@ -123,7 +123,7 @@ const tune = selectAtom(
 
 const NO_BETS: Bet[] = [];
 /** いまの曲に置かれたチップ。デモ中は練習用の台帳。 */
-export const bets = atom((get) => {
+const bets = atom((get) => {
   const view = get(snapshot);
   return (view?.demo ? view.demo.bets : view?.bets) ?? NO_BETS;
 });

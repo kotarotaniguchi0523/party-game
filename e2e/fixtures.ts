@@ -82,8 +82,8 @@ function betsOf(teamCount: number): Bet[] {
 const stakeOf = (bets: Bet[], teamId: string) =>
   bets.filter((bet) => bet.teamId === teamId).reduce((sum, bet) => sum + bet.amount, 0);
 
-/** チームの数と画面（ロビー、賭けの最中、結果、最終結果）を決めた局面。 */
-export function viewOf(teamCount: number, phase: "lobby" | "betting" | "revealed" | "finished"): RoomView {
+/** チームの数と画面（ロビー、賭けの最中、締め切ったあと、結果、最終結果）を決めた局面。 */
+export function viewOf(teamCount: number, phase: "lobby" | "betting" | "locked" | "revealed" | "finished"): RoomView {
   const teams = teamsOf(teamCount);
   const base: RoomView = {
     code: CODE,
@@ -116,6 +116,10 @@ export function viewOf(teamCount: number, phase: "lobby" | "betting" | "revealed
     // 締切は撮り終えるまで来ない先にする（残り時間の表示は撮るときに隠す）
     return { ...base, ...round, teams: left, bets, deadline: Date.now() + 10 * 60_000 };
   }
+  if (phase === "locked") {
+    const left = teams.map((team) => ({ ...team, coins: team.coins - stakeOf(bets, team.id) }));
+    return { ...base, ...round, version: 9, teams: left, bets };
+  }
   if (phase === "revealed") return { ...base, ...round, played: 5, teams: after, bets, answers: song.answers };
   return {
     ...base,
@@ -128,8 +132,12 @@ export function viewOf(teamCount: number, phase: "lobby" | "betting" | "revealed
   };
 }
 
-/** 参加証を置き、ルームの WebSocket を偽のサーバーにつなぐ。届いたら `view` の局面を1つ送る。 */
+/**
+ * 参加証を置き、ルームの WebSocket を偽のサーバーにつなぐ。届いたら `view` の局面を1つ送る。
+ * 返す `push` で、つないだあとに局面をもう1つ送れる（ほかの人の操作で局面が進んだように）。
+ */
 export async function openRoom(page: Page, view: RoomView) {
+  const connected = Promise.withResolvers<(message: ServerMessage) => void>();
   await page.addInitScript(
     ([key, pass]) => localStorage.setItem(key!, pass!),
     [`party-game:pass:${CODE}`, JSON.stringify(PASS)],
@@ -141,6 +149,11 @@ export async function openRoom(page: Page, view: RoomView) {
     });
     send({ type: "room.data", datasets: [DATASET] });
     send({ type: "room.snapshot", serverNow: Date.now(), view });
+    connected.resolve(send);
   });
   await page.goto(`/room/${CODE}`);
+  return {
+    push: async (next: RoomView) =>
+      (await connected.promise)({ type: "room.snapshot", serverNow: Date.now(), view: next }),
+  };
 }

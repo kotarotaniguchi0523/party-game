@@ -4,6 +4,11 @@ import viteReact from "@vitejs/plugin-react";
 import { defineConfig } from "vite-plus";
 import { datasetsPlugin } from "./scripts/datasets-plugin.ts";
 
+/** テストでモックを禁じる理由（lint の知らせに出る）。 */
+const NO_MOCK =
+  "モックは使わない。本物のモジュールと本物のデータで書き、外の境界だけ test/fakes.ts の偽物を渡す（docs/testing.md）";
+const NO_CALLS = "呼ばれた回数や引数ではなく、出力（返した値、送ったメッセージ、画面）を確かめる（docs/testing.md）";
+
 export default defineConfig({
   plugins: [
     // 検査を通ったデータセットを virtual:datasets として Worker に埋め込む（画面からは読まない）
@@ -284,10 +289,68 @@ export default defineConfig({
           "eslint/max-classes-per-file": "off",
           "eslint/require-await": "off",
           "typescript/require-await": "off",
-          // vi.fn と vi.mock の書き方の規則。テストは本物のモジュールで書く方針で、モックは無くしていく
-          "vitest/require-mock-type-parameters": "off",
-          "vitest/prefer-import-in-mock": "off",
-          "vitest/prefer-called-once": "off",
+          // ---- モックを使わない（古典派のテスト。docs/testing.md の「モックを使わない」） ----
+          // モジュールの差し替え、関数の偽物、スパイ、グローバルや時計の差し替えを禁じる。外の境界の偽物は test/fakes.ts に、
+          // 本番が頼る形のまま書く。呼ばれた回数や引数を見る確かめもスパイなしでは意味がないので禁じる（出力を見る）
+          "vitest/no-restricted-vi-methods": [
+            "error",
+            {
+              mock: NO_MOCK,
+              doMock: NO_MOCK,
+              unmock: NO_MOCK,
+              importMock: NO_MOCK,
+              importActual: NO_MOCK,
+              hoisted: NO_MOCK,
+              mocked: NO_MOCK,
+              fn: NO_MOCK,
+              spyOn: NO_MOCK,
+              stubGlobal: NO_MOCK,
+              stubEnv: NO_MOCK,
+              useFakeTimers: NO_MOCK,
+              setSystemTime: NO_MOCK,
+            },
+          ],
+          "vitest/no-restricted-matchers": [
+            "error",
+            {
+              toHaveBeenCalled: NO_CALLS,
+              toHaveBeenCalledOnce: NO_CALLS,
+              toHaveBeenCalledTimes: NO_CALLS,
+              toHaveBeenCalledWith: NO_CALLS,
+              toHaveBeenCalledExactlyOnceWith: NO_CALLS,
+              toHaveBeenLastCalledWith: NO_CALLS,
+              toHaveBeenNthCalledWith: NO_CALLS,
+              toHaveBeenCalledBefore: NO_CALLS,
+              toHaveBeenCalledAfter: NO_CALLS,
+              toHaveReturned: NO_CALLS,
+              toHaveReturnedTimes: NO_CALLS,
+              toHaveReturnedWith: NO_CALLS,
+              toHaveLastReturnedWith: NO_CALLS,
+              toHaveNthReturnedWith: NO_CALLS,
+              toHaveResolved: NO_CALLS,
+              toHaveResolvedTimes: NO_CALLS,
+              toHaveResolvedWith: NO_CALLS,
+            },
+          ],
+        },
+      },
+      {
+        // e2e（Playwright）も同じく vi を使わない（Vitest の規則はかからないので、読み込みと vi のプロパティを名前で禁じる）。
+        // 偽物にしてよいのはネットワークの境界（page.routeWebSocket、page.route）だけ
+        files: ["e2e/**"],
+        rules: {
+          "eslint/no-restricted-imports": [
+            "error",
+            { paths: ["vitest", "vite-plus/test"].map((name) => ({ name, message: NO_MOCK })) },
+          ],
+          "eslint/no-restricted-properties": [
+            "error",
+            ...["mock", "doMock", "hoisted", "fn", "spyOn", "stubGlobal", "useFakeTimers"].map((property) => ({
+              object: "vi",
+              property,
+              message: NO_MOCK,
+            })),
+          ],
         },
       },
       {

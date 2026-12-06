@@ -1,204 +1,255 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { runEffect, type Scene } from "../src/client/effects/runner";
-import { openStage } from "../src/client/effects/stage";
 import { stageChange } from "../src/client/transition";
+import { FakeScene } from "./fakes";
 
-// PixiJS の代わり。絵の読み込みと、canvas（Application）を作ったかだけを見る
-const pixi = vi.hoisted(() => ({ load: vi.fn(), created: vi.fn() }));
-vi.mock("pixi.js", () => ({
-  Assets: { load: pixi.load },
-  Application: class {
-    constructor() {
-      pixi.created();
-    }
-  },
-  ParticleContainer: class {},
-}));
-
-/** 演出の代わり。`play` で受け取った `done` を持っておき、テストから終わらせる。 */
-function fakeScene() {
-  const scene = {
-    done: undefined as (() => void) | undefined,
-    info: { particles: 10, kept: 10, renderer: "webgl" },
-    play: vi.fn((done: () => void) => {
-      scene.done = done;
-    }),
-    finish: vi.fn(),
-    destroy: vi.fn(),
-  };
-  return scene satisfies Scene;
-}
-
+/** 読み込みが済む（または失敗する）までの非同期を流し切る。 */
 const flush = () =>
   new Promise((resolve) => {
     setTimeout(resolve, 0);
   });
 
-function setup() {
-  const scene = fakeScene();
-  // 読み込みを外から済ませる（または失敗させる）
+/**
+ * 演出を流し始める。読み込み（絵と canvas の用意）は外から済ませる（`load.resolve`）か失敗させる（`load.reject`）。
+ * 終わりの形を見せた回数は `settled.count` に残る。
+ */
+function start(scene = new FakeScene()) {
   const load = Promise.withResolvers<Scene>();
-  const settle = vi.fn<() => void>();
-  const effect = runEffect("test", () => load.promise, settle);
-  return { scene, load, settle, effect };
+  const settled = { count: 0 };
+  const effect = runEffect(
+    "test",
+    () => load.promise,
+    () => {
+      settled.count++;
+    },
+  );
+  return { scene, load, settled, effect };
 }
 
-describe("演出の進み方（effects/runner.ts）", () => {
-  it("読み込んで再生し、演出が終わったら片付けて終わりの形にする", async () => {
-    const { scene, load, settle, effect } = setup();
+/** 読み込みが済んで再生している演出。 */
+async function playing(scene = new FakeScene()) {
+  const run = start(scene);
+  run.load.resolve(run.scene);
+  await flush();
+  return run;
+}
+
+describe("演出の進み方（effects/runner.ts）: 読み込み", () => {
+  it("読み込んでいるあいだは、何も描かず、終わりの形も見せない", () => {
+    // Act
+    const { scene, settled, effect } = start();
+
+    // Assert
     expect(effect.state).toBe("loading");
+    expect(scene.commands).toEqual([]);
+    expect(settled.count).toBe(0);
+  });
+
+  it("用意が済んだら再生する", async () => {
+    // Arrange
+    const { scene, load, settled, effect } = start();
+
+    // Act
     load.resolve(scene);
     await flush();
+
+    // Assert
     expect(effect.state).toBe("playing");
-    expect(scene.play).toHaveBeenCalledOnce();
-    scene.done!();
-    expect(effect.state).toBe("done");
-    expect(scene.destroy).toHaveBeenCalledOnce();
-    expect(settle).toHaveBeenCalledOnce();
-    // 計測の記録を出す
-    expect(performance.getEntriesByName("effect:test").at(-1)).toMatchObject({ detail: scene.info });
-  });
-
-  it("読み込みの途中で早送りされたら、用意が済んでも再生せず、すぐに終わりの形にする", async () => {
-    const { scene, load, settle, effect } = setup();
-    effect.skip();
-    expect(effect.state).toBe("done");
-    expect(settle).toHaveBeenCalledOnce();
-    load.resolve(scene);
-    await flush();
-    expect(scene.play).not.toHaveBeenCalled();
-    expect(scene.destroy).toHaveBeenCalledOnce();
-    expect(settle).toHaveBeenCalledOnce();
-  });
-
-  it("読み込みの途中で画面を離れたら、あとで届いた演出を捨て、遅れて何も呼ばない", async () => {
-    const { scene, load, settle, effect } = setup();
-    effect.destroy();
-    load.resolve(scene);
-    await flush();
-    expect(scene.play).not.toHaveBeenCalled();
-    expect(scene.destroy).toHaveBeenCalledOnce();
-    expect(settle).toHaveBeenCalledOnce();
-    effect.skip();
-    effect.destroy();
-    expect(settle).toHaveBeenCalledOnce();
-  });
-
-  it("再生中の早送りは仕上げに移り、もう一度の早送りですぐに終える", async () => {
-    const { scene, load, settle, effect } = setup();
-    load.resolve(scene);
-    await flush();
-    effect.skip();
-    expect(effect.state).toBe("finishing");
-    expect(scene.finish).toHaveBeenCalledOnce();
-    expect(settle).not.toHaveBeenCalled();
-    effect.skip();
-    expect(effect.state).toBe("done");
-    expect(scene.destroy).toHaveBeenCalledOnce();
-    expect(settle).toHaveBeenCalledOnce();
-    // 片付けたあとに演出が done を呼んでも、何もしない
-    scene.done!();
-    expect(settle).toHaveBeenCalledOnce();
-  });
-
-  it("仕上げのあと演出が終わったら、片付けて終わりの形にする", async () => {
-    const { scene, load, settle, effect } = setup();
-    load.resolve(scene);
-    await flush();
-    effect.skip();
-    scene.done!();
-    expect(effect.state).toBe("done");
-    expect(settle).toHaveBeenCalledOnce();
-  });
-
-  it("どの状態でも片付けは1回だけで、終わりの形も1回だけ見せる", async () => {
-    const { scene, load, settle, effect } = setup();
-    load.resolve(scene);
-    await flush();
-    effect.destroy();
-    effect.destroy();
-    expect(effect.state).toBe("done");
-    expect(scene.destroy).toHaveBeenCalledOnce();
-    expect(settle).toHaveBeenCalledOnce();
+    expect(scene.commands).toEqual(["play"]);
+    expect(settled.count).toBe(0);
   });
 
   it("読み込めない（WebGL がないなど）ときは、演出なしで終わりの形にする", async () => {
-    const { load, settle, effect } = setup();
+    // Arrange
+    const { load, settled, effect } = start();
+
+    // Act
     load.reject(new Error("no webgl"));
     await flush();
+
+    // Assert
     expect(effect.state).toBe("done");
-    expect(settle).toHaveBeenCalledOnce();
+    expect(settled.count).toBe(1);
   });
 
-  it("再生を始められない、仕上げで投げた、描けなくなった、のどれでも終わりの形にする", async () => {
-    const throwing = setup();
-    throwing.scene.play.mockImplementation(() => {
-      throw new Error("render failed");
-    });
-    throwing.load.resolve(throwing.scene);
-    await flush();
-    expect(throwing.effect.state).toBe("done");
-    expect(throwing.scene.destroy).toHaveBeenCalledOnce();
-    expect(throwing.settle).toHaveBeenCalledOnce();
+  it.for(["skip", "destroy"] as const)("読み込みの途中の %s は、すぐに終わりの形にする", (operation) => {
+    // Arrange
+    const { scene, settled, effect } = start();
 
-    const finishing = setup();
-    finishing.scene.finish.mockImplementation(() => {
-      throw new Error("lost");
-    });
-    finishing.load.resolve(finishing.scene);
-    await flush();
-    finishing.effect.skip();
-    expect(finishing.effect.state).toBe("done");
-    expect(finishing.settle).toHaveBeenCalledOnce();
+    // Act
+    effect[operation]();
 
-    // context lost は、演出が done を呼んで知らせる
-    const lost = setup();
-    lost.load.resolve(lost.scene);
-    await flush();
-    lost.scene.done!();
-    expect(lost.effect.state).toBe("done");
-    expect(lost.settle).toHaveBeenCalledOnce();
+    // Assert
+    expect(effect.state).toBe("done");
+    expect(scene.commands).toEqual([]);
+    expect(settled.count).toBe(1);
+  });
+
+  it.for(["skip", "destroy"] as const)(
+    "読み込みの途中で %s したら、あとで届いた演出は再生せずに捨てる",
+    async (operation) => {
+      // Arrange
+      const { scene, load, settled, effect } = start();
+      effect[operation]();
+
+      // Act
+      load.resolve(scene);
+      await flush();
+
+      // Assert
+      expect(effect.state).toBe("done");
+      expect(scene.commands).toEqual(["destroy"]);
+      expect(settled.count).toBe(1);
+    },
+  );
+});
+
+describe("演出の進み方（effects/runner.ts）: 再生", () => {
+  it("演出が終わったら片付けて終わりの形にし、計測の記録を残す", async () => {
+    // Arrange
+    const { scene, settled, effect } = await playing();
+
+    // Act
+    scene.end();
+
+    // Assert
+    expect(effect.state).toBe("done");
+    expect(scene.commands).toEqual(["play", "destroy"]);
+    expect(settled.count).toBe(1);
+    expect(performance.getEntriesByName("effect:test").at(-1)).toMatchObject({ detail: scene.info });
+  });
+
+  it("再生中の早送りは仕上げに移り、終わりの形はまだ見せない", async () => {
+    // Arrange
+    const { scene, settled, effect } = await playing();
+
+    // Act
+    effect.skip();
+
+    // Assert
+    expect(effect.state).toBe("finishing");
+    expect(scene.commands).toEqual(["play", "finish"]);
+    expect(settled.count).toBe(0);
+  });
+
+  it("仕上げのあと演出が終わったら、片付けて終わりの形にする", async () => {
+    // Arrange
+    const { scene, settled, effect } = await playing();
+    effect.skip();
+
+    // Act
+    scene.end();
+
+    // Assert
+    expect(effect.state).toBe("done");
+    expect(scene.commands).toEqual(["play", "finish", "destroy"]);
+    expect(settled.count).toBe(1);
+  });
+
+  it("仕上げ中のもう一度の早送りで、すぐに終える", async () => {
+    // Arrange
+    const { scene, settled, effect } = await playing();
+    effect.skip();
+
+    // Act
+    effect.skip();
+
+    // Assert
+    expect(effect.state).toBe("done");
+    expect(scene.commands).toEqual(["play", "finish", "destroy"]);
+    expect(settled.count).toBe(1);
+  });
+
+  it("再生中に画面を離れたら、片付けて終わりの形にする", async () => {
+    // Arrange
+    const { scene, settled, effect } = await playing();
+
+    // Act
+    effect.destroy();
+
+    // Assert
+    expect(effect.state).toBe("done");
+    expect(scene.commands).toEqual(["play", "destroy"]);
+    expect(settled.count).toBe(1);
+  });
+
+  it.for([
+    { name: "早送り", act: (run: Awaited<ReturnType<typeof playing>>) => run.effect.skip() },
+    { name: "片付け", act: (run: Awaited<ReturnType<typeof playing>>) => run.effect.destroy() },
+    { name: "演出からの終わりの知らせ", act: (run: Awaited<ReturnType<typeof playing>>) => run.scene.end() },
+  ])("終わったあとの$nameでは、片付けも終わりの形も繰り返さない", async ({ act }) => {
+    // Arrange
+    const run = await playing();
+    run.effect.destroy();
+
+    // Act
+    act(run);
+
+    // Assert
+    expect(run.effect.state).toBe("done");
+    expect(run.scene.commands).toEqual(["play", "destroy"]);
+    expect(run.settled.count).toBe(1);
   });
 });
 
-describe("演出の canvas（effects/stage.ts）", () => {
-  it("絵を読み込めなければ、canvas を作らずに失敗する（WebGL の context を残さない）", async () => {
-    pixi.load.mockImplementation((url: string) =>
-      url === "coin-tilt.webp" ? Promise.reject(new Error("404")) : Promise.resolve({}),
-    );
-    await expect(openStage({} as HTMLElement, ["coin.webp", "coin-tilt.webp"])).rejects.toThrow("404");
-    expect(pixi.load).toHaveBeenCalledTimes(2);
-    expect(pixi.created).not.toHaveBeenCalled();
+describe("演出の進み方（effects/runner.ts）: 描けなくなったとき", () => {
+  it("再生を始められなければ、片付けて終わりの形にする", async () => {
+    // Arrange
+    const { scene, load, settled, effect } = start(new FakeScene({ fails: ["play"] }));
+
+    // Act
+    load.resolve(scene);
+    await flush();
+
+    // Assert
+    expect(effect.state).toBe("done");
+    expect(scene.commands).toEqual(["play", "destroy"]);
+    expect(settled.count).toBe(1);
+  });
+
+  it("仕上げで投げたら、片付けて終わりの形にする", async () => {
+    // Arrange
+    const { scene, settled, effect } = await playing(new FakeScene({ fails: ["finish"] }));
+
+    // Act
+    effect.skip();
+
+    // Assert
+    expect(effect.state).toBe("done");
+    expect(scene.commands).toEqual(["play", "finish", "destroy"]);
+    expect(settled.count).toBe(1);
   });
 });
 
 describe("局面の移り変わりの種類（transition.ts）", () => {
-  it("局面が変わらない、最初の局面は切り替えにしない", () => {
-    expect(stageChange(undefined, "lobby")).toBeNull();
-    expect(stageChange("betting", "betting")).toBeNull();
-  });
-
-  it("進む、戻る、開示、最終結果を分ける", () => {
-    expect(stageChange("lobby", "waiting")).toBe("stage-forward");
-    expect(stageChange("titleShown", "betting")).toBe("stage-forward");
-    expect(stageChange("betting", "locked")).toBe("stage-forward");
-    expect(stageChange("locked", "revealed")).toBe("reveal");
-    // 結果から次の曲へは進む
-    expect(stageChange("revealed", "titleShown")).toBe("stage-forward");
-    expect(stageChange("revealed", "finished")).toBe("final");
-    expect(stageChange("waiting", "finished")).toBe("final");
+  it.for([
+    // 局面が変わらない、最初の局面は切り替えにしない
+    [undefined, "lobby", null],
+    ["betting", "betting", null],
+    // 進む、開示、最終結果
+    ["lobby", "waiting", "stage-forward"],
+    ["titleShown", "betting", "stage-forward"],
+    ["betting", "locked", "stage-forward"],
+    ["locked", "revealed", "reveal"],
+    ["revealed", "titleShown", "stage-forward"],
+    ["revealed", "finished", "final"],
+    ["waiting", "finished", "final"],
     // 取り消し、中断、もう一度遊ぶは戻る
-    expect(stageChange("titleShown", "waiting")).toBe("stage-back");
-    expect(stageChange("revealed", "locked")).toBe("stage-back");
-    expect(stageChange("betting", "waiting")).toBe("stage-back");
-    expect(stageChange("finished", "lobby")).toBe("stage-back");
-  });
+    ["titleShown", "waiting", "stage-back"],
+    ["revealed", "locked", "stage-back"],
+    ["betting", "waiting", "stage-back"],
+    ["finished", "lobby", "stage-back"],
+    // デモに入るのは進む、デモの開示は開示、やり直しと出るのは戻る
+    ["lobby", "practicing", "stage-forward"],
+    ["practicing", "practiceRevealed", "reveal"],
+    ["practiceRevealed", "practicing", "stage-back"],
+    ["practicing", "lobby", "stage-back"],
+    ["practiceRevealed", "revealed", "stage-back"],
+  ] as const)("%s → %s は %s", ([from, to, expected]) => {
+    // Act
+    const change = stageChange(from, to);
 
-  it("デモに入るのは進む、デモの開示は開示、やり直しと出るのは戻る", () => {
-    expect(stageChange("lobby", "practicing")).toBe("stage-forward");
-    expect(stageChange("practicing", "practiceRevealed")).toBe("reveal");
-    expect(stageChange("practiceRevealed", "practicing")).toBe("stage-back");
-    expect(stageChange("practicing", "lobby")).toBe("stage-back");
-    expect(stageChange("practiceRevealed", "revealed")).toBe("stage-back");
+    // Assert
+    expect(change).toBe(expected);
   });
 });

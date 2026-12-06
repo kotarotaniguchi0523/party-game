@@ -22,24 +22,30 @@ describe("parseRoomParams", () => {
     expect(params).toEqual({ code: "0042" });
   });
 
-  it("4桁の数字でなければ notFound を投げる", () => {
-    for (const code of ["", "123", "12345", "12ab", "１２３４", " 1234", "あ"]) {
+  it.for(["", "123", "12345", "12ab", "１２３４", " 1234", "あ"])(
+    "4桁の数字でなければ notFound を投げる: 「%s」",
+    (code) => {
       // Act
       const thrown = thrownBy(code);
 
       // Assert
-      expect(isNotFound(thrown), code).toBe(true);
-    }
-  });
+      expect(isNotFound(thrown)).toBe(true);
+    },
+  );
 });
 
 describe("RoomCodeParamSchema", () => {
-  it("部屋番号として確かめられるのは4桁の数字だけ", () => {
+  it.for([
+    { code: "0000", ok: true },
+    { code: "9999", ok: true },
+    { code: "999", ok: false },
+    { code: "abcd", ok: false },
+  ])("部屋番号として確かめられるのは4桁の数字だけ: $code", ({ code, ok }) => {
     // Act
-    const results = ["0000", "9999", "999", "abcd"].map((code) => v.safeParse(RoomCodeParamSchema, code).success);
+    const result = v.safeParse(RoomCodeParamSchema, code);
 
     // Assert
-    expect(results).toEqual([true, true, false, false]);
+    expect(result.success).toBe(ok);
   });
 });
 
@@ -63,15 +69,16 @@ describe("RoomSearchSchema", () => {
     expect(perf).toBeUndefined();
   });
 
-  it("perf のほかの値や崩れた値は、投げずに捨てる", () => {
-    for (const value of [0, 2, true, "1", "abc", "{", null, [1, 1], { on: 1 }]) {
+  it.for<unknown>([0, 2, true, "1", "abc", "{", null, [1, 1], { on: 1 }])(
+    "perf のほかの値や崩れた値は、投げずに捨てる: %j",
+    (value) => {
       // Act
       const perf = perfOf({ perf: value });
 
       // Assert
-      expect(perf, JSON.stringify(value)).toBeUndefined();
-    }
-  });
+      expect(perf).toBeUndefined();
+    },
+  );
 
   it("ほかの search の項目は持ち込まない", () => {
     // Act
