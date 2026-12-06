@@ -19,7 +19,7 @@
 | テストのデータセット（歌手A、歌手B） | `test/datasets.ts` の `artistA`、`artistB`、`datasets` | 本物のデータにない場合（盤面を `board` で絞る曲、答えのない曲）と、払い戻しの額を決めて確かめるテストのため。どちらもアプリと同じ検査（`checkDataset`）を通したものだけを渡す（通らなければ読み込みで止まる）                         |
 | Worker に埋め込んだデータセット      | `virtual:datasets`（`test/worker/`）                   | 本物の Worker に埋め込んだもの。歌手、曲、盤面のワードの ID はそこから選ぶ                                                                                                                                                            |
 | ルームの局面                         | 本物の `RoomCore`（`test/fixtures.ts`）                | 局面（`RoomView`）を手で作らない。本物の RoomCore を公開の操作で動かして作り、端末のテストにはその RoomCore が作ったメッセージを流す。サーバーが作れない局面（曲と合わない `played` など）はテストに出てこない                        |
-| 画面の撮影（VRT）の局面              | `e2e/fixtures.ts` の `viewOf`                          | 基準の画像を1画素も変えないため、固定のデータセットと決まった局面のまま残す（偽のサーバーが流す）                                                                                                                                     |
+| 画面の撮影（VRT）の局面              | `e2e/fake-server.ts` の `viewOf`                       | 基準の画像を1画素も変えないため、固定のデータセットと決まった局面のまま残す（偽のサーバーが流す）                                                                                                                                     |
 
 ### 外の境界の偽物
 
@@ -39,8 +39,9 @@
 | `FakePage`、`withPage(page, act)`               | `test/fakes.ts`               | 画面（`document` の visibilitychange、`window` の pointerdown）              | `hide`、`show`、`tap` でイベントを送る。`listening` で、付いている受け手の数（種類、受け手、capture の組）が見える。`withPage` は `act` のあいだだけ globalThis に置き、終わったら（投げても）戻す |
 | `FakeNetwork`、`Terminal`                       | `test/fixtures.ts`            | 端末とルームのあいだの WebSocket（`room.server.ts` と `session.ts` の配線）  | 本物の RoomCore と、つないだ端末の本物の store をつなぐ（下の「端末のテスト」）                                                                                                                    |
 | `meterStorage(code)`                            | `test/worker/party.test.ts`   | Durable Object の保存先（`storage.kv.put`）                                  | 書いた回数（無料枠の1日10万行に数える外への出力）を数える。`fail` で、書けなかったこと（rows written limit）にして投げる                                                                           |
-| `openRoom(page, view)`                          | `e2e/fixtures.ts`             | ブラウザから見たルームの WebSocket（`page.routeWebSocket`）                  | データセットと局面を1つ送る。返す `push(view)` で、あとから局面をもう1つ送れる                                                                                                                     |
+| `fakeRoom(view)`（fixture）                     | `e2e/fake-server.ts`          | ブラウザから見たルームの WebSocket（`page.routeWebSocket`）                  | 部屋番号 1234 の参加証を置き、データセットと局面を1つ送る。返す `push(view)` で、あとから局面をもう1つ送れる                                                                                       |
 | `page.route`                                    | e2e の各テスト                | 絵などの取りに行くもの                                                       | 届かないことにする（`route.abort()`）。演出の絵が読めない端末を作る                                                                                                                                |
+| `Line`（`party.joinOnLine`）                    | `e2e/line.ts`                 | 端末と本物のルームのあいだの回線（`page.routeWebSocket` と `setOffline`）    | ふだんは開発サーバーの本物のルームへそのまま通す。`cut` で切れたことにし、`restore` で戻す（端末はオンラインに戻ったことを知ってつなぎ直す）                                                       |
 
 偽物の型は本番の型（`RateLimit`、`Scene`、`RoomCoreDeps`）から取る。`test/fakes.ts` は本物のコードを型しか読み込まない（オラクルは本物を駆動の中で読み込むため）。
 
@@ -105,11 +106,64 @@ expect(alice.store.get(atoms.cardStack("a-summer"))).toMatchObject([{ pending: f
 
 ほかに Vitest の規則で、書き方を揃える。テストはどれも最上位の `describe` の中に置く（`require-top-level-describe`）。`beforeEach` などの前後の処理は使わず、組み立ての関数を Arrange で呼ぶ（`no-hooks`）。1つのテストの `expect` は 7 まで（`max-expects`）。`it` と `expect` のまとまりの前後に空行を置く（`padding-around-*`）。外した Vitest の規則は `vite.config.ts` に理由を書いた。
 
-### e2e
+### e2e（Playwright）
 
-- `e2e/routing.spec.ts`: 経路（部屋番号の確かめ、`?perf=1`、トップからの参加）。参加の流れは開発サーバーの本物のルームを使う。
-- `e2e/effects.spec.ts`: 結果発表の当たりの演出を、本物のブラウザと本物の PixiJS で流す（`reducedMotion: "no-preference"`）。絵を読み込めたときだけ canvas を作り、読み込めない（`page.route` で斜めの金貨の絵を落とす）ときは canvas を作らずに、どちらも残高が増えたあとの額で終わることを確かめる。
-- `e2e/vrt.spec.ts`: 見た目の回帰テスト（`docs/visual-regression.md`）。
+`e2e/` にあり、`vp test` では流れない。開発サーバー（`vp dev`）をポート 5175 で立てて、本物の Chromium で流す（手元で別の開発サーバーを動かしたままでよい。ポートは `E2E_PORT` で変えられる）。
+
+```sh
+pnpm e2e                 # 全部（4つのグループ）
+pnpm e2e:navigation      # グループを1つだけ（e2e:effects、e2e:flows、e2e:vrt も同じ）
+pnpm vrt                 # = pnpm e2e:vrt（見た目の回帰テスト。docs/visual-regression.md）
+pnpm e2e --workers=2     # 並べる数を変える（既定はコア数だけ）
+pnpm e2e:flows --trace=on  # 操作の記録を取る（手元の既定では取らない。CI では落ちたテストの分を残す）
+```
+
+グループ（ディレクトリ。`pnpm e2e:<グループ>` はディレクトリで絞る）。Playwright の project にはしない。project が変わるとワーカー（ブラウザ）を立て直すので、全部を流すと6秒ほど遅くなった:
+
+| グループ     | ディレクトリ      | テスト | 確かめること                                                                                                                                                                                                                                                                | サーバー                                      |
+| ------------ | ----------------- | -----: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| `navigation` | `e2e/navigation/` |      7 | 経路。崩れた部屋番号、`?perf=1`、トップで部屋番号を打って参加の画面に入る、参加の画面からロビーに入る                                                                                                                                                                       | 偽物（参加の2つだけ本物のルーム）             |
+| `effects`    | `e2e/effects/`    |      2 | 結果発表の当たりの演出を本物の PixiJS で流す。絵を読み込めたときだけ canvas を作り、読み込めない（`page.route` で斜めの金貨の絵を落とす）ときは作らずに、どちらも残高が増えたあとの額で終わる。このファイルだけ動きを許す（`test.use` で `reducedMotion: "no-preference"`） | 偽物                                          |
+| `flows`      | `e2e/flows/`      |     11 | 何台かの端末（別々のブラウザのコンテキスト）で本物のルームにつなぎ、作る → 参加 → デモ → 開始 → 賭けと取り消し → 締め切り → 開示 → 次の曲 → 終了 → もう一度遊ぶ、と、回線が切れて戻ったときの追いつき                                                                       | 本物のルーム（開発サーバーの Durable Object） |
+| `vrt`        | `e2e/vrt/`        |     27 | 見た目の回帰テスト（`docs/visual-regression.md`）                                                                                                                                                                                                                           | 偽物                                          |
+
+書き方:
+
+- テストは `e2e/fixtures.ts` の `test` と `expect` を使う。fixture は3つ。`phone`（テストの `page` を1台の端末として、画面の Page Object をまとめたもの）、`fakeRoom(view)`（偽のサーバーにつなぐ）、`party`（本物のルームに別々の端末でつなぐ。端末はテストの終わりに閉じる）。
+- 画面を探す書き方（locator）と、利用者の操作（参加する、チップを置く、司会者の操作）は Page Object（`e2e/pages/`）に置き、テストには書かない。Page Object は確かめない（`expect` を持たない）。持つのは、画面が操作を受けられるまでの待ち（`waitFor`）だけ。確かめるのはテストで、役割（role）と見える文字で探した locator を使う。
+- 決まった時間は待たない（`waitForTimeout` を使わない）。待つのは画面に見えるもの（局面の見出し、残り時間、「BET受付終了」）。締め切りは本物のルームの時計で来る（制限時間 15秒 + 猶予 3秒）ので、待つときは `expect`（既定で5秒まで）ではなく `waitFor()`（テストの時間まで）を使う。`flows` は1つのテストに90秒とる（各ファイルの `test.describe.configure`）。
+- AAA は Vitest のテストと同じ。前の局面まで進める操作（ゲームを始める、BETスタートまで）は Arrange に置く（`e2e/flows/steps.ts`）。
+- テストはどれもほかのテストと何も分け合わない。偽のサーバーはテストごとのページにつなぎ、本物のルームはテストごとに作る。だから `fullyParallel` で、ファイルの中のテストも同時に流せる。
+
+| Page Object など              | ファイル                     | 持つもの                                                                                                                                                         |
+| ----------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `HomePage`                    | `e2e/pages/home-page.ts`     | トップ。部屋番号の欄、参加するボタン。`open`（読み込みが落ち着くまで待つ）、`type`                                                                               |
+| `NewRoomPage`                 | `e2e/pages/new-room-page.ts` | ゲーム設定。`choose`（「制限時間」の「15秒」など）、`createRoom`（部屋番号を返す）                                                                               |
+| `EntrancePage`                | `e2e/pages/entrance-page.ts` | ルームの入口。部屋番号の見出し、知らせ、トップへ戻るリンク、`joinAs(ニックネーム, チーム)`                                                                       |
+| `RoomPage`                    | `e2e/pages/room-page.ts`     | ルームの画面。上の帯（残り時間、練習、つなぎ直し、自チームの残高）、ロビー、盤面（カード、手持ち、取り消し、受付終了）、結果、計測の表示。`bet(額, 何枚目)` など |
+| `HostSheet`                   | `e2e/pages/host-sheet.ts`    | 司会者モードのシートと確認ダイアログ。`press`、`pressAndConfirm`、`pickArtist`、`playNextSong`                                                                   |
+| `Phone`                       | `e2e/pages/phone.ts`         | 1台の端末（ページ）と、その上の画面の5つ                                                                                                                         |
+| `Party`                       | `e2e/party.ts`               | 本物のルームに端末をつなぐ。`createRoom`、`host`（作って参加し、司会者モードをオン）、`join`、`joinOnLine`                                                       |
+| `Line`                        | `e2e/line.ts`                | 端末と本物のルームのあいだの回線（上の「外の境界の偽物」）                                                                                                       |
+| `viewOf`、`serveRoom`、`CODE` | `e2e/fake-server.ts`         | 偽のサーバーと、それが流す決まった局面                                                                                                                           |
+
+時間（4コアの開発用コンテナ、手元の Chromium、4つ並べる。開発サーバーの立ち上げを含む。ほかの重い処理と同時に流したので、空いていればもっと短い）:
+
+| 流したもの                                      | 時間     |
+| ----------------------------------------------- | -------- |
+| 全部（47）                                      | 73〜76秒 |
+| `navigation`、`effects`、`flows`（CI の `e2e`） | 58秒     |
+| `navigation` だけ                               | 15〜23秒 |
+| `effects` だけ                                  | 11〜18秒 |
+| `flows` だけ                                    | 46〜53秒 |
+| `vrt` だけ                                      | 33〜35秒 |
+
+`flows` が長いのは、締め切りを本物の時計で待つテスト（制限時間 15秒 + 猶予 3秒）が2つあり、どちらも約28秒かかるから。並べても、いちばん長いテストより短くはならない。
+
+CI（`.github/workflows/ci.yml`）では `navigation`、`effects`、`flows` を `e2e` のジョブで止める検査として流し、`vrt` は別のジョブで止めずに流す（`docs/visual-regression.md`）。どちらも Playwright の公式のイメージ（`mcr.microsoft.com/playwright:v1.63.0-noble`。`@playwright/test` と同じ版）の中で流し、落ちたら HTML の報告と `test-results`（trace、画面）を成果物に上げる。
+
+- `e2e` のジョブには、テストを何台に分けるか（`--shard`）の行列がある（いまは `["1/1"]`）。分けると1台ごとに準備（checkout、依存、イメージ）が1〜2分かかるので、1台で流すテストの時間がその2〜3倍（3〜4分）を超えるか、`e2e` が CI でいちばん長いジョブになったら分ける。いまはどちらでもない。
+- 1つのジョブの中で `&` で並べることはしない。検査を同時に流すと、ビルドの出力（`.cloudflare/`）を取り合って `cf deploy --dry-run` が出力を見つけられなかった（手元で3回とも）。並べるのはジョブの単位にした（`static`、`unit`、`build`、`e2e`、`vrt`、`mutation`）。
 
 ## テストの強さの測り方（オラクルと抜けの検査）
 

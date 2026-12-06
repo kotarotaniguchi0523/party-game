@@ -3,20 +3,38 @@
 ## 流し方
 
 ```sh
-pnpm vrt                      # 基準の画像と比べる
+pnpm vrt                      # 基準の画像と比べる（= pnpm e2e:vrt。e2e の vrt グループだけを流す）
 pnpm vrt --update-snapshots   # 基準の画像を撮り直す
 ```
 
-- テストは `e2e/` にあり、`vp test` では流れない。開発サーバーをポート 5175 で立てて撮る（手元で別の開発サーバーを動かしたままでよい）。
-- `e2e/routing.spec.ts` は画面を撮らない経路のテスト（崩れた部屋番号、`?perf=1`、トップからの参加）で、`pnpm vrt` で一緒に流れる。これだけ流すときは `pnpm vrt routing`。ポートは `E2E_PORT` で変えられる。
+- テストは `e2e/vrt/` にあり、`vp test` では流れない。開発サーバーをポート 5175 で立てて撮る（手元で別の開発サーバーを動かしたままでよい。ポートは `E2E_PORT` で変えられる）。
+- 画面を撮らない e2e（経路、演出、本物のルームでの流れ）は別のグループで、`pnpm vrt` では流れない。全部は `pnpm e2e`（`docs/testing.md` の「e2e」）。
 - `@playwright/test` は、入っている Chromium（`PLAYWRIGHT_BROWSERS_PATH`）と同じ版（1.63.0）に固定している。版を上げるときは Chromium も合わせて入れ直し、基準の画像を撮り直す。
-- サーバーにはつながない。`e2e/fixtures.ts` の局面を WebSocket に流して画面を出す（`page.routeWebSocket`）。賭けの opId、残高、部屋番号は決まった値で、残り時間の表示だけ隠して撮る。動きを減らす設定（`reducedMotion: "reduce"`）で、動きは止めて撮る。
+- サーバーにはつながない。`e2e/fake-server.ts` の局面を WebSocket に流して画面を出す（`page.routeWebSocket`）。賭けの opId、残高、部屋番号は決まった値で、残り時間の表示だけ隠して撮る。動きを減らす設定（`reducedMotion: "reduce"`）で、動きは止めて撮る。
 - 撮るもの: チーム数 3 と 8 × 幅 360 / 390 / 430px で、ロビー、賭けの最中の盤面、ラウンド結果、最終結果。トップは幅ごと。
   盤面には 10 / 100 / 500 / 1000（500×2）/ 5000（500×10）/ 1000（100×10）の山と、全チームが賭けたカードを置く（8チームでは、全チームが 500×4 を置いたカードも）。
   山は1枚のチップを額面ごとの枚数の絵で積む（10 は1枚、500 は6枚、5000 は10枚。`chip-layout.ts` の `SHOWN`）。1000 からは足もとに寝たチップと金貨を散らす。
   ほかに見るもの: 上の帯（舞台の金の弧と電飾、4チームまでは大きな札、3チームまでは月桂樹）、盤面の足もとの金貨とチップの山、カードの下の額の札といちばん賭けたチームの色の光、
   ラウンド結果のリボンの見出しと的中ワードの札とチームの札、最終結果の優勝の札（王冠、月桂冠、リボン）と賞の札、トップの題字の札と赤と青の札、ロビーのチームの札（右下の角のチームの色のチップの山）と設定の札。
 - 基準の画像は `e2e/__screenshots__/` にあり、リポジトリに入れる。文字の形は端末に入っているフォントで変わるので、撮り直しと比べるのは同じ環境（CI や開発用のコンテナ）で行う。
+
+## CI では止めない
+
+CI（`.github/workflows/ci.yml` の `vrt` のジョブ）でも毎回流すが、違いが出てもジョブは通し、注釈（警告）で知らせるだけにしている（テストの step に `continue-on-error: true`）。基準・今回・差分の画像（`test-results/`）と HTML の報告（`playwright-report/`）は、違いがなくても成果物 `vrt-report` に上げる。
+
+止めないのは、いまの基準の画像が CI と同じ環境で撮ったものではないから。
+
+- 基準の画像は開発用のコンテナで撮った。そのコンテナの Chromium は Chrome for Testing 158.0.8127.36（`chromium-1243` のディレクトリに入っている）で、`@playwright/test` 1.63.0 が決めている Chromium 153.0.8010.12（revision 1243）とは違う。
+- 文字は `system-ui` から端末に入っているフォントで選ばれる。開発用のコンテナと CI のイメージ（`mcr.microsoft.com/playwright:v1.63.0-noble`）では、入っているフォントが違う。
+- 違いの許し幅は `maxDiffPixelRatio: 0.002` で、ブラウザやフォントが違えば超えうる。
+
+止める検査にするときの手順:
+
+1. CI と同じイメージで基準を撮り直す。たとえば手元で（この手順はまだ試していない）
+   `docker run --rm --ipc=host -v "$PWD":/work -w /work mcr.microsoft.com/playwright:v1.63.0-noble bash -c "corepack enable && pnpm install --frozen-lockfile && pnpm vrt --update-snapshots"`
+   （Node は `.node-version` と同じ 24 系を使う。イメージの Node が違えば先に入れる）。または CI の `vrt` のジョブを一度だけ `--update-snapshots` にして、成果物の `test-results` ではなく `e2e/__screenshots__` を上げるように変える。
+2. 撮り直した画像を目で確かめてからコミットし、このページの「流し方」の撮り直す場所を「CI と同じイメージ」に書き換える。
+3. `ci.yml` の `vrt` のジョブから `continue-on-error: true` と警告の step を外す。
 
 ## 絵の差し替え
 
@@ -54,4 +72,4 @@ pnpm vrt --update-snapshots   # 基準の画像を撮り直す
 1. 参考デザインから、上の表の絵を同じ名前と大きさで書き出して `src/assets` に置く（または `assets-src` の SVG を直して `pnpm render-assets`）。色はトークンを直す。
 2. `pnpm vrt` で差分を見る。違いは `test-results/` に、基準・今回・差分の3枚で出る。
 3. 参考デザインのとおりになったら `pnpm vrt --update-snapshots` で基準を撮り直し、絵と一緒にコミットする。
-4. 参考デザインの画像そのものを基準にはしない（文字やデータが違うため）。比べたい画面があれば、`e2e/fixtures.ts` に同じ局面（チーム数、賭け、画面）を足し、目で照らし合わせてから基準にする。
+4. 参考デザインの画像そのものを基準にはしない（文字やデータが違うため）。比べたい画面があれば、`e2e/fake-server.ts` の `viewOf` に同じ局面（チーム数、賭け、画面）を足し、目で照らし合わせてから基準にする。
