@@ -8,12 +8,14 @@
  *
  * 枚数と長さは演出の段階（WinTier）で決め、実際の額には比例させない（要件の「演出の仕様」）。
  */
-import { Particle, type ParticleContainer, type Texture } from "pixi.js";
+import { Particle } from "pixi.js";
+import type { ParticleContainer, Texture } from "pixi.js";
 import coinUrl from "../../assets/coin.webp";
 import coinTiltUrl from "../../assets/coin-tilt.webp";
 import type { WinTier } from "../atoms";
 import type { Scene } from "./runner";
 import { openStage } from "./stage";
+import type { EffectStage } from "./stage";
 
 type Point = { x: number; y: number };
 export type HitTarget = {
@@ -36,7 +38,7 @@ const TIER: Record<Exclude<WinTier, "none">, { count: number; burst: number; flo
   large: { count: 130, burst: 600, flow: 900 },
   jackpot: { count: 180, burst: 700, flow: 1100 },
 };
-const JACKPOT_TINTS = [0xffffff, 0xff8ad8, 0x8ae8ff, 0xfff27a];
+const JACKPOT_TINTS = [0xff_ff_ff, 0xff_8a_d8, 0x8a_e8_ff, 0xff_f2_7a];
 /** 重さ（px/ms²）。 */
 const GRAVITY = 0.0022;
 /** 落ち始めからこれだけたったら、落ちきっていなくても流れ込ませる。 */
@@ -56,7 +58,7 @@ const LAYER_PX = 4;
 const CLINK_MS = 70;
 
 type Coin = {
-  p: Particle;
+  particle: Particle;
   /** いま入っている層（落ちている間は真上から、寝たら斜めから見た絵の層）。 */
   layer: ParticleContainer<Particle>;
   size: number;
@@ -76,15 +78,18 @@ type Coin = {
 };
 
 export async function hitScene(host: HTMLElement, tier: Exclude<WinTier, "none">, target: HitTarget): Promise<Scene> {
-  const stage = await openStage(host, [coinUrl, coinTiltUrl]);
-  const { app } = stage;
+  return coinShower(await openStage(host, [coinUrl, coinTiltUrl]), tier, target);
+}
+
+/** `stage`（絵は真上から見た金貨と、斜めから見た金貨の順）に、当たりのコインを降らせる演出。 */
+export function coinShower(stage: EffectStage, tier: Exclude<WinTier, "none">, target: HitTarget): Scene {
   // 1つの層の粒は同じ絵しか使えないので、寝た金貨は別の層（斜めから見た絵）に移す
   const [texture, tilted] = stage.textures as [Texture, Texture];
   const { count, burst, flow } = TIER[tier];
   const heapLayer = stage.particles(tilted);
   const layer = stage.particles(texture);
 
-  const { width, height } = app.screen;
+  const { width, height } = stage.screen;
   const floor = height - 10;
   const heap = new Float32Array(Math.ceil(width / COLUMN_PX) + 1);
   const origins = target.origins.length > 0 ? target.origins : [{ x: width / 2, y: height / 2 }];
@@ -93,7 +98,7 @@ export async function hitScene(host: HTMLElement, tier: Exclude<WinTier, "none">
     const size = (COIN_PX * (0.8 + Math.random() * 0.4)) / texture.width;
     // 見出しの下の端まで届く速さを上限にする
     const reach = Math.sqrt(2 * GRAVITY * Math.max(40, origin.y - target.ceiling));
-    const p = new Particle({
+    const particle = new Particle({
       texture,
       anchorX: 0.5,
       anchorY: 0.5,
@@ -102,10 +107,10 @@ export async function hitScene(host: HTMLElement, tier: Exclude<WinTier, "none">
       scaleX: size,
       scaleY: size,
       alpha: 0,
-      tint: tier === "jackpot" ? JACKPOT_TINTS[i % JACKPOT_TINTS.length] : 0xffffff,
+      tint: tier === "jackpot" ? JACKPOT_TINTS[i % JACKPOT_TINTS.length] : 0xff_ff_ff,
     });
     return {
-      p,
+      particle,
       layer,
       size,
       vx: (Math.random() - 0.5) * 0.5,
@@ -120,7 +125,7 @@ export async function hitScene(host: HTMLElement, tier: Exclude<WinTier, "none">
       arrived: false,
     };
   });
-  layer.addParticle(...coins.map((coin) => coin.p));
+  layer.addParticle(...coins.map((coin) => coin.particle));
 
   let elapsed = 0;
   let arrived = 0;
@@ -130,30 +135,30 @@ export async function hitScene(host: HTMLElement, tier: Exclude<WinTier, "none">
   /** まだ流れ込んでいないコインを、`start` から `spread` ミリ秒に散らして流れ込ませる。 */
   const depart = (start: number, spread: number, fly: number) => {
     const waiting = coins.filter((coin) => coin.departAt === Infinity || coin.departAt > start + spread);
-    waiting.forEach((coin, i) => {
+    for (const [i, coin] of waiting.entries()) {
       coin.departAt = start + (i / waiting.length) * spread;
       coin.fly = fly;
-    });
+    }
   };
 
   const fall = (coin: Coin, ms: number) => {
-    const { p } = coin;
+    const { particle } = coin;
     coin.vy += GRAVITY * ms;
-    p.x += coin.vx * ms;
-    p.y += coin.vy * ms;
-    if (p.x < 8 || p.x > width - 8) {
+    particle.x += coin.vx * ms;
+    particle.y += coin.vy * ms;
+    if (particle.x < 8 || particle.x > width - 8) {
       coin.vx = -coin.vx;
-      p.x = Math.min(width - 8, Math.max(8, p.x));
+      particle.x = Math.min(width - 8, Math.max(8, particle.x));
     }
-    const column = Math.round(p.x / COLUMN_PX);
+    const column = Math.round(particle.x / COLUMN_PX);
     const rest = floor - heap[column]!;
-    if (p.y < rest || coin.vy < 0) {
+    if (particle.y < rest || coin.vy < 0) {
       coin.spin += coin.turn * ms;
-      p.scaleX = coin.size * Math.cos(coin.spin);
-      p.scaleY = coin.size;
+      particle.scaleX = coin.size * Math.cos(coin.spin);
+      particle.scaleY = coin.size;
       return;
     }
-    p.y = rest;
+    particle.y = rest;
     if (!coin.bounced) {
       coin.bounced = true;
       coin.vy *= -0.3;
@@ -162,13 +167,13 @@ export async function hitScene(host: HTMLElement, tier: Exclude<WinTier, "none">
     }
     // 寝かせて山に積む（斜めから見た絵に替える）。隣の列にも少し盛って、なだらかな山にする
     coin.landed = true;
-    layer.removeParticle(p);
-    p.texture = tilted;
-    heapLayer.addParticle(p);
+    layer.removeParticle(particle);
+    particle.texture = tilted;
+    heapLayer.addParticle(particle);
     coin.layer = heapLayer;
-    p.scaleX = coin.size;
-    p.scaleY = coin.size;
-    p.rotation = (Math.random() - 0.5) * 0.5;
+    particle.scaleX = coin.size;
+    particle.scaleY = coin.size;
+    particle.rotation = (Math.random() - 0.5) * 0.5;
     for (const [offset, depth] of [
       [0, LAYER_PX],
       [-1, LAYER_PX / 2],
@@ -181,22 +186,22 @@ export async function hitScene(host: HTMLElement, tier: Exclude<WinTier, "none">
   };
 
   const flyIn = (coin: Coin) => {
-    const { p } = coin;
-    coin.from ??= { x: p.x, y: p.y };
-    const from = coin.from;
+    const { particle } = coin;
+    coin.from ??= { x: particle.x, y: particle.y };
+    const { from } = coin;
     const t = Math.min(1, (elapsed - coin.departAt) / coin.fly);
-    const e = t * t;
+    const eased = t * t;
     // 2次ベジェ曲線。曲がり方を決める点は、出た所の真上、残高との高さの中ほど（横は出た所のままなので、式が縮む）
     const midY = (from.y + target.hand.y) / 2;
-    p.x = from.x + (target.hand.x - from.x) * e * e;
-    p.y = (1 - e) ** 2 * from.y + 2 * (1 - e) * e * midY + e * e * target.hand.y;
-    p.scaleX = coin.size * (1 - 0.4 * e);
-    p.scaleY = p.scaleX;
-    p.rotation = 0;
+    particle.x = from.x + (target.hand.x - from.x) * eased * eased;
+    particle.y = (1 - eased) ** 2 * from.y + 2 * (1 - eased) * eased * midY + eased * eased * target.hand.y;
+    particle.scaleX = coin.size * (1 - 0.4 * eased);
+    particle.scaleY = particle.scaleX;
+    particle.rotation = 0;
     if (t < 1) return;
     coin.arrived = true;
-    p.alpha = 0;
-    arrived++;
+    particle.alpha = 0;
+    arrived += 1;
     target.credit(arrived / coins.length);
     if (elapsed - lastClink >= CLINK_MS) {
       lastClink = elapsed;
@@ -212,7 +217,7 @@ export async function hitScene(host: HTMLElement, tier: Exclude<WinTier, "none">
         .filter((coin) => !coin.arrived && !coin.from)
         .slice(-Math.floor((coins.length - arrived) / 2));
       for (const coin of dropped) {
-        coin.layer.removeParticle(coin.p);
+        coin.layer.removeParticle(coin.particle);
         coins.splice(coins.indexOf(coin), 1);
       }
       if (arrived > 0) target.credit(arrived / coins.length);
@@ -222,10 +227,11 @@ export async function hitScene(host: HTMLElement, tier: Exclude<WinTier, "none">
       depart(elapsed + PILE_MS, flow, FLY_MS);
     }
     for (const coin of coins) {
-      if (coin.arrived || elapsed < coin.at) continue;
-      coin.p.alpha = 1;
-      if (elapsed >= coin.departAt) flyIn(coin);
-      else if (!coin.landed) fall(coin, ms);
+      if (!coin.arrived && elapsed >= coin.at) {
+        coin.particle.alpha = 1;
+        if (elapsed >= coin.departAt) flyIn(coin);
+        else if (!coin.landed) fall(coin, ms);
+      }
     }
     return arrived < coins.length;
   };

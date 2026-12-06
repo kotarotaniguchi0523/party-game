@@ -5,21 +5,18 @@
  * store はルームごとに作る。サーバーから届いたメッセージは `atoms.receive` に渡し、
  * 画面からの操作は `atoms.placeBet`、`atoms.undoLast`、`atoms.requestAdmin` などに渡す。
  */
-import { atom, type Getter } from "jotai/vanilla";
+import { atom } from "jotai/vanilla";
+import type { Getter } from "jotai/vanilla";
 import { selectAtom } from "jotai/vanilla/utils";
 import { atomFamily } from "jotai-family";
-import { boardOf, datasetOf, songOf, type Dataset } from "../shared/dataset";
+import { boardOf, datasetOf, songOf } from "../shared/dataset";
+import type { Dataset } from "../shared/dataset";
 import { DEMO_DATASET, DEMO_SONG } from "../shared/demo";
 import { ranking as rank, settleRound } from "../shared/payout";
-import {
-  isDemoStage,
-  type AdminAction,
-  type Bet,
-  type ClientMessage,
-  type RoomView,
-  type ServerMessage,
-} from "../shared/protocol";
-import { CHIPS, type Chip } from "../shared/rules";
+import { isDemoStage } from "../shared/protocol";
+import type { AdminAction, Bet, ClientMessage, RoomView, ServerMessage, Stage } from "../shared/protocol";
+import { CHIPS } from "../shared/rules";
+import type { Chip } from "../shared/rules";
 
 /** 設計の 6.3。参加証を持ってルームの画面に入ったあとの状態だけを持つ。 */
 type Connection = "connecting" | "syncing" | "live" | "reconnecting" | "refused" | "unreachable";
@@ -69,7 +66,11 @@ const fanfareRound = atom<number | null>(null);
 /** 最終結果の演出を出す。最終結果に進んだのを受けたときに立て、最終結果の画面を離れたら下ろす。 */
 export const finale = atom(false);
 /** サーバーへの送り口。つないだときに差し替える。 */
-export const outbox = atom<{ post: (message: ClientMessage) => void }>({ post: () => {} });
+export const outbox = atom<{ post: (message: ClientMessage) => void }>({
+  post: () => {
+    // つなぐまでは送らない
+  },
+});
 
 // ---- 作る値 ----
 
@@ -94,7 +95,7 @@ export const deadline = field("deadline");
 /** 開示した曲の正解ワード。revealed のときだけ。 */
 const answers = field("answers");
 /** いまの局面。デモを開いているあいだはデモの局面（practicing、practiceRevealed）。 */
-export const stageOf = (view: RoomView) => view.demo?.phase ?? view.phase;
+export const stageOf = (view: RoomView): Stage => view.demo?.phase ?? view.phase;
 export const stage = selectAtom(snapshot, (view) => (view ? stageOf(view) : undefined));
 
 /** 画面に出すラウンドの番号（1から）。曲を待っているあいだと曲の途中は、次の曲かいまの曲を数え、設定の曲数で止める。 */
@@ -160,7 +161,7 @@ export const myTeam = atom((get) => get(teams).find((team) => team.id === get(me
 /** 順位表。メンバーのいないチームは載せない。`color` はチームの色の番号（全チームの並び順）。 */
 export const ranking = atom((get) => {
   const all = get(teams);
-  const joined = new Set(get(members)?.map((m) => m.teamId));
+  const joined = new Set(get(members)?.map((member) => member.teamId));
   return rank(all.filter((team) => joined.has(team.id))).map((entry) => ({ ...entry, color: all.indexOf(entry.team) }));
 });
 
@@ -220,7 +221,7 @@ const chipsByWord = atom((get) => {
 
 const NO_CHIPS: StackChip[] = [];
 const sameChips = (a: StackChip[], b: StackChip[]) =>
-  a.length === b.length && a.every((chip, i) => chip.opId === b[i]?.opId && chip.pending === b[i]?.pending);
+  a.length === b.length && a.every((chip, i) => chip.opId === b[i]!.opId && chip.pending === b[i]!.pending);
 
 /** そのカードに積むチップ（全チームの確定分と、自分の返事待ちの分）。変わったカードだけが描き直される。 */
 export const cardStack = atomFamily((wordId: string) =>
@@ -288,10 +289,14 @@ export const screen = atom((get): Screen | null => {
 
 // 同じ文や同じカードでも出し直せるよう、知らせと却下に番号を付ける
 let serial = 0;
-const notify = atom(null, (_get, set, text: string) => set(notice, { id: ++serial, text }));
+function nextSerial(): number {
+  serial += 1;
+  return serial;
+}
+const notify = atom(null, (_get, set, text: string) => set(notice, { id: nextSerial(), text }));
 
 /** いまのサーバーの時計。端末の時計を `clockOffset` で直す。 */
-export const serverNow = (offset: number) => Date.now() + offset;
+export const serverNow = (offset: number): number => Date.now() + offset;
 
 /** 端末の時計で締切時刻を過ぎた。サーバーの締め切りが届く前でもタップを受け付けない（要件の例外12）。 */
 const pastDeadline = (get: Getter) => {
@@ -339,6 +344,9 @@ function applyBet(
 }
 
 /** サーバーから届いたメッセージを入れる。 */
+// 届くメッセージの種類（ServerMessage）ごとの switch で、分かれ道の数はメッセージと局面の数で決まる。種類ごとに関数へ分けると、
+// 局面と返事待ちのチップを読んで書く順番が1か所で追えなくなる
+// oxlint-disable-next-line eslint/complexity
 export const receive = atom(null, (get, set, message: ServerMessage) => {
   const settle = (opId: string) =>
     set(pendingOps, (ops) => (ops.some((op) => op.opId === opId) ? ops.filter((op) => op.opId !== opId) : ops));
@@ -386,7 +394,7 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
     case "bet.rejected": {
       const op = get(pendingOps).find((each) => each.opId === message.opId);
       if (op?.kind === "place") {
-        set(rejection, { id: ++serial, wordId: op.wordId });
+        set(rejection, { id: nextSerial(), wordId: op.wordId });
         set(returned, (prev) => [...prev, op]);
       }
       settle(message.opId);
@@ -411,7 +419,7 @@ export const placeBet = atom(null, (get, set, wordId: string) => {
   if (!get(canBet) || pastDeadline(get)) return null;
   const amount = get(selectedChip);
   if (amount > get(spendable)) {
-    set(rejection, { id: ++serial, wordId });
+    set(rejection, { id: nextSerial(), wordId });
     set(notify, BET_REJECTED.insufficient);
     return null;
   }

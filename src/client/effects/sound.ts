@@ -18,7 +18,7 @@ function output() {
 }
 
 /** タップの中で呼ぶ。止まっていれば（suspended、iPhone の interrupted）鳴らせるように戻す。 */
-export function unlockAudio() {
+export function unlockAudio(): void {
   const { context } = output();
   if (context.state !== "running") void context.resume();
 }
@@ -46,7 +46,7 @@ const CHIP_GAP = 0.045;
 let lastChip = -Infinity;
 
 /** チップを置く「カチッ」。前の音から間がなければ鳴らさない。 */
-export function playChip(volume = 1) {
+export function playChip(volume = 1): void {
   const { context, master } = output();
   if (context.state !== "running") return;
   const at = context.currentTime;
@@ -77,7 +77,7 @@ function coin(context: AudioContext, destination: AudioNode, at: number, pitch: 
   }
 }
 
-export function playCoin() {
+export function playCoin(): void {
   const { context, master } = output();
   if (context.state !== "running") return;
   coin(context, master, context.currentTime, 1, 1);
@@ -85,19 +85,19 @@ export function playCoin() {
 }
 
 /** コインが1枚、残高に着いた「チン」。高さを少しずつずらす。 */
-export function playClink() {
+export function playClink(): void {
   const { context, master } = output();
   if (context.state !== "running") return;
   coin(context, master, context.currentTime, 1.25 + Math.random() * 0.2, 0.3);
 }
 
 /** 最終結果のファンファーレ。優勝チームには高く上がって和音で終わる4音、ほかには静かな3音。 */
-export function playFanfare(won: boolean) {
+export function playFanfare(won: boolean): void {
   const { context, master } = output();
   if (context.state !== "running") return;
   const notes = won ? [523.25, 659.25, 783.99, 1046.5] : [392, 493.88, 587.33];
   const start = context.currentTime + 0.05;
-  notes.forEach((frequency, i) => {
+  for (const [i, frequency] of notes.entries()) {
     const last = i === notes.length - 1;
     const at = start + i * 0.14;
     const decay = last ? 1.4 : 0.3;
@@ -107,7 +107,7 @@ export function playFanfare(won: boolean) {
       tone.start(at);
       tone.stop(at + decay + 0.02);
     }
-  });
+  }
 }
 
 /** ジャラジャラを先に組んでおく長さ（秒）と、組み足す間隔（ミリ秒）。 */
@@ -121,7 +121,11 @@ const SCHEDULE_MS = 100;
  */
 export function playJingle(seconds: number, perSecond: number): () => void {
   const { context, master } = output();
-  if (context.state !== "running") return () => {};
+  if (context.state !== "running") {
+    return () => {
+      // 鳴らしていないので、止めるものがない
+    };
+  }
   const bus = new GainNode(context, { gain: 1 });
   bus.connect(master);
   const start = context.currentTime;
@@ -137,6 +141,8 @@ export function playJingle(seconds: number, perSecond: number): () => void {
     for (; next < times.length && times[next]! < until; next++) {
       coin(context, bus, times[next]!, 0.85 + Math.random() * 0.35, 0.15 + Math.random() * 0.35);
     }
+    // 鳴らし終えたら、自分を呼ぶタイマーを止める（呼ばれるのは下で timer を決めたあと）
+    // oxlint-disable-next-line eslint/no-use-before-define
     if (next === times.length) clearInterval(timer);
   };
   const timer = setInterval(schedule, SCHEDULE_MS);

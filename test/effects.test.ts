@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
-import { runEffect, type Scene } from "../src/client/effects/runner";
+import { bindEffect, runEffect } from "../src/client/effects/runner";
+import type { Scene } from "../src/client/effects/runner";
 import { stageChange } from "../src/client/transition";
-import { FakeScene } from "./fakes";
+import { FakePage, FakeScene, withPage } from "./fakes";
 
 /** 読み込みが済む（または失敗する）までの非同期を流し切る。 */
-const flush = () =>
+const flush = async () =>
   new Promise((resolve) => {
     setTimeout(resolve, 0);
   });
@@ -18,9 +19,9 @@ function start(scene = new FakeScene()) {
   const settled = { count: 0 };
   const effect = runEffect(
     "test",
-    () => load.promise,
+    async () => load.promise,
     () => {
-      settled.count++;
+      settled.count += 1;
     },
   );
   return { scene, load, settled, effect };
@@ -221,6 +222,117 @@ describe("演出の進み方（effects/runner.ts）: 描けなくなったとき
   });
 });
 
+describe("演出を画面につなぐ（effects/runner.ts の bindEffect）", () => {
+  it("画面のどこかをタップしたら早送りし、呼ぶ側にも知らせる", async () => {
+    // Arrange
+    const { scene, effect } = await playing();
+    const page = new FakePage();
+    const skipped = { count: 0 };
+
+    // Act
+    withPage(page, () => {
+      bindEffect(effect, () => {
+        skipped.count += 1;
+      });
+      page.tap();
+    });
+
+    // Assert
+    expect(effect.state).toBe("finishing");
+    expect(scene.commands).toEqual(["play", "finish"]);
+    expect(skipped.count).toBe(1);
+  });
+
+  it("知らせる先がなくても早送りする", async () => {
+    // Arrange
+    const { effect } = await playing();
+    const page = new FakePage();
+
+    // Act
+    withPage(page, () => {
+      bindEffect(effect);
+      page.tap();
+    });
+
+    // Assert
+    expect(effect.state).toBe("finishing");
+  });
+
+  it("画面を隠したら、終わりの形にして片付ける（戻っても続きを動かさない）", async () => {
+    // Arrange
+    const { scene, settled, effect } = await playing();
+    const page = new FakePage();
+
+    // Act
+    withPage(page, () => {
+      bindEffect(effect);
+      page.hide();
+      page.show();
+    });
+
+    // Assert
+    expect(effect.state).toBe("done");
+    expect(scene.commands).toEqual(["play", "destroy"]);
+    expect(settled.count).toBe(1);
+  });
+
+  it("画面を出した知らせだけでは、片付けない", async () => {
+    // Arrange
+    const { effect } = await playing();
+    const page = new FakePage();
+
+    // Act
+    withPage(page, () => {
+      bindEffect(effect);
+      page.show();
+    });
+
+    // Assert
+    expect(effect.state).toBe("playing");
+  });
+
+  it("画面を離れたら片付け、そのあとのタップや隠す知らせは受けない", async () => {
+    // Arrange
+    const { scene, settled, effect } = await playing();
+    const page = new FakePage();
+    const skipped = { count: 0 };
+
+    // Act
+    withPage(page, () => {
+      const unbind = bindEffect(effect, () => {
+        skipped.count += 1;
+      });
+      unbind();
+      page.tap();
+      page.hide();
+    });
+
+    // Assert
+    expect(effect.state).toBe("done");
+    expect(scene.commands).toEqual(["play", "destroy"]);
+    expect(settled.count).toBe(1);
+    expect(skipped.count).toBe(0);
+  });
+
+  it("つないでいるあいだだけ、画面に知らせの受け手（タップと、画面を隠す知らせ）を付ける", async () => {
+    // Arrange
+    const { effect } = await playing();
+    const page = new FakePage();
+
+    // Act
+    const [during, after] = withPage(page, () => {
+      const unbind = bindEffect(effect);
+      const count = page.listening;
+      unbind();
+      return [count, page.listening];
+    });
+
+    // Assert
+    expect(during).toBe(2);
+    expect(after).toBe(0);
+  });
+});
+
 describe("局面の移り変わりの種類（transition.ts）", () => {
   it.for([
     // 局面が変わらない、最初の局面は切り替えにしない
@@ -238,6 +350,9 @@ describe("局面の移り変わりの種類（transition.ts）", () => {
     ["titleShown", "waiting", "stage-back"],
     ["revealed", "locked", "stage-back"],
     ["betting", "waiting", "stage-back"],
+    // 曲名表示へ移るのが進むになるのは結果から次の曲へ移るときだけで、受付中や受付終了からの中断は戻る
+    ["betting", "titleShown", "stage-back"],
+    ["locked", "titleShown", "stage-back"],
     ["finished", "lobby", "stage-back"],
     // デモに入るのは進む、デモの開示は開示、やり直しと出るのは戻る
     ["lobby", "practicing", "stage-forward"],

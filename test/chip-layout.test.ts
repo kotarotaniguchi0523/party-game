@@ -2,14 +2,17 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 import {
   CARD_BUDGET,
+  CHIP_SHAPE,
+  chipHeight,
   FACE_RATIO,
-  LOOSE_DROP,
   layoutPile,
+  LOOSE_DROP,
+  noise,
   SHOWN,
-  type PileChip,
-  type PileLayout,
 } from "../src/client/chip-layout";
+import type { PileChip, PileLayout } from "../src/client/chip-layout";
 import { CHIPS } from "../src/shared/rules";
+import { expectFills } from "./fixtures";
 
 const TEAMS = ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8"];
 
@@ -83,7 +86,9 @@ describe("layoutPile", () => {
     expect(chips.map((each) => [each.unit, each.part, each.level])).toEqual(
       Array.from({ length: SHOWN[500] }, (_, i) => [placed!.opId, i, i]),
     );
+
     const top = chips.at(-1)!;
+
     expect(columns[0]!.top).toBeCloseTo(top.y + top.h, 3);
   });
 
@@ -97,7 +102,9 @@ describe("layoutPile", () => {
 
     // Assert
     expect([placed.columns.length, after.columns.length]).toEqual([1, 2]);
+
     const keep = ({ key, level, rotation }: PileLayout["chips"][number]) => ({ key, level, rotation });
+
     expect(placed.chips.map((each) => keep(after.chips.find((moved) => moved.key === each.key)!))).toEqual(
       placed.chips.map((each) => keep(each)),
     );
@@ -112,8 +119,10 @@ describe("layoutPile", () => {
 
         // Assert
         expect(columns.length).toBeLessThanOrEqual(CARD_BUDGET.columns);
+
         const outside = (each: { x: number; w: number }) =>
           Math.abs(each.x) + each.w / 2 > CARD_BUDGET.width / 2 + 1e-9;
+
         expect(
           chips.filter((each) => outside(each) || each.y < 0 || each.y + each.h > CARD_BUDGET.height + 1e-9),
         ).toEqual([]);
@@ -139,6 +148,7 @@ describe("layoutPile", () => {
 
     // Assert
     const size = Math.max(...layout.chips.map((each) => each.w)) / CARD_BUDGET.card;
+
     expect(size).toBeGreaterThanOrEqual(1 / 3);
     expect(size).toBeLessThanOrEqual(2 / 5 + 0.05);
   });
@@ -222,9 +232,12 @@ describe("layoutPile", () => {
         const stakes = TEAMS.map((teamId) =>
           chips.filter((each) => each.teamId === teamId).reduce((sum, each) => sum + each.amount, 0),
         );
+
         expect(TEAMS.map((_, team) => shown(layout, team))).toEqual(stakes);
         expect(layout.total).toBe(chips.reduce((sum, each) => sum + each.amount, 0));
+
         const pending = chips.filter((item) => item.pending);
+
         expect(pending.map((each) => layout.chips.find((placed) => placed.key === each.opId))).toEqual(
           pending.map((each) => expect.objectContaining({ pending: true, denom: each.amount })),
         );
@@ -241,6 +254,7 @@ describe("layoutPile", () => {
 
     // Assert
     const growing = (values: number[]) => values.slice(1).every((value, i) => value > values[i]!);
+
     expect(growing(layouts.map((each) => mass(each)))).toBe(true);
     expect(growing(layouts.map((each) => bulk(each)))).toBe(true);
   });
@@ -311,6 +325,7 @@ describe("layoutPile", () => {
 
         // Assert
         fc.pre(layout.columns.length > 3);
+
         expect(drawOrder(layout)).toEqual({ backFirst: true, chipsInColumnOrder: true });
       }),
     );
@@ -343,9 +358,71 @@ describe("layoutPile", () => {
         // 山がなければ、チップを置いたあとの山で、そのチームの列が立つ場所
         const after = layoutPile([...chips, { opId: "new", teamId, amount, pending: true }], TEAMS);
         const column = after.columns.find((each) => each.teamId === teamId)!;
+
         expect(landing).toEqual(last ? { x: last.x, y: last.top } : { x: column.x, y: column.y });
       }),
     );
+  });
+
+  /** 先頭から `n` チームが、`amount` のチップを `count` 枚ずつ置いた山。 */
+  const eachTeam = (n: number, amount: number, count = 1) =>
+    layoutPile(
+      TEAMS.slice(0, n).flatMap((teamId) => many(teamId, amount, count)),
+      TEAMS.slice(0, n),
+    );
+
+  it.for([2, 3, 5, 8])("いちばん左の列といちばん右の列は、カードの真ん中から同じだけ離れる: %i チーム", (n) => {
+    // Act
+    const xs = eachTeam(n, 10).columns.map((column) => column.x);
+
+    // Assert
+    expect(Math.min(...xs)).toBeCloseTo(-Math.max(...xs), 3);
+  });
+
+  it("8列のチップは、1列のときより小さく、絵の縦横の比は変わらない", () => {
+    // Act
+    const [one, eight] = [eachTeam(1, 100).chips[0]!, eachTeam(8, 100).chips[0]!];
+
+    // Assert
+    expect(eight.w).toBeLessThan(one.w);
+    expect(eight.h / eight.w).toBeCloseTo(one.h / one.w, 2);
+  });
+
+  it.for([1, 8])(
+    "1段ごとに上がる高さ（縁の厚み）と直径の比は、列の数で変わらず CHIP_SHAPE の比になる: %i チーム",
+    (n) => {
+      // Act: 10 のチップを3枚ずつ。どの列も詰めずに収まる
+      const [first, second] = eachTeam(n, 10, 3).chips.filter((each) => each.team === 0);
+
+      // Assert
+      expect((second!.y - first!.y) / first!.w).toBeCloseTo(CHIP_SHAPE[10].edge / CHIP_SHAPE[10].size, 2);
+    },
+  );
+
+  it("2000 賭けたチームには、寝かせたチップと金貨を同じ数だけ散らす", () => {
+    // Act
+    const { loose } = layoutPile(many("t1", 500, 4), ["t1"]);
+
+    // Assert
+    const kinds = loose.map((item) => item.kind);
+
+    expect(kinds.filter((kind) => kind === "chip")).toHaveLength(2);
+    expect(kinds.filter((kind) => kind === "coin")).toHaveLength(2);
+  });
+
+  it("散らすものは、ほかのチームの最初の列より、自分のチームの最初の列の近くに置く", () => {
+    // Arrange: 2チームが 2000 ずつ賭け、それぞれ3列に広がる
+    const teams = ["t1", "t2"];
+
+    // Act
+    const { columns, loose } = layoutPile([...many("t1", 500, 4), ...many("t2", 500, 4)], teams);
+
+    // Assert
+    const homes = teams.map((teamId) => columns.find((column) => column.teamId === teamId)!.x);
+    const nearest = loose.map((item) => (Math.abs(item.x - homes[0]!) < Math.abs(item.x - homes[1]!) ? 0 : 1));
+
+    expect(loose.length).toBeGreaterThan(0);
+    expect(nearest).toEqual(loose.map((item) => item.team));
   });
 
   it("飛んでくるチップのチームを渡さなければ、行き先はない", () => {
@@ -354,5 +431,186 @@ describe("layoutPile", () => {
 
     // Assert
     expect(landing).toBeUndefined();
+  });
+});
+
+/** 列の大きさ（5000 のチップの直径 × 縮め方）から、縮め方を読む。 */
+const scaleOf = (layout: PileLayout) => layout.columns[0]!.w / CHIP_SHAPE[5000].size;
+/** 1チームが 500 を10枚（両替して 5000 の金のチップになり、2列に分かれる）。チームの名前で揺らぎが変わる。 */
+const towers = (count: number) =>
+  Array.from({ length: count }, (_, index) => {
+    const teamId = `w${index}`;
+    return { teamId, layout: layoutPile(many(teamId, 500, 10), [teamId]) };
+  });
+
+describe("揺らぎ（noise）", () => {
+  it.for([
+    ["", 0x81_1c_9d_c5],
+    ["a", 0xe4_0c_29_2c],
+    ["foobar", 0xbf_9c_f9_68],
+  ] as const)("%j の FNV-1a（32 ビット）の下と上の 16 ビットを 0〜1 にする", ([text, hash]) => {
+    // Act
+    const values = noise(text);
+
+    // Assert
+    expect(values).toEqual([(hash % 0x1_00_00) / 0xff_ff, Math.floor(hash / 0x1_00_00) / 0xff_ff]);
+  });
+});
+
+describe("チップの山の揺らぎと散らすもの（layoutPile の説明 4〜6）", () => {
+  it("どの揺らぎでも、列とチップは並べてよい幅（カードの幅と左右のはみ出し）に収まり、端まで使う", () => {
+    // Act
+    const reach = towers(2000).flatMap(({ layout }) => layout.chips.map((chip) => Math.abs(chip.x) + chip.w / 2));
+
+    // Assert
+    expect(Math.max(...reach)).toBeLessThanOrEqual(CARD_BUDGET.width / 2);
+    expect(Math.max(...reach)).toBeGreaterThan(CARD_BUDGET.width / 2 - 0.005);
+  });
+
+  it("チップは列の位置から横に ±0.05、傾きは ±5 度まで揺らし、その幅を使い切る", () => {
+    // Act: 1チームが 10 を8枚ずつ（1列）。チームの名前を変えて揺らぎを変える
+    const layouts = Array.from({ length: 200 }, (_, index) => layoutPile(many(`j${index}`, 10, 8), [`j${index}`]));
+    const offsets = layouts.flatMap((layout) => layout.chips.map((chip) => chip.x - layout.columns[0]!.x));
+    const tilts = layouts.flatMap((layout) => layout.chips.map((chip) => chip.rotation));
+
+    // Assert
+    expectFills(offsets, -0.05 - 0.001, 0.05 + 0.001, 0.005);
+    expectFills(tilts, -5, 5, 0.3);
+  });
+
+  it("列が増えてチップを縮めても、揺らぎの幅はチップと同じ割合で縮む", () => {
+    // Act: 8チームが 10 を1枚ずつ（8列、0.6 倍）
+    const layouts = Array.from({ length: 100 }, (_, index) =>
+      layoutPile(
+        TEAMS.map((teamId) => ({ opId: `z${index}-${teamId}`, teamId, amount: 10, pending: false })),
+        TEAMS,
+      ),
+    );
+    const offsets = layouts.flatMap((layout) =>
+      layout.chips.map(
+        (chip) => (chip.x - layout.columns.find((column) => column.team === chip.team)!.x) / scaleOf(layout),
+      ),
+    );
+
+    // Assert
+    expectFills(offsets, -0.05 - 0.003, 0.05 + 0.003, 0.01);
+  });
+
+  it.for([4, 8])("%i 列の奥の列は、床からチップと同じ割合で縮めた高さ（0.3 × 縮め方）に立てる", (n) => {
+    // Act
+    const layout = layoutPile(
+      TEAMS.slice(0, n).map((teamId) => ({ opId: `d-${teamId}`, teamId, amount: 10, pending: false })),
+      TEAMS,
+    );
+
+    // Assert
+    const back = layout.columns.filter((_, i) => i < n / 2);
+
+    expect(back.map((column) => column.y / scaleOf(layout))).toEqual(back.map(() => expect.closeTo(0.3, 2)));
+    expect(layout.columns.slice(n / 2).map((column) => column.y)).toEqual(back.map(() => 0));
+  });
+
+  it("列のいちばん上の端（次のチップの目印）は、列のいちばん上の絵の上の端。詰めて積んだ列でも同じ", () => {
+    // Act: 1チームが 500 を40枚（両替して金のチップが3列に詰まる）と、ほかの並び
+    const layouts = [layoutPile(many("t1", 500, 40), ["t1"]), layoutPile(many("t1", 100, 30), ["t1"])];
+    const gaps = layouts.flatMap(({ chips, columns }) =>
+      columns.map((column) => {
+        const own = chips.filter(
+          (chip) =>
+            chip.team === column.team &&
+            Math.abs(chip.x - column.x) ===
+              Math.min(...columns.filter((each) => each.team === column.team).map((each) => Math.abs(chip.x - each.x))),
+        );
+        return column.top - Math.max(...own.map((chip) => chip.y + chip.h));
+      }),
+    );
+
+    // Assert
+    expect(gaps.every((gap) => Math.abs(gap) <= 0.002)).toBe(true);
+  });
+
+  describe("足もとに散らすもの", () => {
+    it("寝かせたチップは 100 のチップの大きさ、金貨はその 0.9 倍。どちらも山と同じ割合で縮める", () => {
+      // Act: 4チームが 1000 ずつ（8列、0.6 倍）
+      const layout = layoutPile(
+        TEAMS.slice(0, 4).flatMap((teamId) => many(teamId, 500, 2)),
+        TEAMS,
+      );
+      const scale = scaleOf(layout);
+
+      // Assert
+      const chips = layout.loose.flatMap((item) => (item.kind === "chip" ? [item] : []));
+      const coins = layout.loose.filter((item) => item.kind === "coin");
+
+      expect(scale).toBeCloseTo(0.6, 2);
+      expect(chips.map((item) => [item.w, item.h])).toEqual(
+        chips.map(() => [expect.closeTo(CHIP_SHAPE[100].size * scale, 2), expect.closeTo(chipHeight(100, scale), 2)]),
+      );
+      expect(coins.map((item) => item.w)).toEqual(coins.map(() => expect.closeTo(0.9 * scale, 2)));
+      expect(chips).toHaveLength(4);
+      expect(coins).toHaveLength(4);
+    });
+
+    it.for([
+      [2000, 4],
+      [5000, 6],
+    ] as const)("%i 賭けたチームの %i つは、列の左右の両方に2つ以上ずつ散らす（片側に寄せない）", ([stake, count]) => {
+      // Act
+      const sides = Array.from({ length: 50 }, (_, index) => {
+        const teamId = `s${index}`;
+        const { columns, loose } = layoutPile(many(teamId, 500, stake / 500), [teamId]);
+        const home = columns[0]!.x;
+        return [
+          loose.filter((item) => item.x > home).length,
+          loose.filter((item) => item.x < home).length,
+          loose.length,
+        ];
+      });
+
+      // Assert
+      expect(sides.every(([right, left, total]) => total === count && right! >= 2 && left! >= 2)).toBe(true);
+    });
+
+    it("散らすものは、列から 0.35〜0.65 離して置き、カードの端からはみ出す分だけ端に沿わせる", () => {
+      // Act
+      const items = towers(300).flatMap(({ layout }) => {
+        const home = layout.columns[0]!.x;
+        return layout.loose.map((item) => ({ item, distance: Math.abs(item.x - home) }));
+      });
+      const edge = (item: (typeof items)[number]["item"]) => CARD_BUDGET.width / 2 - item.w / 2 - 0.002;
+      const clamped = items.filter(({ item }) => Math.abs(Math.abs(item.x) - edge(item)) <= 0.001);
+      const free = items.filter(({ item }) => Math.abs(Math.abs(item.x) - edge(item)) > 0.001);
+
+      // Assert
+      expect(clamped.length).toBeGreaterThan(0);
+
+      expectFills(
+        free.map(({ distance }) => distance),
+        0.35 - 0.001,
+        0.65 + 0.001,
+        0.01,
+      );
+
+      expect(items.every(({ item }) => Math.abs(item.x) <= edge(item) + 0.001)).toBe(true);
+    });
+
+    it("散らすものは ±20 度傾け、床から 0〜0.2 の深さに置く", () => {
+      // Act
+      const items = towers(300).flatMap(({ layout }) => layout.loose);
+
+      // Assert
+      expectFills(
+        items.map((item) => item.rotation),
+        -20,
+        20,
+        1,
+      );
+      expectFills(
+        items.map((item) => item.y),
+        -LOOSE_DROP,
+        0,
+        0.01,
+      );
+    });
   });
 });

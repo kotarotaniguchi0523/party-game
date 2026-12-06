@@ -35,7 +35,8 @@ export async function serverFnRejection(request: Request, env: Env, log: Log): P
 export async function rateLimited(request: Request, env: Env, log: Log): Promise<boolean> {
   try {
     const key = request.headers.get("cf-connecting-ip") ?? "unknown";
-    return !(await env.API_RATE_LIMITER.limit({ key })).success;
+    const { success } = await env.API_RATE_LIMITER.limit({ key });
+    return !success;
   } catch (error) {
     log.warn("rate limiter unavailable", { error: String(error) });
     return false;
@@ -47,4 +48,10 @@ export function logResponse(log: Log, fields: { method: string; path: string; st
   if (fields.status >= 500) log.error("request failed", undefined, fields);
   else if (fields.status >= 400) log.warn("request rejected", fields);
   else log.info("request", fields);
+}
+
+/** 同じオリジンの画面から来たリクエスト（WebSocket の接続）。Origin のないものは通さない（CSRF の対策）。 */
+export function isSameOrigin(request: Request): boolean {
+  const origin = request.headers.get("origin");
+  return origin !== null && origin === new URL(request.url).origin;
 }

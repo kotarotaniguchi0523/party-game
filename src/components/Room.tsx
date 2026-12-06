@@ -1,5 +1,6 @@
 import { Provider, useAtomValue } from "jotai/react";
 import { useEffect, useEffectEvent, useState, ViewTransition } from "react";
+import type { JSX } from "react";
 import { Button } from "react-aria-components";
 import * as atoms from "../client/atoms";
 import { unlockAudio } from "../client/effects/sound";
@@ -20,7 +21,7 @@ type Store = ReturnType<typeof openRoom>["store"];
  * 参加証でルームにつなぎ、このルーム用の store を配る。断られたら `onRefused` で参加の画面に戻す。
  * `perf` は URL の `?perf=1`（経路の search）で、計測の表示を出す。
  */
-export function Room({ pass, perf, onRefused }: { pass: Pass; perf: boolean; onRefused: () => void }) {
+export function Room({ pass, perf, onRefused }: { pass: Pass; perf: boolean; onRefused: () => void }): JSX.Element {
   const [store, setStore] = useState<Store | null>(null);
   // 親が描き直しても、つなぎ直さない
   const refused = useEffectEvent(onRefused);

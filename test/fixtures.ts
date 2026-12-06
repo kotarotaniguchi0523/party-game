@@ -5,22 +5,32 @@
  * 偽物は外の境界だけ（test/fakes.ts の時計と ID、ここの `FakeNetwork` の WebSocket）。
  */
 import { createStore } from "jotai/vanilla";
+import { expect } from "vite-plus/test";
 import * as atoms from "../src/client/atoms";
 import type { Dataset } from "../src/shared/dataset";
-import { DEFAULT_SETTINGS, type Chip, type Settings } from "../src/shared/rules";
+import { DEFAULT_SETTINGS } from "../src/shared/rules";
+import type { Chip, Settings } from "../src/shared/rules";
 import type { AdminAction, ClientMessage, ServerMessage } from "../src/shared/protocol";
-import { RoomCore, type Outgoing, type SavedRoom } from "../src/server/room-core";
+import { RoomCore } from "../src/server/room-core";
+import type { Outgoing, RoomCoreDeps, SavedRoom } from "../src/server/room-core";
 import { datasets } from "./datasets";
-import { roomDeps, type FakeClock } from "./fakes";
+import { roomDeps } from "./fakes";
+import type { FakeClock } from "./fakes";
 
 // データセットは test/datasets.ts に置く（RoomCore を読み込まずに使えるように。test/oracles が使う）
 export { artistA, artistB, datasets, sampleDatasets } from "./datasets";
 
 /** 本物の RoomCore と、それに渡した偽の時計。 */
 export type Room = { core: RoomCore; clock: FakeClock };
+/** 作ったルームと、同じ時計と ID で戻すときに渡す deps。 */
+type CreatedRoom = Room & { deps: RoomCoreDeps };
+/** 司会者の操作を送る関数。`by` で別の人からも送れる。 */
+type HostGo = (action: AdminAction, by?: string) => Outgoing[];
+/** アリス（司会者）とボブが入ったルーム。 */
+type SeatedRoom = CreatedRoom & { alice: string; bob: string; host: string; go: HostGo };
 
 /** 部屋番号 1234 のルームを作る。時計と ID は偽物、データセットは検査を通したもの。 */
-export function createRoom(settings: Settings = DEFAULT_SETTINGS, sets: readonly Dataset[] = datasets) {
+export function createRoom(settings: Settings = DEFAULT_SETTINGS, sets: readonly Dataset[] = datasets): CreatedRoom {
   const { deps, clock } = roomDeps(sets);
   const core = RoomCore.create(deps, { code: "1234", settings });
   return { core, deps, clock };
@@ -39,8 +49,8 @@ export function admin(core: RoomCore, action: AdminAction): Extract<ClientMessag
 
 /** `memberId` が司会者として操作を送る。`by` で別の人からも送れる。 */
 export const hostGo =
-  (core: RoomCore, memberId: string) =>
-  (action: AdminAction, by = memberId) =>
+  (core: RoomCore, memberId: string): HostGo =>
+  (action, by = memberId) =>
     core.handle(by, admin(core, action));
 
 export const place = (opId: string, wordId: string, amount: Chip): ClientMessage => ({
@@ -51,17 +61,33 @@ export const place = (opId: string, wordId: string, amount: Chip): ClientMessage
 });
 export const undoChip = (opId: string, target: string): ClientMessage => ({ type: "bet.undo", opId, target });
 
+/** 組み立てを足さない（表の行で、そのままの局面を確かめるとき）。 */
+export function asIs(): void {
+  // 足すものがない
+}
+
+/**
+ * 値が [low, high] に収まり、両端の `margin` の近くまで届く（乱数や揺らぎで散らす値が、決めた幅いっぱいに散ること）。
+ * 散らす数が多いときに使う（どちらかの端に届かない確率が無視できるだけの数）。
+ */
+export function expectFills(values: readonly number[], low: number, high: number, margin: number): void {
+  expect(Math.min(...values)).toBeGreaterThanOrEqual(low - 1e-9);
+  expect(Math.max(...values)).toBeLessThanOrEqual(high + 1e-9);
+  expect(Math.min(...values)).toBeLessThan(low + margin);
+  expect(Math.max(...values)).toBeGreaterThan(high - margin);
+}
+
 /** 返したメッセージの種類。 */
-export const types = (out: readonly Outgoing[]) => out.map((each) => each.message.type);
+export const types = (out: readonly Outgoing[]): ServerMessage["type"][] => out.map((each) => each.message.type);
 
 /** 締切時刻 + 猶予まで時計を進め、アラームで締める。 */
-export function lock(room: Room) {
+export function lock(room: Room): Outgoing[] {
   room.clock.now = room.core.alarmAt()!;
   return room.core.deadline();
 }
 
 /** アリス（t1、司会者）とボブ（t2）が入ったロビー。`go` は司会者の操作。 */
-export function lobbyRoom(settings = DEFAULT_SETTINGS, sets: readonly Dataset[] = datasets) {
+export function lobbyRoom(settings = DEFAULT_SETTINGS, sets: readonly Dataset[] = datasets): SeatedRoom {
   const room = createRoom(settings, sets);
   const alice = joinAs(room.core, "アリス", "t1");
   const bob = joinAs(room.core, "ボブ", "t2");
@@ -69,7 +95,11 @@ export function lobbyRoom(settings = DEFAULT_SETTINGS, sets: readonly Dataset[] 
 }
 
 /** さらに開始して、歌手を選んだ待機の局面。 */
-export function startedRoom(settings = DEFAULT_SETTINGS, artistId = "artist-a", sets: readonly Dataset[] = datasets) {
+export function startedRoom(
+  settings = DEFAULT_SETTINGS,
+  artistId = "artist-a",
+  sets: readonly Dataset[] = datasets,
+): SeatedRoom {
   const room = lobbyRoom(settings, sets);
   room.go({ kind: "startGame" });
   room.go({ kind: "changeArtist", artistId });
@@ -77,7 +107,7 @@ export function startedRoom(settings = DEFAULT_SETTINGS, artistId = "artist-a", 
 }
 
 /** さらに曲名を出して BETスタートまで進める。 */
-export function bettingRoom(settings = DEFAULT_SETTINGS, artistId = "artist-a", songId = "a1") {
+export function bettingRoom(settings = DEFAULT_SETTINGS, artistId = "artist-a", songId = "a1"): SeatedRoom {
   const room = startedRoom(settings, artistId);
   room.go({ kind: "showTitle", songId });
   room.go({ kind: "betStart" });
@@ -91,7 +121,7 @@ export type PlacedBet = readonly [memberId: string, opId: string, wordId: string
 export type SeatBet = readonly [seat: "alice" | "bob", opId: string, wordId: string, amount: Chip];
 
 /** BETスタートのあと `bets` を置いて締めた局面（曲A1）。 */
-export function lockedRoom(bets: readonly SeatBet[] = [], settings = DEFAULT_SETTINGS) {
+export function lockedRoom(bets: readonly SeatBet[] = [], settings = DEFAULT_SETTINGS): SeatedRoom {
   const room = bettingRoom(settings);
   for (const [seat, opId, wordId, amount] of bets) room.core.handle(room[seat], place(opId, wordId, amount));
   lock(room);
@@ -99,7 +129,7 @@ export function lockedRoom(bets: readonly SeatBet[] = [], settings = DEFAULT_SET
 }
 
 /** さらに開示した局面（曲A1。正解は「夏」×2.2 と「自転車」×14）。 */
-export function revealedRoom(bets: readonly SeatBet[] = [], settings = DEFAULT_SETTINGS) {
+export function revealedRoom(bets: readonly SeatBet[] = [], settings = DEFAULT_SETTINGS): SeatedRoom {
   const room = lockedRoom(bets, settings);
   room.go({ kind: "reveal" });
   return room;
@@ -108,7 +138,7 @@ export function revealedRoom(bets: readonly SeatBet[] = [], settings = DEFAULT_S
 type Playing = Room & { go: (action: AdminAction) => Outgoing[] };
 
 /** 1曲を開示まで進める。待機中なら曲名表示、開示のあとなら次の曲から。`bets` は締める前に置く。 */
-export function playSong(room: Playing, songId: string, bets: readonly PlacedBet[] = []) {
+export function playSong(room: Playing, songId: string, bets: readonly PlacedBet[] = []): Outgoing[] {
   room.go(room.core.view().phase === "waiting" ? { kind: "showTitle", songId } : { kind: "nextSong", songId });
   room.go({ kind: "betStart" });
   for (const [member, opId, wordId, amount] of bets) room.core.handle(member, place(opId, wordId, amount));
@@ -124,6 +154,63 @@ export function restoreFrom(room: Pick<ReturnType<typeof createRoom>, "deps">, s
   const core = RoomCore.restore(room.deps, saved);
   if (!core) throw new Error("保存から戻せなかった");
   return core;
+}
+
+/** 偽の WebSocket でルームにつないだ端末。`store` は本物の atoms の store。 */
+export class Terminal {
+  readonly store = createStore();
+  readonly memberId: string;
+  /** ルームへ送った（WebSocket に載せた）メッセージ。切れているあいだに送ろうとしたものは載らない。 */
+  readonly sent: ClientMessage[] = [];
+  open = false;
+  private readonly network: FakeNetwork;
+  /** 送ったが、まだルームに届いていない文字。 */
+  private inFlight: string[] = [];
+
+  constructor(network: FakeNetwork, memberId: string) {
+    this.network = network;
+    this.memberId = memberId;
+    this.store.set(atoms.myId, memberId);
+    this.store.set(atoms.outbox, {
+      post: (message) => {
+        // 本番の PartySocket も、切れているあいだの送信はためずに捨てる（maxEnqueuedMessages: 0）
+        if (!this.open) return;
+        this.sent.push(message);
+        this.inFlight.push(JSON.stringify(message));
+      },
+    });
+  }
+
+  /** 送ったメッセージを（`count` を渡せば先の `count` 個だけ）ルームに届け、ルームの返事を（この端末を含む）端末に届ける。 */
+  flush(count = this.inFlight.length): void {
+    const texts = this.inFlight.slice(0, count);
+    this.inFlight = this.inFlight.slice(count);
+    for (const text of texts) this.network.send(this.memberId, JSON.parse(text) as ClientMessage);
+  }
+
+  /**
+   * つながりが切れる。送ったうち先の `reached` 個はルームに届き（返事はこの端末に届かない）、残りは失われる。
+   */
+  drop({ reached = 0 } = {}): void {
+    const texts = this.inFlight;
+    this.inFlight = [];
+    this.open = false;
+    for (const text of texts.slice(0, reached)) this.network.send(this.memberId, JSON.parse(text) as ClientMessage);
+    if (this.store.get(atoms.snapshot)) this.store.set(atoms.connection, "reconnecting");
+  }
+
+  /** つなぐ（つなぎ直す）。ルームはデータセットを局面より先に送る。 */
+  reconnect(): void {
+    this.open = true;
+    this.store.set(atoms.connection, "syncing");
+    this.receive(JSON.stringify(this.network.room.core.data()));
+    this.receive(JSON.stringify(this.network.room.core.snapshot()));
+  }
+
+  /** 届いた文字を、本番と同じく JSON として読んで store に入れる。 */
+  receive(text: string): void {
+    this.store.set(atoms.receive, JSON.parse(text) as ServerMessage);
+  }
 }
 
 /**
@@ -170,62 +257,5 @@ export class FakeNetwork {
   /** 締切時刻 + 猶予まで時計を進め、アラームで締めた知らせを届ける。 */
   alarm(): void {
     this.deliver(lock(this.room));
-  }
-}
-
-/** 偽の WebSocket でルームにつないだ端末。`store` は本物の atoms の store。 */
-export class Terminal {
-  readonly store = createStore();
-  readonly memberId: string;
-  /** ルームへ送った（WebSocket に載せた）メッセージ。切れているあいだに送ろうとしたものは載らない。 */
-  readonly sent: ClientMessage[] = [];
-  open = false;
-  private readonly network: FakeNetwork;
-  /** 送ったが、まだルームに届いていない文字。 */
-  private inFlight: string[] = [];
-
-  constructor(network: FakeNetwork, memberId: string) {
-    this.network = network;
-    this.memberId = memberId;
-    this.store.set(atoms.myId, memberId);
-    this.store.set(atoms.outbox, {
-      post: (message) => {
-        // 本番の PartySocket も、切れているあいだの送信はためずに捨てる（maxEnqueuedMessages: 0）
-        if (!this.open) return;
-        this.sent.push(message);
-        this.inFlight.push(JSON.stringify(message));
-      },
-    });
-  }
-
-  /** 送ったメッセージをルームに届け、ルームの返事を（この端末を含む）端末に届ける。 */
-  flush(): void {
-    const texts = this.inFlight;
-    this.inFlight = [];
-    for (const text of texts) this.network.send(this.memberId, JSON.parse(text) as ClientMessage);
-  }
-
-  /**
-   * つながりが切れる。送ったうち先の `reached` 個はルームに届き（返事はこの端末に届かない）、残りは失われる。
-   */
-  drop({ reached = 0 } = {}): void {
-    const texts = this.inFlight;
-    this.inFlight = [];
-    this.open = false;
-    for (const text of texts.slice(0, reached)) this.network.send(this.memberId, JSON.parse(text) as ClientMessage);
-    if (this.store.get(atoms.snapshot)) this.store.set(atoms.connection, "reconnecting");
-  }
-
-  /** つなぐ（つなぎ直す）。ルームはデータセットを局面より先に送る。 */
-  reconnect(): void {
-    this.open = true;
-    this.store.set(atoms.connection, "syncing");
-    this.receive(JSON.stringify(this.network.room.core.data()));
-    this.receive(JSON.stringify(this.network.room.core.snapshot()));
-  }
-
-  /** 届いた文字を、本番と同じく JSON として読んで store に入れる。 */
-  receive(text: string): void {
-    this.store.set(atoms.receive, JSON.parse(text) as ServerMessage);
   }
 }

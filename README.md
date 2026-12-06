@@ -15,6 +15,7 @@ vp check                     # 書式・lint・型（先に一度 `vp run types`
 vp run doctor                # React Doctor（React と TanStack Start の書き方。外へは何も送らない）
 vp test                      # Node の単体テストと、workerd の中の Worker のテスト
 pnpm knip                    # 使っていないファイル・export・依存を探す（設定は knip.jsonc。CI でも流す）
+vp run test:mutation         # main から変えたところだけ壊して、テストが落ちるかを見る（mutator。docs/testing.md）
 vp run build                 # 画面と Worker のビルド（事前生成を含む。出力は .cloudflare/output）
 vp run check-data <JSON>...  # データセットを上げる前の検査
 ```
@@ -24,10 +25,12 @@ vp run check-data <JSON>...  # データセットを上げる前の検査
 CI は `vp check` と `vp run doctor` のどちらかが1件でも出したら止まります。どちらも警告を残さない前提です。
 
 - `vp check`（設定は `vite.config.ts` の `lint`）: oxlint を型情報つき（`typeAware`、`typeCheck`）で動かす。
-  - 種類: correctness、suspicious、perf、pedantic、style をすべて error にする。restriction は害のある書き方を禁じるものだけ名前で選ぶ。
-  - プラグイン: eslint、typescript、unicorn、oxc、react（rules-of-hooks、exhaustive-deps を含む）、react-perf、jsx-a11y、import、promise、node、jsdoc。テスト（`test/**`）には vitest も足す。
-  - TanStack Router の ESLint プラグイン（`@tanstack/eslint-plugin-router`）を oxlint の JS プラグインとして動かす（`create-route-property-order`、`route-param-names`）。
-  - 外した規則と、行ごとに止めたところ（`oxlint-disable`）には、どれもそこに理由を書いている。使わなくなった止め書きは `reportUnusedDisableDirectives` がエラーにする。
+  - 種類: correctness、suspicious、perf、pedantic、style、restriction、nursery をすべて error にする。
+  - プラグイン: eslint、typescript、unicorn、oxc、react（rules-of-hooks、exhaustive-deps を含む）、react-perf、jsx-a11y、import、promise、node、jsdoc。テスト（`test/**`）には vitest も足す。Vue と Next.js と Jest は使っていない枠組みなので入れない。
+  - 数（oxlint 1.96.0）: 規則は全部で 886。使う枠組みに当てはまる 674 のうち 629 が効いていて、外した 45 にはどれも理由を書いている。vitest の 79 のうち外したのは 9（理由つき）。
+  - 大きさの上限（`complexity`、`max-statements`、`max-lines-per-function`、`max-depth`、`max-params` など）も効かせる。上限を超えるのは2つの関数だけで、その行に理由を書いて止めている。
+  - TanStack Router の ESLint プラグイン（`@tanstack/eslint-plugin-router`）を oxlint の JS プラグインとして動かす（`create-route-property-order`、`route-param-names`）。新しい版は `minimumReleaseAge` の待ちが明けていないので、明けてから上げる。
+  - 外した規則、緩めた設定、行ごとに止めたところ（`oxlint-disable`）には、どれもそこに理由を書いている。使わなくなった止め書きは `reportUnusedDisableDirectives` がエラーにする。
 - `vp run doctor`（設定は `doctor.config.jsonc`）: React Doctor。既定の規則に加えて、既定で切ってある規則も入れる（TanStack Start 向けを含む。使っていない枠組み向けと、knip と重なる不要コードの検出は除く）。
   - 外へは何も送らない。点数、共有リンク、依存の採点（socket.dev）、利用状況の送信をすべて切っている（ネットワークを切っても動く）。
 

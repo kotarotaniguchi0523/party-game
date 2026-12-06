@@ -24,11 +24,14 @@ export type Scene = {
 
 type EffectState = "loading" | "playing" | "finishing" | "done";
 
+/** 流している演出。state で進み具合を読み、skip で早送り、destroy で片付ける。 */
+export type Effect = { readonly state: EffectState; skip: () => void; destroy: () => void };
+
 /**
  * `load` で演出を用意して流す。`name` は計測の記録の名前（performance.measure の `effect:<name>`）。
  * 返す `skip` は画面のタップ、`destroy` は画面を離れたときと、端末が画面を隠したときに呼ぶ。
  */
-export function runEffect(name: string, load: () => Promise<Scene>, settle: () => void) {
+export function runEffect(name: string, load: () => Promise<Scene>, settle: () => void): Effect {
   let state: EffectState = "loading";
   let scene: Scene | undefined;
   let started = 0;
@@ -45,7 +48,10 @@ export function runEffect(name: string, load: () => Promise<Scene>, settle: () =
   // oxlint-disable-next-line promise/prefer-catch
   load().then((loaded) => {
     // 用意しているあいだに早送りか片付けがあった
-    if (state !== "loading") return loaded.destroy();
+    if (state !== "loading") {
+      loaded.destroy();
+      return;
+    }
     scene = loaded;
     state = "playing";
     started = performance.now();
@@ -60,7 +66,10 @@ export function runEffect(name: string, load: () => Promise<Scene>, settle: () =
       return state;
     },
     skip() {
-      if (state !== "playing") return end();
+      if (state !== "playing") {
+        end();
+        return;
+      }
       state = "finishing";
       try {
         scene!.finish();
@@ -76,7 +85,7 @@ export function runEffect(name: string, load: () => Promise<Scene>, settle: () =
  * 画面に演出をつなぐ。どこかをタップしたら早送りし（`onSkip` も呼ぶ）、端末が画面を隠したら終わりの形にして片付ける
  * （戻ったときに、止まっていた分をまとめて動かさない）。返す関数は画面を離れたときに呼ぶ。
  */
-export function bindEffect(effect: ReturnType<typeof runEffect>, onSkip?: () => void) {
+export function bindEffect(effect: Effect, onSkip?: () => void): () => void {
   const skip = () => {
     effect.skip();
     onSkip?.();

@@ -1,5 +1,6 @@
 import { useAtomValue, useSetAtom } from "jotai/react";
 import { useEffect } from "react";
+import type { JSX } from "react";
 import { Button, ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import * as atoms from "../client/atoms";
 import { flyBack } from "../client/effects/flight";
@@ -7,7 +8,7 @@ import { CHIPS } from "../shared/rules";
 import { formatCoins } from "./team";
 
 /** 画面の下（親指の届くところ）。チップの選択、取り消し、このラウンドで賭けた額。 */
-export function ChipTray({ live }: { live: boolean }) {
+export function ChipTray({ live }: { live: boolean }): JSX.Element {
   const selected = useAtomValue(atoms.selectedChip);
   const select = useSetAtom(atoms.selectedChip);
   const spendable = useAtomValue(atoms.spendable);

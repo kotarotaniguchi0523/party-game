@@ -39,24 +39,11 @@
  * 送り直しは、デザインドックが決めていないので法則にしていない。データセットはテストのもの（test/datasets.ts）と、room-model.ts の歌手C だけ。
  */
 import { guarded } from "./crash";
-import { differs, oracleProperty, pass, type Observation } from "@tanstack/oracles";
+import { differs, oracleProperty, pass } from "@tanstack/oracles";
+import type { Observation } from "@tanstack/oracles";
 import type { RoomView } from "../../src/shared/protocol";
-import {
-  BETS,
-  expectedOf,
-  historyArb,
-  intent,
-  KINDS,
-  OPENING,
-  resolve,
-  Room,
-  type Expected,
-  type History,
-  type Intent,
-  type Msg,
-  type Plan,
-  type ViewProjection,
-} from "./room-model";
+import { BETS, expectedOf, historyArb, intent, KINDS, OPENING, resolve, Room } from "./room-model";
+import type { Expected, History, Intent, Msg, Plan, ViewProjection } from "./room-model";
 
 const MAX_INTENTS = 40;
 
@@ -298,9 +285,9 @@ export const states = [
 export type Observed = { out: Msg[]; result: unknown; view: ViewProjection; final: RoomView["final"] };
 
 /** 本物の RoomCore。読み込みで投げた例外も観察にするため、駆動の中で読み込む。 */
-const production = () => import("../../src/server/room-core");
+const production = async () => import("../../src/server/room-core");
 
-export async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) => void) {
+export async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) => void): Promise<void> {
   const { RoomCore } = await production();
   const room = new Room(RoomCore, plan.settings);
   for (const step of plan.steps) {
@@ -316,12 +303,12 @@ const stepsOf = (trace: readonly Observation[]) =>
 export function reachedOf(plan: Plan, trace: readonly Observation[]): string[] {
   const steps = stepsOf(trace);
   const reached = new Set<string>();
-  steps.forEach((obs, i) => {
+  for (const [i, obs] of steps.entries()) {
     const action = plan.steps[i]!;
     const prev = steps[i - 1]?.view;
     for (const msg of obs.out) {
       if (msg.type === "bet.applied" && msg.to === "all") {
-        const kind = (msg.op as { kind: string }).kind;
+        const { kind } = msg.op as { kind: string };
         reached.add(kind === "place" ? "置いた" : "外した");
         if (msg.demo && kind === "place") reached.add("デモで置く");
       }
@@ -329,8 +316,9 @@ export function reachedOf(plan: Plan, trace: readonly Observation[]): string[] {
       if (msg.type === "bet.rejected") {
         const names: Record<string, string> = { insufficient: "足りない", notYours: "ほかの人", closed: "受付終了" };
         reached.add(names[msg.reason] ?? (action.t === "place" ? "盤面にない" : "受付終了"));
-        if (msg.reason === "closed" && obs.out[0]?.type === "room.snapshot" && obs.out[0].phase === "locked")
+        if (msg.reason === "closed" && obs.out[0]?.type === "room.snapshot" && obs.out[0].phase === "locked") {
           reached.add("猶予を過ぎて締める");
+        }
       }
       if (msg.type === "admin.rejected" && msg.reason === "stale") reached.add("古い版");
     }
@@ -338,10 +326,17 @@ export function reachedOf(plan: Plan, trace: readonly Observation[]): string[] {
       obs.view.phase === "revealed" &&
       prev?.phase === "locked" &&
       obs.view.answers?.some((a) => prev.bets.some((b) => b.wordId === a))
-    )
+    ) {
       reached.add("当たり");
-    if (action.t === "admin" && action.action.kind === "abort" && obs.view.phase === "titleShown" && prev?.bets.length)
+    }
+    if (
+      action.t === "admin" &&
+      action.action.kind === "abort" &&
+      obs.view.phase === "titleShown" &&
+      (prev?.bets.length ?? 0) > 0
+    ) {
       reached.add("中断");
+    }
     if (
       action.t === "admin" &&
       action.action.kind === "undo" &&
@@ -351,72 +346,86 @@ export function reachedOf(plan: Plan, trace: readonly Observation[]): string[] {
       reached.add("開示の取り消し");
       if (obs.view.demo) reached.add("デモの中で開示の取り消し");
     }
-    if (obs.view.phase === "titleShown" && prev?.teams.some((t, k) => t.coins < 10 && obs.view.teams[k]!.coins === 100))
+    if (
+      obs.view.phase === "titleShown" &&
+      prev?.teams.some((t, index) => t.coins < 10 && obs.view.teams[index]!.coins === 100)
+    ) {
       reached.add("救済");
+    }
     if (obs.final?.bestHit) reached.add("最終結果");
     if (
       action.t === "admin" &&
       action.action.kind === "undo" &&
       prev?.phase === "titleShown" &&
       obs.view.phase === "waiting"
-    )
+    ) {
       reached.add("曲名表示の取り消し");
+    }
     if (
       obs.view.phase === "titleShown" &&
-      prev?.teams.some((t, k) => t.coins === 10 && obs.view.teams[k]!.coins === 10)
-    )
+      prev?.teams.some((t, index) => t.coins === 10 && obs.view.teams[index]!.coins === 10)
+    ) {
       reached.add("ちょうど10は救済しない");
-    if (action.t === "admin" && action.action.kind === "final" && obs.view.phase === "finished")
+    }
+    if (action.t === "admin" && action.action.kind === "final" && obs.view.phase === "finished") {
       reached.add("曲数を流し終えて最終結果");
+    }
     if (
       action.t === "admin" &&
       action.action.kind === "addTeam" &&
       obs.view.demo &&
       prev &&
       obs.view.teams.length > prev.teams.length
-    )
+    ) {
       reached.add("デモ中にチームを足す");
+    }
     if (
       action.t === "admin" &&
       action.action.kind === "demoRetry" &&
       prev?.demo?.phase === "practiceRevealed" &&
       obs.view.demo?.phase === "practicing"
-    )
+    ) {
       reached.add("デモをやり直す");
+    }
     if (
       action.t === "admin" &&
       action.action.kind === "addTeam" &&
       prev?.teams.length === 8 &&
       obs.view.teams.length === 8
-    )
+    ) {
       reached.add("チームの上限");
+    }
     if (
       action.t === "admin" &&
       action.action.kind === "updateSettings" &&
       prev &&
       JSON.stringify(obs.view.settings) !== JSON.stringify(prev.settings)
-    )
+    ) {
       reached.add("設定を変える");
+    }
     if (
       action.t === "admin" &&
       ["changeArtist", "showTitle", "nextSong"].includes(action.action.kind) &&
       obs.out.some((msg) => msg.type === "admin.rejected" && msg.reason === "invalid")
-    )
+    ) {
       reached.add("知らない歌手と流せない曲");
+    }
     if (action.t === "stranger" && obs.out.some((msg) => msg.to === -1)) reached.add("知らない人");
     const joined = obs.view.members.at(-1);
-    if (action.t === "join" && action.nickname.length >= 11 && joined && joined.nickname !== action.nickname)
+    if (action.t === "join" && action.nickname.length >= 11 && joined && joined.nickname !== action.nickname) {
       reached.add("長い名前に番号");
-    if (plan.steps[i - 1]?.t === "restore" && obs.out[0]?.type === "room.snapshot" && obs.out[0].phase === "locked")
+    }
+    if (plan.steps[i - 1]?.t === "restore" && obs.out[0]?.type === "room.snapshot" && obs.out[0].phase === "locked") {
       reached.add("戻して締める");
-  });
+    }
+  }
   return [...reached];
 }
 
 export const histories = {
   arbitrary: historyArb(KINDS, MAX_INTENTS),
   runs: 40,
-  fixedSeeds: [20261206],
+  fixedSeeds: [20_261_206],
   constructed,
   states,
   bases: 2,
@@ -504,8 +513,13 @@ oracleProperty(
         law: "賭けの返事",
         history: { constructed: "残高が足りない" },
         corrupt: corruptStep(
-          (obs) => obs.out.some((m) => m.type === "bet.rejected" && m.reason === "insufficient"),
-          (obs) => ({ ...obs, out: obs.out.map((m) => (m.type === "bet.rejected" ? { ...m, reason: "closed" } : m)) }),
+          (obs) => obs.out.some((message) => message.type === "bet.rejected" && message.reason === "insufficient"),
+          (obs) => ({
+            ...obs,
+            out: obs.out.map((message) =>
+              message.type === "bet.rejected" ? { ...message, reason: "closed" } : message,
+            ),
+          }),
         ),
       },
       {
@@ -513,8 +527,8 @@ oracleProperty(
         law: "賭けの返事",
         history: { constructed: "同じ操作番号でもう一度" },
         corrupt: corruptStep(
-          (obs) => obs.out.some((m) => m.type === "bet.applied" && m.to !== "all"),
-          (obs) => ({ ...obs, out: obs.out.map((m) => ({ ...m, to: "all" })) }),
+          (obs) => obs.out.some((message) => message.type === "bet.applied" && message.to !== "all"),
+          (obs) => ({ ...obs, out: obs.out.map((message) => ({ ...message, to: "all" })) }),
         ),
       },
     ],
@@ -566,7 +580,7 @@ oracleProperty(
         law: "残高と賭け",
         history: { constructed: "受付中のデモは開けず、開示から入ったデモで置いて取り消す" },
         corrupt: corruptStep(
-          (obs) => obs.out.some((m) => m.type === "bet.applied" && m.demo),
+          (obs) => obs.out.some((message) => message.type === "bet.applied" && message.demo),
           (obs) => ({
             ...obs,
             view: {
@@ -600,8 +614,8 @@ oracleProperty(
         const negative = [
           ...obs.view.teams.filter((t) => t.coins < 0).map((t) => ["本番", t.id, t.coins]),
           ...Object.entries(obs.view.demo?.coins ?? {})
-            .filter(([, c]) => c < 0)
-            .map(([id, c]) => ["デモ", id, c]),
+            .filter(([, coins]) => coins < 0)
+            .map(([id, coins]) => ["デモ", id, coins]),
         ];
         const verdict = differs("step", "負にならない", negative, [], `${i} 歩目（${JSON.stringify(plan.steps[i])}）`);
         if (verdict) return verdict;
@@ -670,7 +684,7 @@ oracleProperty(
         law: "進行",
         history: { constructed: "古い版番号" },
         corrupt: corruptStep(
-          (obs) => obs.out.some((m) => m.type === "admin.rejected"),
+          (obs) => obs.out.some((message) => message.type === "admin.rejected"),
           (obs) => ({ ...obs, out: [{ to: 0, type: "admin.accepted" }] }),
         ),
       },
@@ -713,7 +727,7 @@ oracleProperty(
               ? obs.final.bestRound === null
               : allowed.bestRound.some((r) => differs("x", "x", obs.final!.bestRound, r) === undefined))
           : obs.final === null;
-        if (!ok)
+        if (!ok) {
           return differs(
             "step",
             "最終結果",
@@ -721,6 +735,7 @@ oracleProperty(
             allowed,
             `${i} 歩目（${JSON.stringify(plan.steps[i])}）で、許される値にない`,
           )!;
+        }
       }
       return pass;
     },

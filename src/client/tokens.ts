@@ -14,6 +14,6 @@ type Length = "--flying-chip" | "--crown-h";
 
 const read = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
-export const duration = (name: Duration) => parseFloat(read(name));
-export const easing = (name: Easing) => read(name);
-export const length = (name: Length) => parseFloat(read(name));
+export const duration = (name: Duration): number => Number.parseFloat(read(name));
+export const easing = (name: Easing): string => read(name);
+export const length = (name: Length): number => Number.parseFloat(read(name));

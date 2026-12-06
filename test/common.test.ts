@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 import { createLogger } from "../src/server/log.server";
-import { decorate, logResponse, SERVER_FN_MAX_BYTES, serverFnRejection } from "../src/server/common.server";
+import {
+  decorate,
+  isSameOrigin,
+  logResponse,
+  SERVER_FN_MAX_BYTES,
+  serverFnRejection,
+} from "../src/server/common.server";
 import { captureConsole, FakeRateLimiter } from "./fakes";
 
 /** Worker の env のうち、サーバー関数の手前の制限が読むバインディングだけを偽物にしたもの。 */
@@ -26,6 +32,18 @@ describe("サーバー関数の手前の制限", () => {
 
     // Assert
     expect(rejected).toBe(status);
+  });
+
+  it("GET は Content-Length がなくても通す（大きさを見るのは POST だけ）", async () => {
+    // Arrange
+    const env = envWith(new FakeRateLimiter({ allowance: 1 }));
+    const request = new Request("https://example.com/_serverFn/x", { method: "GET" });
+
+    // Act
+    const rejected = await serverFnRejection(request, env, log);
+
+    // Assert
+    expect(rejected).toBeUndefined();
   });
 
   it("同じ接続元の IP からの連打は 429", async () => {
@@ -81,6 +99,8 @@ describe("応答", () => {
     // Assert
     expect(Object.fromEntries(res.headers)).toMatchObject({
       "x-request-id": "ray-1",
+      // HTTPS だけで来るように、180日
+      "strict-transport-security": "max-age=15552000; includeSubDomains",
       "x-content-type-options": "nosniff",
       "x-frame-options": "SAMEORIGIN",
       "referrer-policy": "strict-origin-when-cross-origin",
@@ -100,5 +120,25 @@ describe("応答", () => {
 
     // Assert
     expect(lines).toEqual([{ level, entry: expect.objectContaining({ message, status }) }]);
+  });
+});
+
+describe("WebSocket の接続のオリジン（isSameOrigin）", () => {
+  it.for([
+    ["同じオリジン", "https://party.example", true],
+    ["別のオリジン", "https://evil.example", false],
+    ["ポートが違う", "https://party.example:8443", false],
+    ["Origin がない", null, false],
+  ] as const)("%s なら %s", ([, origin, expected]) => {
+    // Arrange
+    const request = new Request("https://party.example/parties/room/1234", {
+      headers: origin === null ? {} : { origin },
+    });
+
+    // Act
+    const same = isSameOrigin(request);
+
+    // Assert
+    expect(same).toBe(expected);
   });
 });

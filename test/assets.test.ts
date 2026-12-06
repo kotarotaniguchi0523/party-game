@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { basename } from "node:path";
+import path from "node:path";
 import { describe, expect, it } from "vite-plus/test";
-import { chipHeight, CHIP_SHAPE, DENOMS } from "../src/client/chip-layout";
+import { CHIP_SHAPE, chipHeight, DENOMS } from "../src/client/chip-layout";
 import { COIN_VIEW } from "../src/client/coin-layout";
 
 /** WebP の幅と高さ（VP8X、VP8L、VP8 の見出しから）。 */
@@ -11,9 +11,13 @@ function webpSize(file: string) {
   if (chunk === "VP8X") return { width: 1 + bytes.readUIntLE(24, 3), height: 1 + bytes.readUIntLE(27, 3) };
   if (chunk === "VP8L") {
     const bits = bytes.readUInt32LE(21);
-    return { width: 1 + (bits & 0x3fff), height: 1 + ((bits >> 14) & 0x3fff) };
+    // 見出しの幅と高さは 14 ビットずつ詰めてあり、ビット演算で取り出す（WebP の決まり）
+    // oxlint-disable-next-line eslint/no-bitwise
+    return { width: 1 + (bits & 0x3f_ff), height: 1 + ((bits >> 14) & 0x3f_ff) };
   }
-  return { width: bytes.readUInt16LE(26) & 0x3fff, height: bytes.readUInt16LE(28) & 0x3fff };
+  // 上の2ビットは拡大の印なので、下の 14 ビットだけを読む
+  // oxlint-disable-next-line eslint/no-bitwise
+  return { width: bytes.readUInt16LE(26) & 0x3f_ff, height: bytes.readUInt16LE(28) & 0x3f_ff };
 }
 
 /** 斜めのチップの絵は幅 96px。高さは縁の厚みで決まる（chip-layout.ts の CHIP_SHAPE）。 */
@@ -52,7 +56,7 @@ describe("絵", () => {
     const files = readdirSync("src/assets").filter((file) => file.endsWith(".webp"));
 
     // Assert
-    expect(files.map((file) => basename(file, ".webp")).toSorted()).toEqual(Object.keys(SIZES).toSorted());
+    expect(files.map((file) => path.basename(file, ".webp")).toSorted()).toEqual(Object.keys(SIZES).toSorted());
   });
 
   it.for(Object.entries(SIZES))("絵の大きさが書いてあるとおり: %s", ([name, [width, height]]) => {
@@ -68,7 +72,9 @@ describe("絵", () => {
     const css = readFileSync("src/styles/app.css", "utf8");
 
     // Act
-    const names = [...css.matchAll(/url\("\.\.\/assets\/([\w-]+)\.webp"\)/gu)].map(([, name]) => name!);
+    const names = [...css.matchAll(/url\("\.\.\/assets\/(?<name>[\w-]+)\.webp"\)/gu)].map(
+      (match) => match.groups!.name!,
+    );
 
     // Assert
     expect(names.length).toBeGreaterThan(0);
@@ -80,7 +86,7 @@ describe("絵", () => {
     const svg = readFileSync(`assets-src/chip-${denom}-side.svg`, "utf8");
 
     // Act
-    const [width, height] = /viewBox="([^"]+)"/u.exec(svg)![1]!.split(" ").slice(2).map(Number);
+    const [width, height] = /viewBox="(?<box>[^"]+)"/u.exec(svg)!.groups!.box!.split(" ").slice(2).map(Number);
 
     // Assert
     expect(height! / width!).toBeCloseTo(chipHeight(denom) / CHIP_SHAPE[denom].size, 3);
@@ -116,7 +122,7 @@ describe("絵", () => {
     const css = readFileSync("src/styles/app.css", "utf8");
 
     // Act
-    const [, w, h] = /\.hoard-coin \{\s*aspect-ratio: (\d+) \/ (\d+);/u.exec(css)!.map(Number);
+    const [, w, h] = /\.hoard-coin \{\s*aspect-ratio: (?<w>\d+) \/ (?<h>\d+);/u.exec(css)!.map(Number);
 
     // Assert
     expect([w, h]).toEqual([COIN_VIEW.width, COIN_VIEW.face + COIN_VIEW.thickness]);

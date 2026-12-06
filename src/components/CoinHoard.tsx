@@ -1,4 +1,5 @@
-import { memo, useMemo, type ReactNode } from "react";
+import { memo, useMemo } from "react";
+import type { ReactNode } from "react";
 import { layoutHoard } from "../client/coin-layout";
 import { Hoard } from "./Dressing";
 

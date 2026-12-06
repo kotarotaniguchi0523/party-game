@@ -35,7 +35,7 @@ function ErrorPage() {
   return (
     <main className="page">
       <Stop text="うまく表示できませんでした">
-        <Retry onRetry={() => router.invalidate()}>もう一度試す</Retry>
+        <Retry onRetry={async () => router.invalidate()}>もう一度試す</Retry>
         <HomeLink />
       </Stop>
     </main>

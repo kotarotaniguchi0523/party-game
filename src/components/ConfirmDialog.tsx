@@ -1,5 +1,7 @@
+import type { JSX } from "react";
 import { useAtomValue, useSetAtom } from "jotai/react";
-import { Button, Dialog, Heading, Modal, ModalOverlay, type DialogProps } from "react-aria-components";
+import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
+import type { DialogProps } from "react-aria-components";
 import * as atoms from "../client/atoms";
 
 type CenteredDialogProps = Pick<DialogProps, "role" | "children"> & {
@@ -8,7 +10,7 @@ type CenteredDialogProps = Pick<DialogProps, "role" | "children"> & {
 };
 
 /** 画面の真ん中に出す小さなダイアログ。外をタップすると閉じる。DialogTrigger の中では開け閉めを任せる。 */
-export function CenteredDialog({ role, children, isOpen, onOpenChange }: CenteredDialogProps) {
+export function CenteredDialog({ role, children, isOpen, onOpenChange }: CenteredDialogProps): JSX.Element {
   return (
     <ModalOverlay className="confirm-overlay" isDismissable isOpen={isOpen} onOpenChange={onOpenChange}>
       <Modal className="confirm">
@@ -21,7 +23,7 @@ export function CenteredDialog({ role, children, isOpen, onOpenChange }: Centere
 }
 
 /** 大事な操作の確認。指の位置に関係なく目に入るよう画面の真ん中に出し、「はい」と「やめる」を左右に離す。 */
-export function ConfirmDialog() {
+export function ConfirmDialog(): JSX.Element {
   const action = useAtomValue(atoms.confirm);
   const cancel = useSetAtom(atoms.cancelAdmin);
   const admin = useSetAtom(atoms.admin);

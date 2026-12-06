@@ -22,13 +22,23 @@ export function serializeError(error: unknown, depth = 0): LogFields {
 
 function safeStringify(value: unknown): string {
   try {
+    // JSON.stringify は undefined、関数、Symbol に undefined を返す（lib の型は string しか返さないとしている）
+    // oxlint-disable-next-line typescript/no-unnecessary-condition
     return JSON.stringify(value) ?? String(value);
   } catch {
     return String(value);
   }
 }
 
-export function createLogger(minLevel: string | undefined, base: LogFields = {}) {
+/** 構造化ログを書く口。fields は base に足して1行に出す。 */
+export type Log = {
+  debug: (message: string, fields?: LogFields) => void;
+  info: (message: string, fields?: LogFields) => void;
+  warn: (message: string, fields?: LogFields) => void;
+  error: (message: string, error?: unknown, fields?: LogFields) => void;
+};
+
+export function createLogger(minLevel: string | undefined, base: LogFields = {}): Log {
   const threshold = ORDER[minLevel && minLevel in ORDER ? (minLevel as LogLevel) : "info"];
   const emit = (level: LogLevel, message: string, fields?: LogFields) => {
     if (ORDER[level] < threshold) return;
@@ -46,8 +56,6 @@ export function createLogger(minLevel: string | undefined, base: LogFields = {})
   };
 }
 
-export type Log = ReturnType<typeof createLogger>;
-
 /**
  * リクエスト ID。Cloudflare の Ray ID を使い、ダッシュボードのログや応答の CF-Ray と突き合わせられるようにする。
  * 端末が好きな値を名乗れないよう、外から来た X-Request-Id は読まない。手元の開発で cf-ray がなければ UUID。
@@ -59,5 +67,5 @@ export const makeLog = (env: Env, requestId: string): Log =>
   createLogger(env.LOG_LEVEL, {
     requestId,
     environment: env.ENVIRONMENT,
-    version: env.CF_VERSION_METADATA?.id,
+    version: env.CF_VERSION_METADATA.id,
   });

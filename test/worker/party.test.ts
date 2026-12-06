@@ -11,11 +11,12 @@ import { roomOf } from "../../src/server/room.server";
 import { boardOf } from "../../src/shared/dataset";
 import type { AdminAction, ClientMessage, Pass, RoomView, ServerMessage } from "../../src/shared/protocol";
 import { DEFAULT_SETTINGS, GRACE_MS } from "../../src/shared/rules";
+import type { Settings } from "../../src/shared/rules";
 
 // 型（cloudflare.config.ts の入口の型）では default が無いこともある形になる。テストの入口（entry.ts）は default を出す
 const worker = workerExports.default!;
 const origin = "https://example.com";
-const upgrade = (path: string, headers?: Record<string, string>) =>
+const upgrade = async (path: string, headers?: Record<string, string>) =>
   worker.fetch(`${origin}${path}`, { headers: { upgrade: "websocket", ...(headers ?? { origin }) } });
 
 /** Worker に埋め込んだ本物のデータセットの、最初の歌手の最初の曲と、その盤面の最初のワード。 */
@@ -31,7 +32,9 @@ async function connect({ code, memberId, token }: Pass, query = "") {
   const inbox: ServerMessage[] = [];
   /** 届いたメッセージ（届いた順）。 */
   const received: ServerMessage[] = [];
-  let wake = () => {};
+  let wake = () => {
+    // 待っている人がいなければ、起こす相手もいない
+  };
   socket.addEventListener("message", (event) => {
     if (event.data === "pong") return;
     const message = JSON.parse(String(event.data)) as ServerMessage;
@@ -69,10 +72,12 @@ async function connect({ code, memberId, token }: Pass, query = "") {
      * これより前にこの接続へ送られたものは、すべて届いている。
      */
     async roundTrip() {
-      const opId = `barrier${++barriers}`;
+      barriers += 1;
+      const opId = `barrier${barriers}`;
       client.send({ type: "bet.place", opId, wordId: "no-such-word", amount: 10 });
       for (;;) {
-        if ((await client.next("bet.rejected")).opId === opId) return;
+        const rejected = await client.next("bet.rejected");
+        if (rejected.opId === opId) return;
       }
     },
   };
@@ -97,22 +102,29 @@ async function meterStorage(code: string) {
     const put = kv.put.bind(kv);
     kv.put = (key, value) => {
       if (meter.fail) throw new Error("rows written limit");
-      meter.writes++;
-      return put(key, value);
+      meter.writes += 1;
+      put(key, value);
     };
   });
   return meter;
 }
 
+/** 部屋番号 `code` のルームを作る。 */
+async function createRoom(code: string, settings: Settings) {
+  const room = await roomOf(code);
+  await room.create(settings);
+}
+
 async function join(code: string, nickname: string, teamId: string) {
-  const result = await (await roomOf(code)).join({ nickname, teamId });
+  const room = await roomOf(code);
+  const result = await room.join({ nickname, teamId });
   if ("error" in result) throw new Error(result.error);
   return result.pass;
 }
 
 /** ルームを作り、たろう（t1）とはなこ（t2）が入ってつなぎ、最初の局面まで受け取った。 */
 async function lobby(code: string, settings = DEFAULT_SETTINGS) {
-  await (await roomOf(code)).create(settings);
+  await createRoom(code, settings);
   const taro = await connect(await join(code, "たろう", "t1"));
   await taro.next("room.snapshot");
   const hanako = await connect(await join(code, "はなこ", "t2"));
@@ -125,7 +137,8 @@ async function lobby(code: string, settings = DEFAULT_SETTINGS) {
 /** たろうが司会者として操作を送り、2人に局面が届くのを待つ。 */
 async function hostGo(room: { taro: Client; hanako: Client; view: RoomView }, action: AdminAction) {
   room.taro.send({ type: "admin", expectedVersion: room.view.version, action });
-  room.view = (await room.taro.next("room.snapshot")).view;
+  const { view } = await room.taro.next("room.snapshot");
+  room.view = view;
   await room.taro.next("admin.accepted");
   await room.hanako.next("room.snapshot");
 }
@@ -175,25 +188,25 @@ describe("ルームの WebSocket の入口", () => {
     const noRoom = await connect({ code: "0002", memberId: "x", token: "y" });
 
     // Assert
-    expect(await noRoom.closed).toBe(4001);
+    await expect(noRoom.closed).resolves.toBe(4001);
   });
 
   it("参加証が合わない接続は 4001 で閉じる", async () => {
     // Arrange
-    await (await roomOf("0003")).create(DEFAULT_SETTINGS);
+    await createRoom("0003", DEFAULT_SETTINGS);
     const pass = await join("0003", "たろう", "t1");
 
     // Act
     const wrong = await connect({ ...pass, token: "wrong" });
 
     // Assert
-    expect(await wrong.closed).toBe(4001);
+    await expect(wrong.closed).resolves.toBe(4001);
   });
 
   it("本人あての返事は参加証で確かめたメンバーにだけ届き、接続の ID をまねても受け取れない", async () => {
     // Arrange
     const code = "0004";
-    await (await roomOf(code)).create(DEFAULT_SETTINGS);
+    await createRoom(code, DEFAULT_SETTINGS);
     const taroPass = await join(code, "たろう", "t1");
     const taro = await connect(taroPass);
     // 接続の ID（_pk）は端末が決められ、PartyServer はそれを札にも付ける
@@ -207,7 +220,9 @@ describe("ルームの WebSocket の入口", () => {
 
     // Assert
     expect(reply).toMatchObject({ opId: "taro" });
+
     await hanako.roundTrip();
+
     expect(rejectedOps(hanako)).toEqual(["barrier1"]);
   });
 });
@@ -216,9 +231,10 @@ describe("ルーム", () => {
   it("つながっているかの確かめ（ping）には pong を返す", async () => {
     // Arrange
     const code = "0012";
-    await (await roomOf(code)).create(DEFAULT_SETTINGS);
+    await createRoom(code, DEFAULT_SETTINGS);
     const { memberId, token } = await join(code, "たろう", "t1");
-    const socket = (await upgrade(`/parties/room/${code}?memberId=${memberId}&token=${token}`)).webSocket!;
+    const { webSocket } = await upgrade(`/parties/room/${code}?memberId=${memberId}&token=${token}`);
+    const socket = webSocket!;
     const pong = new Promise((resolve) => {
       socket.addEventListener("message", (event) => {
         if (event.data === "pong") resolve(event.data);
@@ -230,7 +246,7 @@ describe("ルーム", () => {
     socket.send("ping");
 
     // Assert
-    expect(await pong).toBe("pong");
+    await expect(pong).resolves.toBe("pong");
   });
 
   it("ないルームはのぞけない", async () => {
@@ -264,7 +280,10 @@ describe("ルーム", () => {
 
     // Assert
     expect(created).toBe(true);
-    expect((await room.peek())?.teams).toHaveLength(3);
+
+    const peek = await room.peek();
+
+    expect(peek?.teams).toHaveLength(3);
   });
 
   it("使われている部屋番号では作れない", async () => {
@@ -282,7 +301,7 @@ describe("ルーム", () => {
   it("参加してつなぐと、盤面を描くデータが局面より先に届き、データに答えは入っていない", async () => {
     // Arrange
     const code = "0011";
-    await (await roomOf(code)).create(DEFAULT_SETTINGS);
+    await createRoom(code, DEFAULT_SETTINGS);
     const pass = await join(code, "たろう", "t1");
 
     // Act
@@ -292,7 +311,9 @@ describe("ルーム", () => {
     // Assert
     expect(view.phase).toBe("lobby");
     expect(taro.arrived.slice(0, 2)).toEqual(["room.data", "room.snapshot"]);
+
     const { datasets: sent } = await taro.next("room.data");
+
     expect(sent.map((each) => each.artist.id)).toEqual(datasets.map((each) => each.artist.id));
     expect(sent.flatMap((each) => each.songs).filter((each) => each.answers.length > 0)).toEqual([]);
   });
@@ -300,7 +321,7 @@ describe("ルーム", () => {
   it("参加は、つないでいる全員に配られる", async () => {
     // Arrange
     const code = "0016";
-    await (await roomOf(code)).create(DEFAULT_SETTINGS);
+    await createRoom(code, DEFAULT_SETTINGS);
     const taro = await connect(await join(code, "たろう", "t1"));
     await taro.next("room.snapshot");
 
@@ -308,7 +329,9 @@ describe("ルーム", () => {
     await join(code, "はなこ", "t2");
 
     // Assert
-    expect((await taro.next("room.snapshot")).view.members).toHaveLength(2);
+    const { view } = await taro.next("room.snapshot");
+
+    expect(view.members).toHaveLength(2);
   });
 
   it("司会者の操作は全員に局面を配り、受け付けの知らせは送った人にだけ、局面のあとに届く", async () => {
@@ -322,8 +345,13 @@ describe("ルーム", () => {
 
     // Assert
     expect(taro.arrived.slice(-2)).toEqual(["room.snapshot", "admin.accepted"]);
-    expect((await hanako.next("room.snapshot")).view.phase).toBe("waiting");
+
+    const { view } = await hanako.next("room.snapshot");
+
+    expect(view.phase).toBe("waiting");
+
     await hanako.roundTrip();
+
     expect(hanako.arrived).not.toContain("admin.accepted");
   });
 
@@ -335,7 +363,7 @@ describe("ルーム", () => {
     taro.send({ type: "bet.place", opId: "op1", wordId: word, amount: 100 });
 
     // Assert
-    expect(await hanako.next("bet.applied")).toMatchObject({ teamId: "t1", coins: 900, demo: false });
+    await expect(hanako.next("bet.applied")).resolves.toMatchObject({ teamId: "t1", coins: 900, demo: false });
   });
 
   it("形の合わないメッセージは返事をせずに捨て、次の操作はそのまま通る", async () => {
@@ -359,7 +387,7 @@ describe("ルーム", () => {
     const stub = env.ROOM.get(env.ROOM.idFromName(code));
 
     // Act
-    const alarm = await runInDurableObject(stub, (_, state) => state.storage.getAlarm());
+    const alarm = await runInDurableObject(stub, async (_, state) => state.storage.getAlarm());
 
     // Assert
     expect(alarm).toBe(view.deadline! + GRACE_MS);
@@ -459,7 +487,7 @@ describe("保存と無料枠", () => {
     taro.send({ type: "bet.place", opId: "op1", wordId: word, amount: 100 });
 
     // Assert: 書けなかった賭けは残高から引かれていない
-    expect(await hanako.next("bet.applied")).toMatchObject({ op: { kind: "place" }, coins: 900 });
+    await expect(hanako.next("bet.applied")).resolves.toMatchObject({ op: { kind: "place" }, coins: 900 });
     expect(hanako.arrived.slice(seen)).toEqual(["bet.applied"]);
   });
 });
@@ -467,7 +495,7 @@ describe("保存と無料枠", () => {
 describe("送り続ける接続", () => {
   /** 同じ参加証の2つの接続。 */
   async function twoConnections(code: string) {
-    await (await roomOf(code)).create(DEFAULT_SETTINGS);
+    await createRoom(code, DEFAULT_SETTINGS);
     const pass = await join(code, "たろう", "t1");
     const calm = await connect(pass);
     await calm.next("room.snapshot");
@@ -485,7 +513,7 @@ describe("送り続ける接続", () => {
     calm.send({ type: "bet.place", opId: "calm", wordId: word, amount: 10 });
 
     // Assert
-    expect(await calm.next("bet.rejected")).toMatchObject({ opId: "calm" });
+    await expect(calm.next("bet.rejected")).resolves.toMatchObject({ opId: "calm" });
   });
 
   it("メッセージを送り続ける接続は 1008 で切る", async () => {
@@ -496,7 +524,7 @@ describe("送り続ける接続", () => {
     for (let i = 0; i < 200; i++) flood.send({ type: "bet.place", opId: `f${i}`, wordId: word, amount: 10 });
 
     // Assert
-    expect(await flood.closed).toBe(1008);
+    await expect(flood.closed).resolves.toBe(1008);
   });
 
   it("送り続けた接続を切っても、ほかの接続はそのまま使える", async () => {
@@ -509,6 +537,8 @@ describe("送り続ける接続", () => {
     calm.send({ type: "member.update", nickname: "じろう" });
 
     // Assert
-    expect((await calm.next("room.snapshot")).view.members[0]!.nickname).toBe("じろう");
+    const { view } = await calm.next("room.snapshot");
+
+    expect(view.members[0]!.nickname).toBe("じろう");
   });
 });

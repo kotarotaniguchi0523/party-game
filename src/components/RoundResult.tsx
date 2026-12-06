@@ -1,5 +1,6 @@
 import { useAtomValue } from "jotai/react";
-import { ViewTransition, type CSSProperties } from "react";
+import { ViewTransition } from "react";
+import type { CSSProperties, JSX } from "react";
 import * as atoms from "../client/atoms";
 import { CardGrid } from "./Board";
 import { CoinHoard } from "./CoinHoard";
@@ -13,7 +14,7 @@ const TIER_TEXT = { small: "当たり！", medium: "大当たり！", large: "�
 const HOARD = { none: 1, small: 2, medium: 3, large: 4, jackpot: 5 } as const;
 
 /** S6 ラウンド結果。的中ワード、増減、順位を上半分に出し、下の盤面で当たりのカードを順に点灯させる。 */
-export function RoundResult() {
+export function RoundResult(): JSX.Element {
   const round = useAtomValue(atoms.round);
   const table = useAtomValue(atoms.table);
   const result = useAtomValue(atoms.result);

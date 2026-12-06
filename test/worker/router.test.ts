@@ -35,6 +35,7 @@ describe("/room/$code の経路", () => {
 
       // Assert
       const leaf = router.state.matches.at(-1)!;
+
       expect(leaf.routeId).toBe("/room/$code");
       expect(leaf.status).toBe("notFound");
       expect(isNotFound(leaf.error)).toBe(true);

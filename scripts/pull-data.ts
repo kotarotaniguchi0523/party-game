@@ -2,7 +2,7 @@
 // 検査はビルド（virtual:datasets）が同じ定義で行う。
 import { spawnSync } from "node:child_process";
 import { readdirSync, rmSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import path from "node:path";
 import { DATA_DIR } from "./datasets.ts";
 
 const PREFIX = "datasets/";
@@ -32,7 +32,7 @@ let cursor = "";
 do {
   const page = cf("list", "--prefix", PREFIX, ...(cursor ? ["--cursor", cursor] : []));
   keys.push(...(JSON.parse(page.stdout.toString()) as { name: string }[]).map((key) => key.name));
-  const info = /^result_info: (.*)$/mu.exec(page.stderr)?.[1];
+  const info = /^result_info: (?<info>.*)$/mu.exec(page.stderr)?.groups?.info;
   cursor = info ? ((JSON.parse(info) as { cursor?: string }).cursor ?? "") : "";
 } while (cursor);
 const jsonKeys = keys.filter((key) => key.endsWith(".json"));
@@ -43,7 +43,7 @@ if (jsonKeys.length === 0) {
 
 // 全部取れてから置き換える。途中で失敗しても、いまの src/data はそのまま残る。
 // キーの `/` は cf が URL に入れるときに直すので、そのまま渡す（自分で %2F にすると見つからない）
-const files = jsonKeys.map((key) => [basename(key), cf("get", key, "--quiet").stdout] as const);
-for (const name of readdirSync(DATA_DIR)) if (name.endsWith(".json")) rmSync(join(DATA_DIR, name));
-for (const [name, body] of files) writeFileSync(join(DATA_DIR, name), body);
+const files = jsonKeys.map((key) => [path.basename(key), cf("get", key, "--quiet").stdout] as const);
+for (const name of readdirSync(DATA_DIR)) if (name.endsWith(".json")) rmSync(path.join(DATA_DIR, name));
+for (const [name, body] of files) writeFileSync(path.join(DATA_DIR, name), body);
 console.log(`${jsonKeys.length} 件のデータセットを ${DATA_DIR} に書きました`);

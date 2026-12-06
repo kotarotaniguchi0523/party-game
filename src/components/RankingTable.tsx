@@ -1,12 +1,13 @@
 import { useAtomValue } from "jotai/react";
 import { useEffect, useRef } from "react";
+import type { JSX } from "react";
 import * as atoms from "../client/atoms";
 import { prefersReducedMotion } from "../client/dom";
 import { duration } from "../client/tokens";
 import { formatCoins, formatDelta, teamStyle } from "./team";
 
 /** 全チームの順位と残高。`deltas` があればこの曲の増減を添え、残高を数え上げて見せる。 */
-export function RankingTable({ deltas }: { deltas?: Record<string, number> }) {
+export function RankingTable({ deltas }: { deltas?: Record<string, number> }): JSX.Element {
   const ranking = useAtomValue(atoms.ranking);
   const myTeam = useAtomValue(atoms.myTeam);
   return (
@@ -34,7 +35,7 @@ export function RankingTable({ deltas }: { deltas?: Record<string, number> }) {
 }
 
 /** 残高が回りながら増えていく。結果を少し見せてから数え始める。描き直しを起こさないよう、数字は DOM に直接書く。 */
-export function CountUp({ from, to }: { from: number; to: number }) {
+export function CountUp({ from, to }: { from: number; to: number }): JSX.Element {
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const element = ref.current;

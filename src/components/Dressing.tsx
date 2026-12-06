@@ -1,9 +1,9 @@
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, JSX, ReactNode } from "react";
 import type { HoardItem } from "../client/coin-layout";
 import { teamStyle } from "./team";
 
 /** 舞台の飾り。左右の上の角に引いた幕、真ん中にシャンデリアか光。読み上げず、タップも通す。 */
-export function StageDressing({ chandelier = false }: { chandelier?: boolean }) {
+export function StageDressing({ chandelier = false }: { chandelier?: boolean }): JSX.Element {
   return (
     <div className="stage-dressing" aria-hidden>
       <i className="curtain" />
@@ -14,7 +14,7 @@ export function StageDressing({ chandelier = false }: { chandelier?: boolean }) 
 }
 
 /** 金の縁や見出しのまわりにまたたく光の粒（6つ）。置き場所は styles の .sparkles。 */
-export function Sparkles() {
+export function Sparkles(): JSX.Element {
   return (
     <span className="sparkles" aria-hidden>
       <i />
@@ -30,10 +30,12 @@ export function Sparkles() {
 const placeOf = (item: HoardItem) => ({ "--x": item.x, "--y": item.y, "--r": `${item.rotation}deg` }) as CSSProperties;
 
 function Item({ item }: { item: HoardItem }) {
-  if (item.kind === "pillar")
+  if (item.kind === "pillar") {
     return <i className="hoard-pillar" style={{ ...placeOf(item), "--n": item.n } as CSSProperties} />;
-  if (item.kind === "coin")
+  }
+  if (item.kind === "coin") {
     return <i className="hoard-coin" data-face={item.face || undefined} style={placeOf(item)} />;
+  }
   return (
     <i
       className={`hoard-chip chip-${item.denom}`}
@@ -60,7 +62,7 @@ export function Hoard({
   team?: number;
   className: string;
   children?: ReactNode;
-}) {
+}): JSX.Element {
   return (
     <div
       className={`hoard-host ${className}`}

@@ -10,13 +10,15 @@
  * RoomCore を読み込まない（オラクルは本物を駆動の中で読み込むため）。
  */
 import { DATA_DIR, loadDatasets } from "../scripts/datasets";
-import { checkDataset, type Dataset } from "../src/shared/dataset";
+import { checkDataset } from "../src/shared/dataset";
+import type { Dataset } from "../src/shared/dataset";
 
 /** アプリと同じ検査を通す。通らなければテストのデータが壊れているので、読み込みで止める。 */
 function checked(input: Dataset): Dataset {
   const result = checkDataset(input);
-  if (!result.ok)
+  if (!result.ok) {
     throw new Error(`テストのデータセット ${input.artist.id} が検査を通らない: ${result.issues.join("、")}`);
+  }
   return result.dataset;
 }
 

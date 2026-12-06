@@ -4,10 +4,12 @@
  * モデルは要件定義書の「締切時刻から猶予の3秒がたつ → 締切。それより遅く届いた賭けは却下」から書いた。
  * 要件の数（猶予の3秒、制限時間の15秒）は実装から読み込まず、ここに書く。
  */
-import { assertTestCoverage, propertyTest, type TestSut } from "@xstate/test";
+import { assertTestCoverage, propertyTest } from "@xstate/test";
+import type { TestSut } from "@xstate/test";
 import * as fc from "fast-check";
-import { expect, it } from "vite-plus/test";
-import { createMachine, types, type SnapshotFrom } from "xstate";
+import { describe, expect, it } from "vite-plus/test";
+import { createMachine, types } from "xstate";
+import type { SnapshotFrom } from "xstate";
 import { RoomCore } from "../../src/server/room-core";
 import type { Settings } from "../../src/shared/rules";
 import { bettingRoom, place, undoChip } from "../fixtures";
@@ -55,14 +57,14 @@ const deadlineModel = createMachine({
         UNDO_CHIP: {
           to: ({ context }) => {
             if (context.elapsed >= CLOSES_AT) return { target: "locked" };
-            if (context.bets === 0) return undefined;
+            if (context.bets === 0) return;
             return { context: { bets: context.bets - 1 } };
           },
           meta: { requirements: ["F22", "例外10"] },
         },
         ALARM: {
           to: ({ context }) => {
-            if (context.elapsed < CLOSES_AT) return undefined;
+            if (context.elapsed < CLOSES_AT) return;
             return { target: "locked" };
           },
           meta: { requirements: ["F10"] },
@@ -90,9 +92,11 @@ const sut: TestSut<Snapshot, Parameters<typeof deadlineModel.transition>[1]> = {
     return {
       send: (event) => {
         if (event.type === "BET") {
-          room.core.handle(room.alice, place(`a:${++ops}`, "b-love", 10));
+          ops += 1;
+          room.core.handle(room.alice, place(`a:${ops}`, "b-love", 10));
         } else if (event.type === "UNDO_CHIP") {
-          room.core.handle(room.alice, undoChip(`a:${++ops}`, room.core.view().bets.at(-1)?.opId ?? "none"));
+          ops += 1;
+          room.core.handle(room.alice, undoChip(`a:${ops}`, room.core.view().bets.at(-1)?.opId ?? "none"));
         } else if (event.type === "ALARM") {
           room.core.deadline();
         } else if (event.type === "RESTORE") {
@@ -134,45 +138,48 @@ const temporal = [
   { type: "sometimes" as const, id: "例外7: 締切のあとに起きて締まった", predicate: closedBy("RESTORE") },
 ];
 
-it("締切時刻 + 猶予の前に届いたチップだけが残り、過ぎたら締まる", async () => {
-  // Arrange: モデル（deadlineModel）、SUT（sut。本物の RoomCore と偽の時計）、時相の性質（temporal）はこのファイルの上で用意した
+describe("締切と猶予（モデル）", () => {
+  it("締切時刻 + 猶予の前に届いたチップだけが残り、過ぎたら締まる", async () => {
+    // Arrange: モデル（deadlineModel）、SUT（sut。本物の RoomCore と偽の時計）、時相の性質（temporal）はこのファイルの上で用意した
 
-  // Act: ランダムな操作の列を流し、1手ごとにモデルと SUT の見えるものを突き合わせる（合わなければここで失敗する）
-  const { coverage } = await propertyTest(deadlineModel, {
-    seed: 42,
-    failures: true,
-    // 全部の遷移と要件を通り、300回は回すまで続ける（順番の組み合わせを広く見る）
-    until: { transitions: 1, requirements: 1, unknown: "fail", runs: 300 },
-    maxRuns: 400,
-    maxCommands: 40,
-    events: {
-      BET: { generate: fc.constant({}), weight: 3 },
-      UNDO_CHIP: fc.constant({}),
-      ALARM: fc.constant({}),
-      RESTORE: fc.constant({}),
-    },
-    commands: {
-      // 締切時刻と猶予の境目ちょうどにも止まるよう、秒単位の歩みを多めに混ぜる
-      advance: {
-        generate: fc.oneof(
-          { weight: 3, arbitrary: fc.constantFrom(1_000, 3_000, 5_000) },
-          { weight: 1, arbitrary: fc.integer({ min: 1, max: 4_000 }) },
-        ),
-        weight: 2,
+    // Act: ランダムな操作の列を流し、1手ごとにモデルと SUT の見えるものを突き合わせる（合わなければここで失敗する）
+    const { coverage } = await propertyTest(deadlineModel, {
+      seed: 42,
+      failures: true,
+      // 全部の遷移と要件を通り、300回は回すまで続ける（順番の組み合わせを広く見る）
+      until: { transitions: 1, requirements: 1, unknown: "fail", runs: 300 },
+      maxRuns: 400,
+      maxCommands: 40,
+      events: {
+        BET: { generate: fc.constant({}), weight: 3 },
+        UNDO_CHIP: fc.constant({}),
+        ALARM: fc.constant({}),
+        RESTORE: fc.constant({}),
       },
-    },
-    sut,
-    temporal,
-    reachable: ["#deadline.locked"],
-  });
+      commands: {
+        // 締切時刻と猶予の境目ちょうどにも止まるよう、秒単位の歩みを多めに混ぜる
+        advance: {
+          generate: fc.oneof(
+            { weight: 3, arbitrary: fc.constantFrom(1000, 3000, 5000) },
+            { weight: 1, arbitrary: fc.integer({ min: 1, max: 4000 }) },
+          ),
+          weight: 2,
+        },
+      },
+      sut,
+      temporal,
+      reachable: ["#deadline.locked"],
+    });
 
-  // Assert: 全部の遷移と要件を通り、時相の性質がどれも一度は成り立った
-  assertTestCoverage(coverage, {
-    transitions: 1,
-    transitionTargets: 1,
-    requirements: 1,
-    unknown: "fail",
-    sutComparisons: 1,
-  });
-  expect(coverage.temporal.satisfied).toEqual(expect.arrayContaining(temporal.map((t) => t.id)));
-}, 60_000);
+    // Assert: 全部の遷移と要件を通り、時相の性質がどれも一度は成り立った
+    assertTestCoverage(coverage, {
+      transitions: 1,
+      transitionTargets: 1,
+      requirements: 1,
+      unknown: "fail",
+      sutComparisons: 1,
+    });
+
+    expect(coverage.temporal.satisfied).toEqual(expect.arrayContaining(temporal.map((t) => t.id)));
+  }, 60_000);
+});

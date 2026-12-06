@@ -1,8 +1,10 @@
 import { useAtom, useAtomValue } from "jotai/react";
-import { ViewTransition, type CSSProperties } from "react";
+import { ViewTransition } from "react";
+import type { CSSProperties, JSX } from "react";
 import { Button, Dialog, DialogTrigger, Popover, Switch } from "react-aria-components";
 import * as atoms from "../client/atoms";
-import { isDemoStage, type Phase } from "../shared/protocol";
+import { isDemoStage } from "../shared/protocol";
+import type { Phase } from "../shared/protocol";
 import { useRemaining } from "./clock";
 import { HostSheet } from "./HostSheet";
 import { formatCoins, teamStyle } from "./team";
@@ -22,7 +24,7 @@ const PHASE_LABEL: Record<Phase, string> = {
  * どの画面でも上に出す帯。部屋番号、ラウンド、残り時間、全チームの残高と順位、メニュー。
  * 賭けが届いても変わらない項目だけを読み、残高の列（Standings）だけが描き直される。
  */
-export function TopBar() {
+export function TopBar(): JSX.Element {
   const code = useAtomValue(atoms.code);
   const phase = useAtomValue(atoms.phase)!;
   const stage = useAtomValue(atoms.stage)!;
@@ -41,7 +43,7 @@ export function TopBar() {
         <div className="topbar-center">
           {demo ? (
             <span className="badge practice">練習</span>
-          ) : stage === "betting" && deadline ? (
+          ) : stage === "betting" && typeof deadline === "number" ? (
             <Countdown deadline={deadline} />
           ) : (
             <span className="phase-label">{PHASE_LABEL[stage]}</span>

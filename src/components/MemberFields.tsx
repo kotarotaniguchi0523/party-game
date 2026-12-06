@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { JSX, ReactNode } from "react";
 import { Input, Label, Radio, TextField } from "react-aria-components";
 import { NICKNAME_MAX } from "../shared/rules";
 import { teamStyle } from "./team";
@@ -14,7 +14,7 @@ export function NicknameField({
   onChange: (value: string) => void;
   autoFocus?: boolean;
   placeholder?: string;
-}) {
+}): JSX.Element {
   return (
     <TextField
       className="field"
@@ -41,7 +41,7 @@ export function TeamRadio({
   team: { id: string; name: string };
   color: number;
   children?: ReactNode;
-}) {
+}): JSX.Element {
   return (
     <Radio value={team.id} className="pick team-pick" style={teamStyle(color)}>
       {team.name}

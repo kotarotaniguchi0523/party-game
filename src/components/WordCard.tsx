@@ -1,5 +1,6 @@
 import { useAtomValue, useSetAtom } from "jotai/react";
-import { memo, useEffect, useMemo, useRef, type CSSProperties } from "react";
+import { memo, useEffect, useMemo, useRef } from "react";
+import type { CSSProperties } from "react";
 import { Button } from "react-aria-components";
 import * as atoms from "../client/atoms";
 import { layoutPile } from "../client/chip-layout";
