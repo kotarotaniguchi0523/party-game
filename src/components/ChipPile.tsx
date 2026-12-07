@@ -9,7 +9,7 @@ const place = (x: number, y: number) => ({ "--x": x, "--y": y }) as CSSPropertie
 const BUDGET = { "--pile-card": CARD_BUDGET.card, "--pile-height": CARD_BUDGET.height } as CSSProperties;
 
 /**
- * カードの下の帯に積むチップの山。置き場所は chip-layout.ts の layoutPile で決め（WordCard が計算する）、ここでは絵を並べるだけ。
+ * カードの下の帯に積むチップの山。置き場所は chip-layout.ts の layoutPile で決め（atoms.cardPile が計算する）、ここでは絵を並べるだけ。
  * 自チームの次のチップが積まれる場所に `pile-land` の目印を置く（カードに1つだけ）。チップを飛ばす演出の行き先で、
  * まだ山がなければ、最初のチップが立つ列の足もと。
  * チップの `data-key`（置いたときの opId）は、飛んだチップが着くまで山のチップを隠すのに使う（effects/flight.ts）。

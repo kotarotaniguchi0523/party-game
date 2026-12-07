@@ -8,8 +8,10 @@ import { withoutAnswers } from "../src/shared/dataset";
 import type { AdminAction } from "../src/shared/protocol";
 import { DEFAULT_SETTINGS } from "../src/shared/rules";
 import {
+  artistTie,
   asIs,
   bettingRoom,
+  createRoom,
   datasets,
   FakeNetwork,
   joinAs,
@@ -24,6 +26,7 @@ import {
   undoChip,
 } from "./fixtures";
 import type { SeatBet } from "./fixtures";
+import { FakeTicker } from "./fakes";
 
 /** BETスタートした曲A1 のルームに、アリス（t1）の端末をつなぐ。 */
 function bettingTerminal(settings = DEFAULT_SETTINGS) {
@@ -76,6 +79,20 @@ describe("つないだとき", () => {
     // Assert
     expect(store.get(atoms.me)?.id).toBe(room.bob);
     expect(store.get(atoms.myTeam)?.id).toBe("t2");
+  });
+
+  it("自チームの ID は、自分のメンバーのチーム。メンバーにいない端末では undefined", () => {
+    // Arrange
+    const room = bettingRoom();
+    const network = new FakeNetwork(room);
+
+    // Act
+    const bob = network.connect(room.bob);
+    const stranger = network.connect("nobody");
+
+    // Assert
+    expect(bob.store.get(atoms.myTeamId)).toBe("t2");
+    expect(stranger.store.get(atoms.myTeamId)).toBeUndefined();
   });
 
   it("メンバーにいない端末は、受付中でもチップを置けない", () => {
@@ -374,6 +391,17 @@ describe("チップを外す", () => {
     expect(alice.store.get(atoms.lastChip)?.opId).toBe("a:1");
   });
 
+  it("取り消しの返事を待つあいだは、手持ちを変えない（外すまでチップは置いたまま）", () => {
+    // Arrange
+    const { alice } = withChips();
+
+    // Act
+    alice.store.set(atoms.undoLast);
+
+    // Assert
+    expect(alice.store.get(atoms.spendable)).toBe(940);
+  });
+
   it("取り消しを受け付けた返事が届いたら、カードから外して残高に戻す", () => {
     // Arrange
     const { alice } = withChips();
@@ -420,6 +448,71 @@ describe("チップを外す", () => {
 
     // Assert
     expect(alice.store.get(atoms.cardStack("a-summer")).map((chip) => chip.opId)).toEqual(["a:1"]);
+  });
+
+  /** 端末に届いた、取り消しを受け付けた知らせ。 */
+  const undoReplies = (terminal: Terminal) =>
+    terminal.received.filter((message) => message.type === "bet.applied" && message.op.kind === "undo");
+
+  it("同じ取り消しがもう一度ルームに届いても、外れるのは1枚だけで、同じ返事がもう一度届く", () => {
+    // Arrange: 取り消しを受け付けた返事が届いたあと
+    const { room, network, alice } = withChips();
+    alice.store.set(atoms.undoLast);
+    alice.flush();
+
+    // Act: 回線が同じメッセージをもう一度ルームに届けた
+    network.send(room.alice, alice.sent[0]!);
+
+    // Assert
+    const [first, second] = undoReplies(alice);
+
+    expect(second).toEqual(first);
+    expect(alice.store.get(atoms.cardStack("a-tears"))).toEqual([]);
+    expect(alice.store.get(atoms.cardStack("a-summer")).map((chip) => chip.opId)).toEqual(["a:1", "b:1"]);
+    expect(alice.store.get(atoms.myTeam)?.coins).toBe(990);
+    expect(alice.store.get(atoms.notice)).toBeNull();
+    expect(room.core.view().bets.map((bet) => bet.opId)).toEqual(["a:1", "b:1"]);
+  });
+
+  it("続けてもう一度取り消すと（別の操作番号）、次の1枚も外れる", () => {
+    // Arrange: 涙の 50 を外した返事が届いたあと
+    const { room, alice } = withChips();
+    alice.store.set(atoms.undoLast);
+    alice.flush();
+
+    // Act
+    alice.store.set(atoms.undoLast);
+    alice.flush();
+
+    // Assert
+    expect(opIdOf(alice, 1)).not.toBe(opIdOf(alice, 0));
+    expect(alice.store.get(atoms.cardStack("a-summer")).map((chip) => chip.opId)).toEqual(["b:1"]);
+    expect(alice.store.get(atoms.myTeam)?.coins).toBe(1000);
+    expect(room.core.view().bets.map((bet) => bet.opId)).toEqual(["b:1"]);
+  });
+
+  it("返事を受ける前に切れ、つなぎ直したあとに同じ取り消しがルームに届いても、外れるのは1枚で、断られずに同じ返事が届く", () => {
+    // Arrange: 取り消しはルームに届いたが、返事を受ける前に切れて、つなぎ直した
+    const { room, network, alice } = withChips();
+    alice.store.set(atoms.undoLast);
+    alice.drop({ reached: 1 });
+    alice.reconnect();
+
+    // Act: 回線が同じメッセージをもう一度ルームに届けた
+    network.send(room.alice, alice.sent[0]!);
+
+    // Assert
+    expect(alice.received.at(-1)).toEqual({
+      type: "bet.applied",
+      op: { kind: "undo", opId: opIdOf(alice, 0), target: "a:2" },
+      teamId: "t1",
+      coins: 990,
+      demo: false,
+    });
+    expect(alice.store.get(atoms.cardStack("a-tears"))).toEqual([]);
+    expect(alice.store.get(atoms.cardStack("a-summer")).map((chip) => chip.opId)).toEqual(["a:1", "b:1"]);
+    expect(alice.store.get(atoms.myTeam)?.coins).toBe(990);
+    expect(alice.store.get(atoms.notice)).toBeNull();
   });
 
   it("ほかのタブが先に外したチップを外そうとしたら、賭けられなかったと知らせる", () => {
@@ -638,6 +731,37 @@ describe("つなぎ直し", () => {
     expect(alice.store.get(atoms.spendable)).toBe(990);
   });
 
+  it("取り消しの返事を待つあいだに切れ、つなぎ直したときは、外していないチップを手元へ戻さない", () => {
+    // Arrange
+    const { room, network, alice } = bettingTerminal();
+    network.send(room.alice, place("a:1", "a-summer", 10));
+    alice.store.set(atoms.undoLast);
+    alice.drop();
+
+    // Act
+    alice.reconnect();
+
+    // Assert
+    expect(alice.store.get(atoms.cardStack("a-summer"))).toMatchObject([{ opId: "a:1", pending: false }]);
+    expect(alice.store.get(atoms.returned)).toEqual([]);
+  });
+
+  it("つなぎ直して戻すチップがなければ、飛ばす側に知らせない", () => {
+    // Arrange
+    const { alice } = bettingTerminal();
+    alice.drop();
+    let told = 0;
+    alice.store.sub(atoms.returned, () => {
+      told += 1;
+    });
+
+    // Act
+    alice.reconnect();
+
+    // Assert
+    expect(told).toBe(0);
+  });
+
   it("つながっているあいだに届いた局面では、返事待ちを消さない", () => {
     // Arrange
     const { room, network, alice } = bettingTerminal();
@@ -771,7 +895,7 @@ describe("手元へ戻すチップ", () => {
     expect(alice.store.get(atoms.returned).map((chip) => chip.wordId)).toEqual(["a-summer", "a-tears"]);
   });
 
-  it("トレイが飛ばして空にしたら、同じ局面がまた届いても出し直さない", () => {
+  it("飛ばす側（session.ts）が受けて空にしたら、同じ局面がまた届いても出し直さない", () => {
     // Arrange
     const { room, network, alice } = twoRejected();
     alice.flush();
@@ -1284,6 +1408,48 @@ describe("ロビー", () => {
     expect(alice.store.get(atoms.teamIds)).toBe(before);
   });
 
+  it("ニックネームを変えても、自チームの ID は同じものを返す", () => {
+    // Arrange
+    const room = lobbyRoom();
+    const network = new FakeNetwork(room);
+    const alice = network.connect(room.alice);
+    const before = alice.store.get(atoms.myTeamId);
+
+    // Act
+    network.send(room.alice, { type: "member.update", nickname: "ありす" });
+
+    // Assert
+    expect(alice.store.get(atoms.me)?.nickname).toBe("ありす");
+    expect(alice.store.get(atoms.myTeamId)).toBe(before);
+  });
+
+  it("メンバーがいれば、開始できる（メンバーがいないとは言わない）", () => {
+    // Arrange
+    const room = lobbyRoom();
+    const network = new FakeNetwork(room);
+
+    // Act
+    const { store } = network.connect(room.alice);
+
+    // Assert
+    expect(store.get(atoms.noMembers)).toBe(false);
+  });
+
+  it("メンバーが1人もいないルームと、局面が届く前は、メンバーがいない", () => {
+    // Arrange: だれも参加していないルームを、参加証を確かめない FakeNetwork で見る
+    const room = createRoom();
+    const network = new FakeNetwork(room);
+
+    // Act
+    const watcher = network.connect("nobody");
+    const before = new Terminal(network, "nobody");
+
+    // Assert
+    expect(watcher.store.get(atoms.members)).toEqual([]);
+    expect(watcher.store.get(atoms.noMembers)).toBe(true);
+    expect(before.store.get(atoms.noMembers)).toBe(true);
+  });
+
   it("チームが増えたら、チームの並びが変わる（前の並びを読んだあとでも）", () => {
     // Arrange
     const room = lobbyRoom();
@@ -1380,6 +1546,20 @@ describe("上の帯", () => {
     expect(store.get(atoms.round)).toBe(DEFAULT_SETTINGS.songCount);
   });
 
+  it("曲数は設定の曲数。局面が届く前は undefined", () => {
+    // Arrange
+    const room = lobbyRoom({ ...DEFAULT_SETTINGS, songCount: 15 });
+    const network = new FakeNetwork(room);
+
+    // Act
+    const alice = network.connect(room.alice);
+    const before = new Terminal(network, room.alice);
+
+    // Assert
+    expect(alice.store.get(atoms.songCount)).toBe(15);
+    expect(before.store.get(atoms.songCount)).toBeUndefined();
+  });
+
   it("順位表はメンバーのいるチームだけを残高の順に載せ、チームの色は全チームの並び順の番号", () => {
     // Arrange: チーム3 はメンバーがいないので載らないが、チーム4 の色は4番目のまま
     const room = lobbyRoom();
@@ -1416,6 +1596,143 @@ function playSongUntil(room: ReturnType<typeof startedRoom>, until: "betting" | 
   if (until === "locked") return;
   room.go({ kind: "reveal" });
 }
+
+describe("残り時間", () => {
+  /**
+   * BETスタートした曲A1（制限時間 20秒、ルームの時計は締切の 20秒前）に、端末の時計を `ticker` にしたアリスの端末をつなぐ。
+   * `ticker` の時刻はルームの時計とずらしてある（ずれはつないだときに測る）。
+   */
+  function timedTerminal(ticker = new FakeTicker(5000)) {
+    const room = bettingRoom();
+    const alice = new Terminal(new FakeNetwork(room), room.alice);
+    alice.store.set(atoms.clock, ticker);
+    alice.reconnect();
+    return { room, ticker, alice };
+  }
+
+  /** 残り時間を読む画面（購読）。変わるたびに値を残す。 */
+  function watch(terminal: Terminal) {
+    const seen: (number | null)[] = [];
+    const stop = terminal.store.sub(atoms.remaining, () => {
+      seen.push(terminal.store.get(atoms.remaining));
+    });
+    return { seen, stop };
+  }
+
+  it.for([
+    { name: "端末の時計がサーバーより遅れている", start: 5000 },
+    { name: "端末の時計がサーバーより進んでいる", start: 50_000_000 },
+  ])("つないだときは、サーバーの時計で締切までの秒（$name）", ({ start }) => {
+    // Arrange
+    const ticker = new FakeTicker(start);
+
+    // Act
+    const { alice } = timedTerminal(ticker);
+
+    // Assert
+    expect(alice.store.get(atoms.remaining)).toBe(20);
+  });
+
+  it.for([
+    { elapsed: 199, seconds: 20 },
+    { elapsed: 800, seconds: 20 },
+    { elapsed: 999, seconds: 20 },
+    { elapsed: 1000, seconds: 19 },
+    { elapsed: 19_800, seconds: 1 },
+    { elapsed: 20_000, seconds: 0 },
+    { elapsed: 25_000, seconds: 0 },
+  ])(
+    "読んでいるあいだは 0.2秒ごとに数え直し、残りを切り上げた秒にする（0 より下げない）: $elapsed ms → $seconds 秒",
+    ({ elapsed, seconds }) => {
+      // Arrange
+      const { ticker, alice } = timedTerminal();
+      watch(alice);
+
+      // Act
+      ticker.advance(elapsed);
+
+      // Assert
+      expect(alice.store.get(atoms.remaining)).toBe(seconds);
+    },
+  );
+
+  it("秒が変わったときだけ変わる", () => {
+    // Arrange
+    const { ticker, alice } = timedTerminal();
+    const { seen } = watch(alice);
+
+    // Act
+    ticker.advance(3000);
+
+    // Assert
+    expect(seen).toEqual([19, 18, 17]);
+  });
+
+  it("読む画面がなければ時計を刻まず、読み始めたら刻み、読むのをやめたら止める", () => {
+    // Arrange
+    const { ticker, alice } = timedTerminal();
+    const before = ticker.running;
+
+    // Act
+    const { stop } = watch(alice);
+    const reading = ticker.running;
+    stop();
+
+    // Assert
+    expect(before).toBe(0);
+    expect(reading).toBe(1);
+    expect(ticker.running).toBe(0);
+  });
+
+  it("読むのをやめていたあいだに時間がたっても、また読むときは時計を読み直す", () => {
+    // Arrange: 読んでいた画面を閉じ、5秒たった
+    const { ticker, alice } = timedTerminal();
+    watch(alice).stop();
+    ticker.advance(5000);
+
+    // Act
+    const seconds = alice.store.get(atoms.remaining);
+
+    // Assert
+    expect(seconds).toBe(15);
+  });
+
+  it("締切時刻のない局面では null", () => {
+    // Arrange
+    const room = lobbyRoom();
+
+    // Act
+    const { store } = new FakeNetwork(room).connect(room.alice);
+
+    // Assert
+    expect(store.get(atoms.remaining)).toBeNull();
+  });
+
+  it("締切時刻を過ぎたかは、端末の時計（atoms.clock）とずれで比べる", () => {
+    // Arrange: 端末の時計で締切時刻ちょうどになった（ルームはまだ締めていない）
+    const { ticker, alice } = timedTerminal();
+    ticker.advance(20_000);
+
+    // Act
+    const placed = alice.store.set(atoms.placeBet, "a-summer");
+
+    // Assert
+    expect(placed).toBeNull();
+    expect(alice.sent).toEqual([]);
+  });
+
+  it("締切時刻の 1ms 前なら、端末の時計で置ける", () => {
+    // Arrange
+    const { ticker, alice } = timedTerminal();
+    ticker.advance(19_999);
+
+    // Act
+    const placed = alice.store.set(atoms.placeBet, "a-summer");
+
+    // Assert
+    expect(placed).not.toBeNull();
+  });
+});
 
 describe("盤面", () => {
   it("同じ曲のまま受付が締め切られても、同じ盤面を返す（描き直さない）", () => {
@@ -1515,6 +1832,33 @@ describe("開示の演出", () => {
 
     // Assert
     expect(alice.store.get(atoms.round)).toBe(2);
+    expect(alice.store.get(atoms.fanfare)).toBe(true);
+  });
+
+  it("最終結果の画面で切れ、つなぎ直したらもう一度遊ぶの1曲目の開示まで進んでいたときは、その曲の演出を出す", () => {
+    // Arrange: 切れる前の最終結果も、つなぎ直したあとの開示も、流した曲の数は1
+    const room = revealedRoom();
+    const network = new FakeNetwork(room);
+    const alice = network.connect(room.alice);
+    network.go(room.alice, { kind: "end" });
+    alice.drop();
+    for (const action of [
+      { kind: "playAgain" },
+      { kind: "startGame" },
+      { kind: "changeArtist", artistId: "artist-a" },
+      { kind: "showTitle", songId: "a1" },
+      { kind: "betStart" },
+    ] as const) {
+      network.go(room.alice, action);
+    }
+    network.alarm();
+    network.go(room.alice, { kind: "reveal" });
+
+    // Act
+    alice.reconnect();
+
+    // Assert
+    expect(alice.store.get(atoms.played)).toBe(1);
     expect(alice.store.get(atoms.fanfare)).toBe(true);
   });
 
@@ -1647,5 +1991,394 @@ describe("最終結果の演出", () => {
     // Assert
     expect(alice.store.get(atoms.phase)).toBe("waiting");
     expect(alice.store.get(atoms.finale)).toBe(false);
+  });
+});
+
+describe("最終結果の最高配当", () => {
+  /** `bets` を置いて曲A1 を開示し、終了して最終結果に進んだルームの、アリスの端末。 */
+  function finished(bets: readonly SeatBet[]) {
+    const room = revealedRoom(bets);
+    room.go({ kind: "end" });
+    return new FakeNetwork(room).connect(room.alice);
+  }
+
+  it("1チームだけが当てたら、ワードの文字、オッズ、そのチームを出す", () => {
+    // Arrange
+    const alice = finished([
+      ["alice", "a:1", "a-bike", 10],
+      ["bob", "b:1", "a-summer", 100],
+    ]);
+
+    // Act
+    const hits = alice.store.get(atoms.bestHits);
+
+    // Assert
+    expect(hits).toEqual([{ wordId: "a-bike", text: "自転車", odds: 14, teams: ["チーム1"] }]);
+  });
+
+  it("2チームが同じワードで同点なら、1つのワードに両方のチームをチームの並び順で出す", () => {
+    // Arrange: ボブ（チーム2）が先に置いた
+    const alice = finished([
+      ["bob", "b:1", "a-bike", 10],
+      ["alice", "a:1", "a-bike", 50],
+    ]);
+
+    // Act
+    const hits = alice.store.get(atoms.bestHits);
+
+    // Assert
+    expect(hits).toEqual([{ wordId: "a-bike", text: "自転車", odds: 14, teams: ["チーム1", "チーム2"] }]);
+  });
+
+  it("同じオッズの別のワードで同点なら、ワードごとに分けて出す", () => {
+    // Arrange: 歌手T の曲T1 で、アリスが海（5倍）、ボブが月（5倍）を当てた
+    const room = startedRoom({ ...DEFAULT_SETTINGS, songCount: 5 }, "artist-tie", [...datasets, artistTie]);
+    playSong(room, "tie1", [
+      [room.alice, "a:1", "t-sea", 10],
+      [room.bob, "b:1", "t-moon", 10],
+    ]);
+    room.go({ kind: "end" });
+    const alice = new FakeNetwork(room).connect(room.alice);
+
+    // Act
+    const hits = alice.store.get(atoms.bestHits);
+
+    // Assert
+    expect(hits).toEqual([
+      { wordId: "t-moon", text: "月", odds: 5, teams: ["チーム2"] },
+      { wordId: "t-sea", text: "海", odds: 5, teams: ["チーム1"] },
+    ]);
+  });
+
+  it("最終結果の前と、当たりのない最終結果では空", () => {
+    // Arrange
+    const room = revealedRoom([["alice", "a:1", "a-bike", 10]]);
+    const before = new FakeNetwork(room).connect(room.alice).store.get(atoms.bestHits);
+    const missed = finished([["alice", "a:1", "a-tears", 10]]);
+
+    // Act
+    const hits = missed.store.get(atoms.bestHits);
+
+    // Assert
+    expect(before).toEqual([]);
+    expect(hits).toEqual([]);
+  });
+
+  it("データセットがまだ届いていなければ、ワードの文字の代わりに ID を出す", () => {
+    // Arrange: 局面だけが届いた端末
+    const room = revealedRoom([["alice", "a:1", "a-bike", 10]]);
+    room.go({ kind: "end" });
+    const alice = new Terminal(new FakeNetwork(room), room.alice);
+
+    // Act
+    alice.receive(JSON.stringify(room.core.snapshot()));
+
+    // Assert
+    expect(alice.store.get(atoms.bestHits)).toEqual([
+      { wordId: "a-bike", text: "a-bike", odds: 14, teams: ["チーム1"] },
+    ]);
+  });
+});
+
+describe("最終結果", () => {
+  it("最終結果に進んだら、1ラウンドでいちばん増えたチームを出す（自転車 10 × 14 = 140、差し引き 130）", () => {
+    // Arrange
+    const room = revealedRoom([["alice", "a:1", "a-bike", 10]]);
+    const network = new FakeNetwork(room);
+    const alice = network.connect(room.alice);
+
+    // Act
+    network.go(room.alice, { kind: "end" });
+
+    // Assert
+    expect(alice.store.get(atoms.final)?.bestRound).toEqual({ teamId: "t1", delta: 130, round: 1 });
+  });
+
+  it("最終結果の前は null、局面が届く前は undefined", () => {
+    // Arrange
+    const room = revealedRoom([["alice", "a:1", "a-bike", 10]]);
+    const network = new FakeNetwork(room);
+
+    // Act
+    const alice = network.connect(room.alice);
+    const before = new Terminal(network, room.alice);
+
+    // Assert
+    expect(alice.store.get(atoms.final)).toBeNull();
+    expect(before.store.get(atoms.final)).toBeUndefined();
+  });
+});
+
+describe("返事待ちの列（trackPending）", () => {
+  const placing = { kind: "place", opId: "p1", wordId: "a-summer", amount: 10 } as const;
+  const undoing = { kind: "undo", opId: "u1", target: "p0" } as const;
+
+  it.for([
+    { name: "送ったら後ろに足す", before: [placing], event: { type: "sent", op: undoing }, after: [placing, undoing] },
+    {
+      name: "返事が届いたら、その操作だけを外す",
+      before: [placing, undoing],
+      event: { type: "settled", opId: "p1" },
+      after: [undoing],
+    },
+    { name: "つなぎ直したら空にする", before: [placing, undoing], event: { type: "lost" }, after: [] },
+  ] as const)("$name", ({ before, event, after }) => {
+    // Act
+    const next = atoms.trackPending(before, event);
+
+    // Assert
+    expect(next).toEqual(after);
+  });
+
+  it("列にない操作の返事では、列を変えない（同じものを返す）", () => {
+    // Arrange
+    const before = [placing];
+
+    // Act
+    const next = atoms.trackPending(before, { type: "settled", opId: "other" });
+
+    // Assert
+    expect(next).toBe(before);
+  });
+});
+
+describe("司会者の操作の流れ（adminFlow）", () => {
+  const reveal: AdminAction = { kind: "reveal" };
+  const addTeam: AdminAction = { kind: "addTeam" };
+  const idle = { status: "idle" } as const;
+  const confirming = { status: "confirming", action: reveal } as const;
+  const sending = { status: "sending", action: addTeam } as const;
+
+  it.for([
+    {
+      name: "待っていなければ、確認ダイアログで聞く",
+      before: idle,
+      event: { type: "ask", action: reveal },
+      after: confirming,
+    },
+    {
+      name: "聞いているときに別の操作を聞いたら、そちらを聞く",
+      before: confirming,
+      event: { type: "ask", action: addTeam },
+      after: { status: "confirming", action: addTeam },
+    },
+    {
+      name: "待っていなければ、送って返事を待つ",
+      before: idle,
+      event: { type: "send", action: addTeam },
+      after: sending,
+    },
+    {
+      name: "確認ダイアログで「はい」を押したら、送って返事を待つ",
+      before: confirming,
+      event: { type: "send", action: reveal },
+      after: { status: "sending", action: reveal },
+    },
+    { name: "聞いているときにやめたら閉じる", before: confirming, event: { type: "cancel" }, after: idle },
+    { name: "返事が届いたら待つのを終える", before: sending, event: { type: "settled" }, after: idle },
+  ] as const)("$name", ({ before, event, after }) => {
+    // Act
+    const next = atoms.adminFlow(before, event);
+
+    // Assert
+    expect(next).toEqual(after);
+  });
+
+  it.for([
+    { name: "返事を待っているあいだは聞かない", before: sending, event: { type: "ask", action: reveal } },
+    { name: "返事を待っているあいだは送らない", before: sending, event: { type: "send", action: reveal } },
+    { name: "返事を待っているあいだにやめても、待つのはやめない", before: sending, event: { type: "cancel" } },
+    { name: "何もしていなければ、やめても何も変えない", before: idle, event: { type: "cancel" } },
+    { name: "何もしていなければ、返事が届いても何も変えない", before: idle, event: { type: "settled" } },
+    {
+      name: "聞いているあいだの返事（ほかのタブの分）では、ダイアログを閉じない",
+      before: confirming,
+      event: { type: "settled" },
+    },
+  ] as const)("$name（同じものを返す）", ({ before, event }) => {
+    // Act
+    const next = atoms.adminFlow(before, event);
+
+    // Assert
+    expect(next).toBe(before);
+  });
+});
+
+describe("順位の自チームと1位", () => {
+  /** 曲A1 でボブ（チーム2）だけが当てて開示したルーム。 */
+  function bobWon() {
+    const room = revealedRoom([["bob", "b:1", "a-bike", 100]]);
+    return { room, network: new FakeNetwork(room) };
+  }
+
+  it("順位表の自チームの行に印を付け、自チームの行と1位のチームを出す", () => {
+    // Arrange
+    const { room, network } = bobWon();
+
+    // Act
+    const { store } = network.connect(room.alice);
+
+    // Assert
+    expect(store.get(atoms.ranking).map(({ team, mine }) => [team.id, mine])).toEqual([
+      ["t2", false],
+      ["t1", true],
+    ]);
+    expect(store.get(atoms.myStanding)).toMatchObject({ team: { id: "t1" }, rank: 2, color: 0, mine: true });
+    expect(store.get(atoms.winners).map(({ team }) => team.id)).toEqual(["t2"]);
+  });
+
+  it("同点なら1位のチームはみな出す", () => {
+    // Arrange: だれも賭けずに開示した（どちらも同じ残高）
+    const room = revealedRoom();
+
+    // Act
+    const { store } = new FakeNetwork(room).connect(room.alice);
+
+    // Assert
+    expect(store.get(atoms.winners).map(({ team }) => team.id)).toEqual(["t1", "t2"]);
+  });
+
+  it("メンバーにいない端末では、自チームの行も色もない", () => {
+    // Arrange
+    const { network } = bobWon();
+
+    // Act
+    const { store } = network.connect("nobody");
+
+    // Assert
+    expect(store.get(atoms.ranking).some(({ mine }) => mine)).toBe(false);
+    expect(store.get(atoms.myStanding)).toBeNull();
+    expect(store.get(atoms.myColor)).toBeUndefined();
+  });
+
+  it("自チームの色は、全チームの並び順の番号", () => {
+    // Arrange
+    const { room, network } = bobWon();
+
+    // Act
+    const { store } = network.connect(room.bob);
+
+    // Assert
+    expect(store.get(atoms.myColor)).toBe(1);
+  });
+
+  it("自チームの色は、最初のチーム（番号 0）でも出す", () => {
+    // Arrange
+    const { room, network } = bobWon();
+
+    // Act
+    const { store } = network.connect(room.alice);
+
+    // Assert
+    expect(store.get(atoms.myColor)).toBe(0);
+  });
+});
+
+describe("ロビーのチームのメンバー（teamMembers）", () => {
+  it("そのチームのメンバーだけを、参加した順に出す", () => {
+    // Arrange
+    const room = lobbyRoom();
+    const carol = joinAs(room.core, "キャロル", "t1");
+
+    // Act
+    const { store } = new FakeNetwork(room).connect(room.alice);
+
+    // Assert
+    expect(store.get(atoms.teamMembers("t1")).map((member) => member.id)).toEqual([room.alice, carol]);
+    expect(store.get(atoms.teamMembers("t2")).map((member) => member.id)).toEqual([room.bob]);
+    expect(store.get(atoms.teamMembers("t3"))).toEqual([]);
+  });
+
+  it("メンバーがチームを替えたら、両方のチームの欄が変わる", () => {
+    // Arrange
+    const room = lobbyRoom();
+    const network = new FakeNetwork(room);
+    const alice = network.connect(room.alice);
+
+    // Act
+    network.send(room.bob, { type: "member.update", teamId: "t1" });
+
+    // Assert
+    expect(alice.store.get(atoms.teamMembers("t1")).map((member) => member.id)).toEqual([room.alice, room.bob]);
+    expect(alice.store.get(atoms.teamMembers("t2"))).toEqual([]);
+  });
+
+  it("局面が届く前は空", () => {
+    // Arrange
+    const room = lobbyRoom();
+
+    // Act
+    const { store } = new Terminal(new FakeNetwork(room), room.alice);
+
+    // Assert
+    expect(store.get(atoms.teamMembers("t1"))).toEqual([]);
+  });
+});
+
+describe("開示したカード（hitWords、cardOrder）", () => {
+  /** 歌手T の曲T1（盤面はワード表全体の 月、海、空、雨。正解は 空、海、月 の順に開く）を開示した、アリスの端末。 */
+  function revealedTie() {
+    const room = startedRoom({ ...DEFAULT_SETTINGS, songCount: 5 }, "artist-tie", [...datasets, artistTie]);
+    playSong(room, "tie1");
+    return new FakeNetwork(room).connect(room.alice);
+  }
+
+  it("当たったワードは盤面の並びで出し、カードは正解の並びの順に開く（外れは -1）", () => {
+    // Act
+    const { store } = revealedTie();
+
+    // Assert
+    expect(store.get(atoms.hitWords).map((word) => word.id)).toEqual(["t-moon", "t-sea", "t-sky"]);
+    expect(["t-moon", "t-sea", "t-sky", "t-rain"].map((id) => store.get(atoms.cardOrder(id)))).toEqual([2, 1, 0, -1]);
+  });
+
+  it("開示の前は、当たったワードはなく、カードの順番もない", () => {
+    // Act
+    const { alice } = bettingTerminal();
+
+    // Assert
+    expect(alice.store.get(atoms.hitWords)).toEqual([]);
+    expect(alice.store.get(atoms.cardOrder("a-summer"))).toBeUndefined();
+  });
+});
+
+describe("カードの山（cardPile）", () => {
+  it("置いたチップを積み、合計を出し、自チームの次のチップが積まれる場所に目印を置く", () => {
+    // Arrange
+    const { alice } = bettingTerminal();
+
+    // Act
+    alice.store.set(atoms.placeBet, "a-summer");
+
+    // Assert
+    const pile = alice.store.get(atoms.cardPile("a-summer"));
+
+    expect(pile.total).toBe(10);
+    expect(pile.chips.map((chip) => [chip.unit, chip.pending])).toEqual([[opIdOf(alice, 0), true]]);
+    expect(pile.landing).toBeDefined();
+  });
+
+  it("メンバーにいない端末のカードには、目印を置かない", () => {
+    // Arrange
+    const room = bettingRoom();
+
+    // Act
+    const { store } = new FakeNetwork(room).connect("nobody");
+
+    // Assert
+    expect(store.get(atoms.cardPile("a-summer")).landing).toBeUndefined();
+  });
+
+  it("ほかのカードにチップが届いても、同じ山を返す（描き直さない）", () => {
+    // Arrange
+    const { room, network, alice } = bettingTerminal();
+    const before = alice.store.get(atoms.cardPile("a-summer"));
+
+    // Act
+    network.send(room.bob, place("b:1", "a-tears", 100));
+
+    // Assert
+    expect(alice.store.get(atoms.cardPile("a-tears")).total).toBe(100);
+    expect(alice.store.get(atoms.cardPile("a-summer"))).toBe(before);
   });
 });

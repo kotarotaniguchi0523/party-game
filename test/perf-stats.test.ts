@@ -2,7 +2,7 @@
  * 計測の表示の数え方（src/client/perf-stats.ts）。コマの時刻を入れて、出てくる数と行を確かめる。
  */
 import { describe, expect, it } from "vite-plus/test";
-import { fixed, FrameLog, liveLine, rendererOf, runLine, statsOf } from "../src/client/perf-stats";
+import { createFrameLog, fixed, liveLine, rendererOf, runLine, statsOf } from "../src/client/perf-stats";
 
 const FRAME = 1000 / 60;
 /** `count` コマを `ms` ミリ秒ずつ。 */
@@ -96,10 +96,10 @@ describe("計測の数え方", () => {
     });
   });
 
-  describe("FrameLog", () => {
+  describe("createFrameLog", () => {
     it("範囲に入るコマ（始まりと終わりの時刻ちょうどを含む）の、前のコマからの間隔を返す", () => {
       // Arrange
-      const log = new FrameLog(0);
+      const log = createFrameLog(0);
       for (const now of [10, 30, 60, 100]) log.record(now);
 
       // Act
@@ -118,7 +118,7 @@ describe("計測の数え方", () => {
       ["65 秒ちょうどまでは捨てない", [1000, 66_000], [1000, 65_000]],
     ] as const)("%s", ([, times, expected]) => {
       // Arrange
-      const log = new FrameLog(0);
+      const log = createFrameLog(0);
 
       // Act
       for (const now of times) log.record(now);
@@ -129,7 +129,7 @@ describe("計測の数え方", () => {
 
     it("古いコマを捨てたあとも、時刻の範囲に入るコマの間隔を返す", () => {
       // Arrange
-      const log = new FrameLog(0);
+      const log = createFrameLog(0);
       for (const now of [1000, 6001, 66_001]) log.record(now);
 
       // Act

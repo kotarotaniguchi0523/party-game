@@ -174,18 +174,11 @@ export const round = (value: number): number => Math.round(value * 1000) / 1000;
  * カード1枚に置かれたチップ（置いた順）を、描く順に並べた置き場所にする。
  * `landingTeam` を渡すと、そのチームの次のチップが積まれる場所（`landing`）も返す。
  */
-// 積む、列に分ける、散らす、目印を置く、を上から順に1つの関数で書く。割ると、前の段で決めた値（縮め方、列の位置）を
-// 次の段へ引数で渡し直すことになり、置き方の順番が追えなくなる
-// oxlint-disable-next-line eslint/max-statements, eslint/complexity
+// 積む、列に分ける、散らす、を上から順に1つの関数で書く。割ると、前の段で決めた値（縮め方、列の位置）を
+// 次の段へ引数で渡し直すことになり、置き方の順番が追えなくなる。目印（landingOf）は置き終えた列だけから決まるので分ける
 export function layoutPile(chips: readonly PileChip[], teamIds: readonly string[], landingTeam?: string): PileLayout {
-  const byTeam = new Map<string, PileChip[]>();
-  let total = 0;
-  for (const chip of chips) {
-    total += chip.amount;
-    const own = byTeam.get(chip.teamId);
-    if (own) own.push(chip);
-    else byTeam.set(chip.teamId, [chip]);
-  }
+  const byTeam = Map.groupBy(chips, (chip) => chip.teamId);
+  const total = chips.reduce((sum, chip) => sum + chip.amount, 0);
   // 並びにないチーム（届いたばかり）は最後に置く
   const colourOf = (teamId: string) => (teamIds.includes(teamId) ? teamIds.indexOf(teamId) : teamIds.length);
   const teams = [...byTeam.keys()].toSorted((a, b) => colourOf(a) - colourOf(b));
@@ -195,21 +188,24 @@ export function layoutPile(chips: readonly PileChip[], teamIds: readonly string[
   type Part = Stacked & { part: number };
   // 絵の1枚ずつの名前。1枚目は元のチップの名前のまま（飛んできたチップの着く先を data-key で探す）
   const partKey = (chip: Part) => (chip.part === 0 ? chip.key : `${chip.key}#${chip.part}`);
-  const stacks: { teamId: string; team: number; parts: Part[]; last: boolean }[] = [];
-  for (const teamId of teams) {
+  const stacks = teams.flatMap((teamId) => {
     const stack: Stacked[] = [];
     for (const chip of byTeam.get(teamId)!) {
       stack.push({ key: chip.opId, denom: chip.amount as Denom, pending: chip.pending });
       while (shownCount(stack) > share * CARD_BUDGET.levels && colourUp(stack));
     }
-    const parts = stack.flatMap((chip) => Array.from({ length: SHOWN[chip.denom] }, (_, part) => ({ ...chip, part })));
+    const parts: Part[] = stack.flatMap((chip) =>
+      Array.from({ length: SHOWN[chip.denom] }, (_, part) => ({ ...chip, part })),
+    );
     const count = Math.min(share, Math.ceil(parts.length / CARD_BUDGET.levels));
     const perColumn = Math.max(CARD_BUDGET.levels, Math.ceil(parts.length / count));
-    for (let columnIndex = 0; columnIndex < count; columnIndex++) {
-      const column = parts.slice(columnIndex * perColumn, (columnIndex + 1) * perColumn);
-      stacks.push({ teamId, team: colourOf(teamId), parts: column, last: columnIndex === count - 1 });
-    }
-  }
+    return Array.from({ length: count }, (_, columnIndex) => ({
+      teamId,
+      team: colourOf(teamId),
+      parts: parts.slice(columnIndex * perColumn, (columnIndex + 1) * perColumn),
+      last: columnIndex === count - 1,
+    }));
+  });
 
   // 列を左下の角から右下の角まで散らす。4列からは偶数番目を奥、奇数番目を手前に置き、奥から描く
   const n = stacks.length;
@@ -279,15 +275,12 @@ export function layoutPile(chips: readonly PileChip[], teamIds: readonly string[
   }
 
   // 足もとに散らすもの。チームの最初の列の前に、額に応じて寝かせたチップと金貨を置く
-  const loose: LooseItem[] = [];
   const stakes = teams.map((teamId) => byTeam.get(teamId)!.reduce((sum, chip) => sum + chip.amount, 0));
-  // チームごとの最初の列
-  const firstColumn = new Map<string, number>();
-  for (const [j, stack] of stacks.entries()) if (!firstColumn.has(stack.teamId)) firstColumn.set(stack.teamId, j);
-  for (const [t, teamId] of teams.entries()) {
+  const loose = teams.flatMap((teamId, t): LooseItem[] => {
     const count = LOOSE_AT.filter((at) => stakes[t]! >= at).length;
-    const home = xOf(firstColumn.get(teamId)!);
-    for (let i = 0; i < count * 2; i++) {
+    // チームの最初の列（どのチームにも1列はある）
+    const home = xOf(stacks.findIndex((stack) => stack.teamId === teamId));
+    return Array.from({ length: count * 2 }, (_, i) => {
       const key = `${teamId}:loose${i}`;
       const [a, b] = noise(key);
       const chip = i % 2 === 0;
@@ -301,25 +294,31 @@ export function layoutPile(chips: readonly PileChip[], teamIds: readonly string[
         w: round(size),
         rotation: round((a - 0.5) * 40),
       };
-      loose.push(chip ? { ...item, kind: "chip", h: round(chipHeight(100, scale)) } : { ...item, kind: "coin" });
-    }
-  }
+      return chip ? { ...item, kind: "chip", h: round(chipHeight(100, scale)) } : { ...item, kind: "coin" };
+    });
+  });
 
   // いちばん多く賭けたチーム（1チームだけのとき）
   const top = Math.max(0, ...stakes);
   const leaders = teams.filter((_, t) => stakes[t] === top);
   const lead = leaders.length === 1 ? teamIds.indexOf(leaders[0]!) : -1;
 
-  // 次のチップの行き先。山がなければ、1枚置いてみたときに立つ列の足もと
-  let landing: Landing | undefined;
-  if (landingTeam !== undefined) {
-    const column = columns.find((each) => each.teamId === landingTeam && each.last);
-    if (column) landing = { x: column.x, y: column.top };
-    else {
-      const probe = { opId: "landing", teamId: landingTeam, amount: 10, pending: true };
-      const home = layoutPile([...chips, probe], teamIds).columns.find((each) => each.teamId === landingTeam)!;
-      landing = { x: home.x, y: home.y };
-    }
-  }
+  const landing = landingTeam === undefined ? undefined : landingOf(landingTeam, columns, chips, teamIds);
   return { chips: placed, columns, loose, total, lead, landing };
+}
+
+/**
+ * `teamId` の次のチップが積まれる場所。そのチームの最後の列のいちばん上の端。山がなければ、1枚置いてみたときに立つ列の足もと。
+ */
+function landingOf(
+  teamId: string,
+  columns: readonly PileColumn[],
+  chips: readonly PileChip[],
+  teamIds: readonly string[],
+): Landing {
+  const column = columns.find((each) => each.teamId === teamId && each.last);
+  if (column) return { x: column.x, y: column.top };
+  const probe = { opId: "landing", teamId, amount: 10, pending: true };
+  const home = layoutPile([...chips, probe], teamIds).columns.find((each) => each.teamId === teamId)!;
+  return { x: home.x, y: home.y };
 }

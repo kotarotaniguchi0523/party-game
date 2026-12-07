@@ -23,11 +23,9 @@ const JINGLE: Record<Exclude<WinTier, "none">, [number, number]> = {
 export function CoinRain({ tier, paid }: { tier: WinTier; paid: number }): JSX.Element {
   const host = useRef<HTMLDivElement>(null);
   // 開示の前の額を見せてから数え上げるので、描いた直後（画面に出る前）に始める
+  // 音は片付けで止める（開発の StrictMode で effect を2回流しても、2回は鳴らさない）
   useLayoutEffect(() => {
-    if (tier === "none") {
-      playCoin();
-      return;
-    }
+    if (tier === "none") return playCoin();
     const stopSound = playJingle(...JINGLE[tier]);
     const badge = document.querySelector<HTMLElement>(".standing[data-mine] .standing-coins");
     if (prefersReducedMotion() || !badge) return stopSound;

@@ -1,12 +1,12 @@
 import { useAtomValue, useSetAtom } from "jotai/react";
-import { memo, useEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 import type { CSSProperties } from "react";
 import { Button } from "react-aria-components";
 import * as atoms from "../client/atoms";
-import { layoutPile } from "../client/chip-layout";
 import { flyBet } from "../client/effects/flight";
 import { duration } from "../client/tokens";
 import type { Word } from "../shared/dataset";
+import type { PileLayout } from "../client/chip-layout";
 import { ChipPile } from "./ChipPile";
 import { formatCoins, teamStyle } from "./team";
 
@@ -21,26 +21,29 @@ const SHAKE: Keyframe[] = [
 /** オッズが高いほど熱い色（0〜4）。2倍ごとに1段上げる。 */
 const heatOf = (odds: number) => Math.min(4, Math.floor(Math.log2(odds)));
 
+/**
+ * カードの縁の光り方。いちばん多く賭けたチームが1つならその色（team）、並べば金（tie）。賭けがなければ光らせない。
+ */
+function glowOf({ total, lead }: PileLayout): "team" | "tie" | undefined {
+  if (total === 0) return undefined;
+  return lead < 0 ? "tie" : "team";
+}
+
 type Props = {
   word: Word;
-  /** 自チーム。山に、自チームの次のチップが積まれる場所の目印を置く。 */
-  myTeamId?: string;
   /** タップで賭けられる。 */
   live: boolean;
-  /** 開示のあと、当たりなら true、外れなら false。開示の前は undefined。 */
-  hit?: boolean;
-  /** 当たりのカードを順に点灯させる順番。 */
-  order?: number;
 };
 
 /**
- * 盤面のワードのカード1枚。自分のカードに積まれたチップだけを読むので、ほかのカードが変わっても描き直さない。
- * チップの置き場所（chip-layout.ts の layoutPile）は描くたびに計算し、atom には持たない。
+ * 盤面のワードのカード1枚。自分のカードの山（atoms.cardPile）、却下の印、開示の順番だけを読むので、
+ * ほかのカードが変わっても描き直さない。
  */
-export const WordCard = memo(function WordCard({ word, myTeamId, live, hit, order = 0 }: Props) {
-  const stack = useAtomValue(atoms.cardStack(word.id));
-  const teamIds = useAtomValue(atoms.teamIds);
+export const WordCard = memo(function WordCard({ word, live }: Props) {
+  const layout = useAtomValue(atoms.cardPile(word.id));
   const shakeId = useAtomValue(atoms.cardRejection(word.id));
+  // 開示のあと、当たりは何番目に点灯するか（外れは -1）。開示の前は undefined
+  const opened = useAtomValue(atoms.cardOrder(word.id));
   const placeBet = useSetAtom(atoms.placeBet);
   const card = useRef<HTMLButtonElement>(null);
 
@@ -48,8 +51,7 @@ export const WordCard = memo(function WordCard({ word, myTeamId, live, hit, orde
     if (shakeId !== null) card.current?.animate(SHAKE, { duration: duration("--dur-shake") });
   }, [shakeId]);
 
-  // カードの縁は、いちばん多く賭けたチームの色で光らせる。いちばん多いチームが並べば金
-  const layout = useMemo(() => layoutPile(stack, teamIds, myTeamId), [stack, teamIds, myTeamId]);
+  // 縁は、いちばん多く賭けたチームが1つならその色で光らせる（並んだときは金なので、チームの色を付けない）
   const { total, lead } = layout;
 
   return (
@@ -58,9 +60,9 @@ export const WordCard = memo(function WordCard({ word, myTeamId, live, hit, orde
       className="card"
       data-word={word.id}
       data-heat={heatOf(word.odds)}
-      data-hit={hit}
-      data-bets={total === 0 ? undefined : lead < 0 ? "tie" : "team"}
-      style={{ "--order": order, ...(lead >= 0 && teamStyle(lead)) } as CSSProperties}
+      data-hit={opened === undefined ? undefined : opened >= 0}
+      data-bets={glowOf(layout)}
+      style={{ "--order": opened ?? 0, ...(lead >= 0 && teamStyle(lead)) } as CSSProperties}
       isDisabled={!live}
       aria-label={`${word.text} ${word.odds}倍${total > 0 ? `、賭け ${total}枚` : ""}`}
       onPress={() => {

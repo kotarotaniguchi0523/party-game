@@ -1,6 +1,8 @@
 import { createFileRoute, notFound, useRouter } from "@tanstack/react-router";
+import type { ErrorComponentProps } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { clearPass, loadPass, savePass } from "../client/pass";
+import { useReportedError } from "../client/reporter";
 import { parseRoomParams, RoomSearchSchema } from "../client/room-url";
 import { HomeLink, JoinForm, Retry, Stop } from "../components/JoinForm";
 import { Room } from "../components/Room";
@@ -78,7 +80,9 @@ function Entrance({ children }: { children: ReactNode }) {
   );
 }
 
-function RoomError() {
+/** ルームをのぞけなかった（loader が投げた）か、画面が投げた。サーバーへ知らせる */
+function RoomError({ error }: ErrorComponentProps) {
+  useReportedError(error);
   const router = useRouter();
   return (
     <Entrance>

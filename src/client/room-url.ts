@@ -28,7 +28,7 @@ export function typeRoomCode(current: string, input: string): { value: string; p
 }
 
 /**
- * /room/$code の search。`?perf=1` のときだけ計測の表示を出す（docs/performance.md）。
+ * /room/$code の search。`?perf=1` のときだけ計測の表示を出す。
  * ほかの値や形の崩れた値は、なかったものとして捨てる（経路をエラーにしない）。
  */
 export const RoomSearchSchema = v.object({

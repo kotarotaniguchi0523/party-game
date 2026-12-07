@@ -2,7 +2,7 @@
 
 /*
  * デザイントークン。色、金、フェルト、角の丸み、影、チップの大きさ、動きの長さと緩急、絵のファイルをここにまとめる。
- * 絵の見た目を差し替えるときは、src/assets の絵とこの塊だけを直す（docs/visual-regression.md）。
+ * 絵の見た目を差し替えるときは、src/assets の絵とこの塊だけを直す。
  * 動きの長さのうち、演出の JS が使うもの（--dur-*）は src/client/tokens.ts が読む。JS に同じ数字を書かない。
  */
 :root {
@@ -2589,6 +2589,8 @@ button {
   --sprig-inset: 10px;
   position: relative;
   display: grid;
+  /* 最高配当が同じオッズの別のワードで並んだときの行の間（1行なら効かない） */
+  row-gap: 8px;
   padding: 18px 40px 10px;
   border: 2px solid #e9bd4c;
   border-radius: var(--radius-l);

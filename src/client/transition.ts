@@ -25,10 +25,9 @@ const ORDER: Record<Phase, number> = {
 export function stageChange(before: Stage | undefined, after: Stage): StageChange | null {
   if (before === undefined || before === after) return null;
   if (after === "practiceRevealed") return "reveal";
-  // デモに入るのは進む、出るのと、デモのやり直しは戻る
-  if (isDemoStage(before) || isDemoStage(after)) {
-    return isDemoStage(after) && !isDemoStage(before) ? "stage-forward" : "stage-back";
-  }
+  // デモから出るのと、デモのやり直し（デモの中で戻る）は戻る。デモに入るのは進む
+  if (isDemoStage(before)) return "stage-back";
+  if (isDemoStage(after)) return "stage-forward";
   if (after === "revealed") return "reveal";
   if (after === "finished") return "final";
   // 結果から次の曲へは進む。ほかで前の局面へ移るのは、取り消し、中断、もう一度遊ぶ

@@ -87,13 +87,13 @@ function Fields({ code, room, onJoined, onRefresh }: Props) {
           setError(null);
           try {
             const result = await join({ data: { code, nickname, teamId } });
-            if (!("error" in result)) {
+            if ("error" in result) {
+              setError(JOIN_ERROR[result.error]);
+              // 断られたのは、のぞいたときから様子が変わったため。チームと局面を取り直す
+              await onRefresh();
+            } else {
               await onJoined(result.pass);
-              return;
             }
-            setError(JOIN_ERROR[result.error]);
-            // 断られたのは、のぞいたときから様子が変わったため。チームと局面を取り直す
-            await onRefresh();
           } catch {
             setError("つながりませんでした。もう一度押してください");
           }

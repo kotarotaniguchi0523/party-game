@@ -53,7 +53,7 @@ export function Board(): JSX.Element {
         {stage === "practiceRevealed" && result && <DemoResult deltas={result.deltas} />}
         {/* 足もとの飾りはカードより先に描き、カードの後ろに敷く */}
         <BoardFoot />
-        <CardGrid answers={result?.answers} live={live} />
+        <CardGrid live={live} />
         {locked && (
           <div className="closed-banner" role="status">
             <strong>BET受付終了</strong>
@@ -89,25 +89,14 @@ function SongHeading({
   );
 }
 
-export function CardGrid({ answers, live }: { answers?: string[]; live: boolean }): JSX.Element {
+export function CardGrid({ live }: { live: boolean }): JSX.Element {
   const board = useAtomValue(atoms.board);
-  // 自チーム（チップが飛んでいく先の山）は、カードごとに読まずにここで1回だけ読んで渡す
-  const myTeamId = useAtomValue(atoms.me)?.teamId;
-  // 正解ワードが何番目に開くか。カードごとに配列を探さずに引く
-  const answerOrder = new Map<string, number>(answers?.map((id, index) => [id, index]));
   // 受付中、受付終了、結果で同じ盤面を見せる。画面が変わっても盤面は名前でつなぎ、入れ替えずに位置を移す
   return (
     <ViewTransition name="board">
       <div className="grid">
         {board.map((word) => (
-          <WordCard
-            key={word.id}
-            word={word}
-            myTeamId={myTeamId}
-            live={live}
-            hit={answers && answerOrder.has(word.id)}
-            order={answers && (answerOrder.get(word.id) ?? -1)}
-          />
+          <WordCard key={word.id} word={word} live={live} />
         ))}
       </div>
     </ViewTransition>
@@ -116,12 +105,8 @@ export function CardGrid({ answers, live }: { answers?: string[]; live: boolean 
 
 /** 盤面の足もとの飾り。下の帯の後ろから、金貨の柱と自チームの色のチップの山が顔を出す。賭けでは描き直さない。 */
 function BoardFoot() {
-  const me = useAtomValue(atoms.me);
-  const teamIds = useAtomValue(atoms.teamIds);
-  const team = me ? teamIds.indexOf(me.teamId) : -1;
-  return (
-    <Hoard sides={[FOOT_HOARD, FOOT_HOARD]} height={1.6} className="board-foot" team={team < 0 ? undefined : team} />
-  );
+  const team = useAtomValue(atoms.myColor);
+  return <Hoard sides={[FOOT_HOARD, FOOT_HOARD]} height={1.6} className="board-foot" team={team} />;
 }
 
 function DemoResult({ deltas }: { deltas: Record<string, number> }) {

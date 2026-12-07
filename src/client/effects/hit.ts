@@ -54,6 +54,14 @@ const COIN_PX = 26;
 /** 山の幅の刻み（px）と、寝たコイン1枚の厚み。 */
 const COLUMN_PX = 10;
 const LAYER_PX = 4;
+/** 寝たコイン1枚で盛る山の高さ。着いた列（0）と、左右の隣の列（±1、±2）。 */
+const HEAP_SPREAD = [
+  [0, LAYER_PX],
+  [-1, LAYER_PX / 2],
+  [1, LAYER_PX / 2],
+  [-2, LAYER_PX / 4],
+  [2, LAYER_PX / 4],
+] as const;
 /** 着いた音を鳴らす間隔の下限（ミリ秒）。 */
 const CLINK_MS = 70;
 
@@ -141,14 +149,41 @@ export function coinShower(stage: EffectStage, tier: Exclude<WinTier, "none">, t
     }
   };
 
+  /** 床で1度だけ跳ねる。上へ弱く返し、横の速さを落とす。 */
+  const bounce = (coin: Coin) => {
+    coin.bounced = true;
+    coin.vy *= -0.3;
+    coin.vx *= 0.4;
+  };
+
+  /** 寝かせて山に積む（斜めから見た絵に替える）。隣の列にも少し盛って、なだらかな山にする。 */
+  const lieDown = (coin: Coin, column: number) => {
+    const { particle } = coin;
+    coin.landed = true;
+    layer.removeParticle(particle);
+    particle.texture = tilted;
+    heapLayer.addParticle(particle);
+    coin.layer = heapLayer;
+    particle.scaleX = coin.size;
+    particle.scaleY = coin.size;
+    particle.rotation = (Math.random() - 0.5) * 0.5;
+    for (const [offset, depth] of HEAP_SPREAD) {
+      if (column + offset >= 0 && column + offset < heap.length) heap[column + offset]! += depth;
+    }
+  };
+
   const fall = (coin: Coin, ms: number) => {
     const { particle } = coin;
     coin.vy += GRAVITY * ms;
     particle.x += coin.vx * ms;
     particle.y += coin.vy * ms;
-    if (particle.x < 8 || particle.x > width - 8) {
-      coin.vx = -coin.vx;
-      particle.x = Math.min(width - 8, Math.max(8, particle.x));
+    // 画面の端から 8px で内向きに跳ね返す。端の外で噴き出して、もう内へ流れているコインは、端に置くだけで向きは変えない
+    if (particle.x < 8) {
+      coin.vx = Math.abs(coin.vx);
+      particle.x = 8;
+    } else if (particle.x > width - 8) {
+      coin.vx = -Math.abs(coin.vx);
+      particle.x = width - 8;
     }
     const column = Math.round(particle.x / COLUMN_PX);
     const rest = floor - heap[column]!;
@@ -158,31 +193,10 @@ export function coinShower(stage: EffectStage, tier: Exclude<WinTier, "none">, t
       particle.scaleY = coin.size;
       return;
     }
+    // 床（山の上）に着いた。1度目は跳ね、2度目は寝かせて山に積む
     particle.y = rest;
-    if (!coin.bounced) {
-      coin.bounced = true;
-      coin.vy *= -0.3;
-      coin.vx *= 0.4;
-      return;
-    }
-    // 寝かせて山に積む（斜めから見た絵に替える）。隣の列にも少し盛って、なだらかな山にする
-    coin.landed = true;
-    layer.removeParticle(particle);
-    particle.texture = tilted;
-    heapLayer.addParticle(particle);
-    coin.layer = heapLayer;
-    particle.scaleX = coin.size;
-    particle.scaleY = coin.size;
-    particle.rotation = (Math.random() - 0.5) * 0.5;
-    for (const [offset, depth] of [
-      [0, LAYER_PX],
-      [-1, LAYER_PX / 2],
-      [1, LAYER_PX / 2],
-      [-2, LAYER_PX / 4],
-      [2, LAYER_PX / 4],
-    ] as const) {
-      if (column + offset >= 0 && column + offset < heap.length) heap[column + offset]! += depth;
-    }
+    if (coin.bounced) lieDown(coin, column);
+    else bounce(coin);
   };
 
   const flyIn = (coin: Coin) => {
