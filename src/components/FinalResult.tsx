@@ -7,8 +7,6 @@ import { HOARD_MAX } from "../client/coin-layout";
 import { bindEffect, runEffect } from "../client/effects/runner";
 import { playFanfare } from "../client/effects/sound";
 import { length } from "../client/tokens";
-import { datasetOf } from "../shared/dataset";
-import type { RoomView } from "../shared/protocol";
 import { CoinHoard } from "./CoinHoard";
 import { Sparkles, StageDressing } from "./Dressing";
 import { RankingTable } from "./RankingTable";
@@ -16,18 +14,17 @@ import { formatCoins, formatDelta, teamStyle } from "./team";
 
 /** S7 最終結果。優勝チームを大きく出し、順位と最終コイン、最高配当ワード、1ラウンドでいちばん増えたチームを添える。 */
 export function FinalResult(): JSX.Element {
-  const view = useAtomValue(atoms.snapshot)!;
-  const ranking = useAtomValue(atoms.ranking);
-  const myTeam = useAtomValue(atoms.myTeam);
+  const phase = useAtomValue(atoms.phase);
+  const winners = useAtomValue(atoms.winners);
+  const myStanding = useAtomValue(atoms.myStanding);
   const celebrate = useAtomValue(atoms.finale);
-  const winners = ranking.filter(({ rank }) => rank === 1);
   // 金貨の山は自チームの順位で大きさを決める（1位がいちばん高い）。チームのない人には優勝チームの山を見せる
-  const mine = ranking.find(({ team }) => team.id === myTeam?.id) ?? winners[0];
+  const mine = myStanding ?? winners[0];
   const level = mine ? Math.max(1, HOARD_MAX + 1 - mine.rank) : 1;
   return (
     <main className="screen final">
       <StageDressing />
-      {view.phase === "closed" && <p className="closed-note">このルームは閉じました。結果だけ見られます。</p>}
+      {phase === "closed" && <p className="closed-note">このルームは閉じました。結果だけ見られます。</p>}
       <CoinHoard seed="final" level={level} team={mine?.color}>
         <section className="winner" data-celebrate={celebrate || undefined}>
           <Sparkles />
@@ -49,30 +46,34 @@ export function FinalResult(): JSX.Element {
         </section>
       </CoinHoard>
       <RankingTable />
-      <Awards view={view} />
+      <Awards />
       <CoinHoard seed="final-floor" level={level} team={mine?.color} />
-      {celebrate && <Celebration won={winners.some(({ team }) => team.id === myTeam?.id)} />}
+      {celebrate && <Celebration won={myStanding?.rank === 1} />}
     </main>
   );
 }
 
-/** 最高配当ワードと、1ラウンドでいちばん増えたチーム。 */
-function Awards({ view }: { view: RoomView }): JSX.Element {
-  const datasets = useAtomValue(atoms.data);
-  const teamName = (id: string) => view.teams.find((team) => team.id === id)?.name ?? "";
-  const bestHit = view.final?.bestHit;
-  const bestRound = view.final?.bestRound;
-  const hitWord = bestHit && datasetOf(datasets, bestHit.artistId)?.words.find((w) => w.id === bestHit.wordId);
+/**
+ * 最高配当ワードと、1ラウンドでいちばん増えたチーム。最高配当が同点なら、当てたチームをみな「、」でつないで出し、
+ * 同じオッズの別のワードは行を分ける。
+ */
+function Awards(): JSX.Element {
+  const bestHits = useAtomValue(atoms.bestHits);
+  const teams = useAtomValue(atoms.roomTeams)!;
+  const bestRound = useAtomValue(atoms.final)?.bestRound;
+  const teamName = (id: string) => teams.find((team) => team.id === id)?.name ?? "";
   return (
     <section className="awards">
       <div className="award">
         <h2>最高配当ワード</h2>
-        {bestHit ? (
-          <p>
-            <strong>{hitWord?.text ?? bestHit.wordId}</strong>
-            <em>×{bestHit.odds}</em>
-            <span>{teamName(bestHit.teamId)}</span>
-          </p>
+        {bestHits.length > 0 ? (
+          bestHits.map((hit) => (
+            <p key={hit.wordId}>
+              <strong>{hit.text}</strong>
+              <em>×{hit.odds}</em>
+              <span>{hit.teams.join("、")}</span>
+            </p>
+          ))
         ) : (
           <p>当たりはありませんでした</p>
         )}
@@ -101,9 +102,10 @@ function Awards({ view }: { view: RoomView }): JSX.Element {
 function Celebration({ won }: { won: boolean }) {
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    playFanfare(won);
+    // 音は片付けで止める（開発の StrictMode で effect を2回流しても、2回は鳴らさない）
+    const stopFanfare = playFanfare(won);
     const winner = document.querySelector(".winner");
-    if (prefersReducedMotion() || !winner) return;
+    if (prefersReducedMotion() || !winner) return stopFanfare;
     const layer = host.current!;
     // 王冠（.winner::before、札のいちばん上）の真ん中
     const crown = { x: centerOf(winner).x, y: winner.getBoundingClientRect().top + length("--crown-h") / 2 };
@@ -116,11 +118,15 @@ function Celebration({ won }: { won: boolean }) {
       },
     );
     // 早送りでは、王冠と月桂冠の動きも終わりの形にする（ずっと続く光の粒のまたたきはそのまま）
-    return bindEffect(effect, () => {
+    const unbind = bindEffect(effect, () => {
       for (const animation of winner.getAnimations({ subtree: true })) {
         if (animation.effect?.getComputedTiming().endTime !== Infinity) animation.finish();
       }
     });
+    return () => {
+      unbind();
+      stopFanfare();
+    };
   }, [won]);
   return <div className="coin-layer" ref={host} aria-hidden />;
 }

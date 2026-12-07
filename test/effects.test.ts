@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { bindEffect, runEffect } from "../src/client/effects/runner";
 import type { Scene } from "../src/client/effects/runner";
+import type { Problem } from "../src/client/report";
 import { stageChange } from "../src/client/transition";
 import { FakePage, FakeScene, withPage } from "./fakes";
 
@@ -12,19 +13,23 @@ const flush = async () =>
 
 /**
  * 演出を流し始める。読み込み（絵と canvas の用意）は外から済ませる（`load.resolve`）か失敗させる（`load.reject`）。
- * 終わりの形を見せた回数は `settled.count` に残る。
+ * 終わりの形を見せた回数は `settled.count` に、サーバーへ知らせた失敗は `problems` に残る。
  */
 function start(scene = new FakeScene()) {
   const load = Promise.withResolvers<Scene>();
   const settled = { count: 0 };
+  const problems: Problem[] = [];
   const effect = runEffect(
     "test",
     async () => load.promise,
     () => {
       settled.count += 1;
     },
+    (problem) => {
+      problems.push(problem);
+    },
   );
-  return { scene, load, settled, effect };
+  return { scene, load, settled, problems, effect };
 }
 
 /** 読み込みが済んで再生している演出。 */
@@ -219,6 +224,78 @@ describe("演出の進み方（effects/runner.ts）: 描けなくなったとき
     expect(effect.state).toBe("done");
     expect(scene.commands).toEqual(["play", "finish", "destroy"]);
     expect(settled.count).toBe(1);
+  });
+});
+
+describe("演出の進み方（effects/runner.ts）: 失敗をサーバーへ知らせる", () => {
+  it("読み込めなかったら、演出の名前と、読み込みで失敗したことを添えて知らせる", async () => {
+    // Arrange
+    const { load, problems } = start();
+    const failure = new Error("no webgl");
+
+    // Act
+    load.reject(failure);
+    await flush();
+
+    // Assert
+    expect(problems).toEqual([{ kind: "effect", error: failure, detail: { effect: "test", stage: "load" } }]);
+  });
+
+  it("再生を始められなかったら、再生で失敗したことを知らせる", async () => {
+    // Arrange
+    const { scene, load, problems } = start(new FakeScene({ fails: ["play"] }));
+
+    // Act
+    load.resolve(scene);
+    await flush();
+
+    // Assert
+    expect(problems).toEqual([
+      { kind: "effect", error: new Error("描けない（play）"), detail: { effect: "test", stage: "play" } },
+    ]);
+  });
+
+  it("再生の途中で描けなくなったら（context lost）、片付けて終わりの形にし、そのわけを知らせる", async () => {
+    // Arrange
+    const { scene, settled, problems, effect } = await playing();
+    const lost = new Error("WebGL context lost");
+
+    // Act
+    scene.end(lost);
+
+    // Assert
+    expect(effect.state).toBe("done");
+    expect(settled.count).toBe(1);
+    expect(problems).toEqual([{ kind: "effect", error: lost, detail: { effect: "test", stage: "play" } }]);
+  });
+
+  it("仕上げで投げたら、仕上げで失敗したことを知らせる", async () => {
+    // Arrange
+    const { effect, problems } = await playing(new FakeScene({ fails: ["finish"] }));
+
+    // Act
+    effect.skip();
+
+    // Assert
+    expect(problems).toEqual([
+      { kind: "effect", error: new Error("描けない（finish）"), detail: { effect: "test", stage: "finish" } },
+    ]);
+  });
+
+  it("ふつうに終わった、早送りした、画面を離れたときは知らせない", async () => {
+    // Arrange
+    const ended = await playing();
+    const skipped = await playing();
+    const left = await playing();
+
+    // Act
+    ended.scene.end();
+    skipped.effect.skip();
+    skipped.effect.skip();
+    left.effect.destroy();
+
+    // Assert
+    expect([...ended.problems, ...skipped.problems, ...left.problems]).toEqual([]);
   });
 });
 

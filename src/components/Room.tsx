@@ -1,6 +1,6 @@
 import { Provider, useAtomValue } from "jotai/react";
 import { useEffect, useEffectEvent, useState, ViewTransition } from "react";
-import type { JSX } from "react";
+import type { ComponentType, JSX } from "react";
 import { Button } from "react-aria-components";
 import * as atoms from "../client/atoms";
 import { unlockAudio } from "../client/effects/sound";
@@ -43,16 +43,17 @@ export function Room({ pass, perf, onRefused }: { pass: Pass; perf: boolean; onR
       removeEventListener("click", unlockAudio);
     };
   }, [pass]);
-  // ?perf=1 のときだけ、計測の表示を読み込む（docs/performance.md）
+  // ?perf=1 のときだけ、計測の表示を読み込む
   useEffect(() => {
     if (!perf) return;
     let stop: (() => void) | undefined;
-    let gone = false;
+    // 読み込みが済む前に画面を離れたら、計測を始めない
+    let mounted = true;
     void import("../client/perf").then(({ startPerf }) => {
-      if (!gone) stop = startPerf();
+      if (mounted) stop = startPerf();
     });
     return () => {
-      gone = true;
+      mounted = false;
       stop?.();
     };
   }, [perf]);
@@ -78,12 +79,21 @@ function Unreachable() {
   );
 }
 
+/** 画面の種類（atoms.screen）ごとに出すもの。 */
+const SCREENS: Record<atoms.Screen, ComponentType> = {
+  lobby: Lobby,
+  board: Board,
+  roundResult: RoundResult,
+  final: FinalResult,
+};
+
 /** 局面から画面を決める（設計の 6.6）。上の帯と知らせはどの画面にも出す。 */
 function Game() {
   const screen = useAtomValue(atoms.screen);
   const connection = useAtomValue(atoms.connection);
   if (connection === "unreachable") return <Unreachable />;
   if (!screen) return <Connecting />;
+  const Screen = SCREENS[screen];
   // 局面が変わったときの切り替え（client/transition.ts）。上の帯は名前を付けて動かさず、画面は種類に応じて入れ替える
   return (
     <div className="app">
@@ -99,15 +109,7 @@ function Game() {
       </ViewTransition>
       <Notice />
       <ViewTransition key={screen} default="stage">
-        {screen === "lobby" ? (
-          <Lobby />
-        ) : screen === "board" ? (
-          <Board />
-        ) : screen === "roundResult" ? (
-          <RoundResult />
-        ) : (
-          <FinalResult />
-        )}
+        <Screen />
       </ViewTransition>
       <ConfirmDialog />
     </div>

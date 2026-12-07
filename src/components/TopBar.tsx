@@ -4,8 +4,7 @@ import type { CSSProperties, JSX } from "react";
 import { Button, Dialog, DialogTrigger, Popover, Switch } from "react-aria-components";
 import * as atoms from "../client/atoms";
 import { isDemoStage } from "../shared/protocol";
-import type { Phase } from "../shared/protocol";
-import { useRemaining } from "./clock";
+import type { Phase, Stage } from "../shared/protocol";
 import { HostSheet } from "./HostSheet";
 import { formatCoins, teamStyle } from "./team";
 
@@ -29,8 +28,7 @@ export function TopBar(): JSX.Element {
   const phase = useAtomValue(atoms.phase)!;
   const stage = useAtomValue(atoms.stage)!;
   const round = useAtomValue(atoms.round);
-  const { songCount } = useAtomValue(atoms.settings)!;
-  const deadline = useAtomValue(atoms.deadline);
+  const songCount = useAtomValue(atoms.songCount);
   const hostMode = useAtomValue(atoms.hostMode);
   const demo = isDemoStage(stage);
   return (
@@ -41,13 +39,7 @@ export function TopBar(): JSX.Element {
           <span>{phase === "lobby" ? "ロビー" : `ラウンド ${round}/${songCount}`}</span>
         </div>
         <div className="topbar-center">
-          {demo ? (
-            <span className="badge practice">練習</span>
-          ) : stage === "betting" && typeof deadline === "number" ? (
-            <Countdown deadline={deadline} />
-          ) : (
-            <span className="phase-label">{PHASE_LABEL[stage]}</span>
-          )}
+          <StageStatus stage={stage} />
         </div>
         {hostMode && <HostSheet />}
         <Menu />
@@ -58,8 +50,17 @@ export function TopBar(): JSX.Element {
   );
 }
 
-function Countdown({ deadline }: { deadline: number }) {
-  const seconds = useRemaining(deadline);
+/** 帯の真ん中。デモ中は「練習」、締切時刻のある受付中は残り時間、ほかは局面の名前。 */
+function StageStatus({ stage }: { stage: Stage }) {
+  const deadline = useAtomValue(atoms.deadline);
+  if (isDemoStage(stage)) return <span className="badge practice">練習</span>;
+  if (stage === "betting" && typeof deadline === "number") return <Countdown />;
+  return <span className="phase-label">{PHASE_LABEL[stage]}</span>;
+}
+
+/** 残り時間。読んでいるあいだだけ時計が刻み（atoms.remaining）、秒が変わったときだけ描き直す。 */
+function Countdown() {
+  const seconds = useAtomValue(atoms.remaining)!;
   return (
     <span className="timer" role="timer" data-urgent={seconds <= 5 || undefined} data-zero={seconds === 0 || undefined}>
       {seconds}
@@ -70,7 +71,6 @@ function Countdown({ deadline }: { deadline: number }) {
 
 function Standings({ demo }: { demo: boolean }) {
   const ranking = useAtomValue(atoms.ranking);
-  const myTeam = useAtomValue(atoms.myTeam);
   return (
     // 4チームまでは大きな札（3チームまでは月桂樹を添える）、もっと多ければ小さな札を並べる
     <ol
@@ -79,9 +79,9 @@ function Standings({ demo }: { demo: boolean }) {
       data-plates={ranking.length <= 4 ? ranking.length : undefined}
     >
       {/* 順位が入れ替わったら、局面の切り替えにあわせて札が動く。自チームの札は名前を付け、どの画面でも同じものとして動かす */}
-      {ranking.map(({ team, rank, color }) => (
-        <ViewTransition key={team.id} name={team.id === myTeam?.id ? "my-badge" : undefined}>
-          <li className="standing" style={teamStyle(color)} data-mine={team.id === myTeam?.id || undefined}>
+      {ranking.map(({ team, rank, color, mine }) => (
+        <ViewTransition key={team.id} name={mine ? "my-badge" : undefined}>
+          <li className="standing" style={teamStyle(color)} data-mine={mine || undefined}>
             <span className="standing-rank">{rank}</span>
             <span className="standing-name">{team.name}</span>
             {/* data-coins は結果発表の演出が数え上げる先の額。演出は数字を直接書き換え、終わりにこの額に戻す。

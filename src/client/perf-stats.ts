@@ -31,46 +31,49 @@ export function statsOf(intervals: readonly number[]): Stats {
 }
 
 /** 毎コマの時刻の記録。直近 KEEP_MS ほどを持ち、時刻の範囲でコマの間隔を取り出す。 */
-export class FrameLog {
-  /** コマの時刻（古い順）と、前のコマからの間隔。 */
-  private readonly times: number[] = [];
-  private readonly gaps: number[] = [];
-  private last: number;
-  constructor(start: number) {
-    this.last = start;
-  }
-
-  /** `now` に1コマ描いた。 */
-  record(now: number): void {
-    this.times.push(now);
-    this.gaps.push(now - this.last);
-    this.last = now;
-    if (now - this.times[0]! > KEEP_MS + TRIM_MS) {
-      const old = this.indexWhere((time) => now - time > KEEP_MS);
-      this.times.splice(0, old);
-      this.gaps.splice(0, old);
-    }
-  }
-
+type FrameLog = {
+  /** `now` に1コマ描いた。毎コマ呼ぶので、古いコマを捨てるとき（TRIM_MS ごと）のほかは関数もオブジェクトも作らない。 */
+  record: (now: number) => void;
   /** `from` から `to` までに描いたコマの、前のコマからの間隔。 */
-  between(from: number, to: number): number[] {
-    return this.gaps.slice(
-      this.indexWhere((time) => time < from),
-      this.indexWhere((time) => time <= to),
-    );
-  }
+  between: (from: number, to: number) => number[];
+};
+
+/** `start` から記録を始める。 */
+export function createFrameLog(start: number): FrameLog {
+  /** コマの時刻（古い順）と、前のコマからの間隔。 */
+  const times: number[] = [];
+  const gaps: number[] = [];
+  let last = start;
 
   /** `times`（古い順）のうち、`before` に当てはまらない最初の番号（二分探索）。 */
-  private indexWhere(before: (time: number) => boolean) {
+  const indexWhere = (before: (time: number) => boolean) => {
     let low = 0;
-    let high = this.times.length;
+    let high = times.length;
     while (low < high) {
       const mid = Math.floor((low + high) / 2);
-      if (before(this.times[mid]!)) low = mid + 1;
+      if (before(times[mid]!)) low = mid + 1;
       else high = mid;
     }
     return low;
-  }
+  };
+
+  return {
+    record: (now) => {
+      times.push(now);
+      gaps.push(now - last);
+      last = now;
+      if (now - times[0]! > KEEP_MS + TRIM_MS) {
+        const old = indexWhere((time) => now - time > KEEP_MS);
+        times.splice(0, old);
+        gaps.splice(0, old);
+      }
+    },
+    between: (from, to) =>
+      gaps.slice(
+        indexWhere((time) => time < from),
+        indexWhere((time) => time <= to),
+      ),
+  };
 }
 
 /** 演出1つの行: 名前、平均 fps、1% low、いちばん長いコマ、落ちたコマ、粒の数（減らしたら「最初→残り」）、描き方。 */

@@ -389,14 +389,18 @@ describe("当たりの演出（coinShower）", () => {
       expect(ratios.every((ratio) => Math.abs(ratio - 0.4) < 1e-6)).toBe(true);
     });
 
-    it("画面の端から 8px に着いたら跳ね返り、次のコマでは内へ動いている", () => {
+    it.for([
+      // 噴き出す場所（±20px）が端から 8px より内に収まるカード
+      ["端から 8px より内で噴き出すカード", 40],
+      // 噴き出す場所が端から 8px より外にはみ出すカード
+      ["端の近くのカード", 10],
+    ] as const)("%s: 画面の端から 8px に着いたら跳ね返り、次のコマでは内へ動いている", ([, inset]) => {
       // Arrange
       const run = shower({
         tier: "jackpot",
-        // 噴き出す場所（±20px）が端から 8px より内に収まるカード
         origins: [
-          { x: 40, y: 600 },
-          { x: WIDTH - 40, y: 600 },
+          { x: inset, y: 600 },
+          { x: WIDTH - inset, y: 600 },
         ],
         ceiling: 100,
       });
@@ -411,6 +415,36 @@ describe("当たりの演出（coinShower）", () => {
 
       expect(touches.length).toBeGreaterThan(20);
       expect(touches.every(([edge, next]) => (edge === 8 ? next! > 8 : next! < WIDTH - 8))).toBe(true);
+    });
+
+    it("端から 8px より外で噴き出したコインは、端より内に置き、次のコマからは同じ速さで内へ動く（内へ流れていたものも、外へ流れていたものも）", () => {
+      // Arrange
+      const run = shower({
+        tier: "jackpot",
+        origins: [
+          { x: 10, y: 600 },
+          { x: WIDTH - 10, y: 600 },
+        ],
+        ceiling: 100,
+      });
+
+      // Act
+      const paths = film(run, 400).map((poses) => {
+        const shown = poses.findIndex((pose) => pose.alpha === 1);
+        return { spawn: poses[shown - 1]!.x, xs: poses.slice(shown, shown + 3).map((pose) => pose.x) };
+      });
+
+      // Assert
+      const outside = paths.filter(({ spawn }) => spawn < 8 || spawn > WIDTH - 8);
+      const moves = outside.map(({ spawn, xs: [first, second, third] }) => {
+        const inward = spawn < 8 ? 1 : -1;
+        return { first: first!, steps: [inward * (second! - first!), inward * (third! - second!)] };
+      });
+
+      expect(moves.length).toBeGreaterThan(20);
+      expect(moves.filter(({ first }) => first === 8 || first === WIDTH - 8).length).toBeGreaterThan(10);
+      expect(moves.every(({ first }) => first >= 8 && first <= WIDTH - 8)).toBe(true);
+      expect(moves.every(({ steps: [one, two] }) => one! > 0 && Math.abs(two! - one!) < 1e-9)).toBe(true);
     });
 
     it.for([

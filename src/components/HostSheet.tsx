@@ -109,7 +109,7 @@ function UndoReveal() {
 /** デモ中の操作。デモを始めた局面（ロビーか開示のあと）の操作も残す。 */
 function PracticeActions({ revealed }: { revealed: boolean }) {
   const phase = useAtomValue(atoms.phase);
-  const noMembers = useAtomValue(atoms.members)!.length === 0;
+  const noMembers = useAtomValue(atoms.noMembers);
   return (
     <div className="actions">
       <p className="sheet-note">練習中です。本番の点数には数えません。</p>
@@ -139,7 +139,7 @@ function PracticeActions({ revealed }: { revealed: boolean }) {
 function HostActions() {
   const stage = useAtomValue(atoms.stage);
   const settings = useAtomValue(atoms.settings)!;
-  const noMembers = useAtomValue(atoms.members)!.length === 0;
+  const noMembers = useAtomValue(atoms.noMembers);
   const played = useAtomValue(atoms.played)!;
   const request = useSetAtom(atoms.requestAdmin);
   const live = useAtomValue(atoms.live);
@@ -289,7 +289,8 @@ function Songs({ dataset, kind, label }: { dataset: Dataset; kind: "showTitle" |
   if (songs.every((song) => played.has(song.id))) {
     return <p className="sheet-note">この歌手の曲はすべて流しました。歌手を変えるか、終了してください。</p>;
   }
-  const chosen = songId !== null && !played.has(songId);
+  // 選んでいないか、選んだ曲がもう流した曲になったときは押せない
+  const noSong = songId === null || played.has(songId);
   return (
     <>
       <RadioGroup className="picker songs" value={songId} onChange={setSongId}>
@@ -301,7 +302,7 @@ function Songs({ dataset, kind, label }: { dataset: Dataset; kind: "showTitle" |
           </Radio>
         ))}
       </RadioGroup>
-      <Act action={{ kind, songId: songId ?? "" }} tone="primary" isDisabled={!chosen}>
+      <Act action={{ kind, songId: songId ?? "" }} tone="primary" isDisabled={noSong}>
         {label}
       </Act>
     </>

@@ -27,6 +27,9 @@ export function Sparkles(): JSX.Element {
   );
 }
 
+/** `sides` の並び（左、右）の名前。styles の data-side で、右は左を鏡に映す。 */
+const SIDE_NAMES = ["left", "right"] as const;
+
 const placeOf = (item: HoardItem) => ({ "--x": item.x, "--y": item.y, "--r": `${item.rotation}deg` }) as CSSProperties;
 
 function Item({ item }: { item: HoardItem }) {
@@ -73,7 +76,7 @@ export function Hoard({
           {sides.map(
             (items, i) =>
               items.length > 0 && (
-                <div key={i === 0 ? "left" : "right"} className="hoard-side" data-side={i === 0 ? "left" : "right"}>
+                <div key={SIDE_NAMES[i]} className="hoard-side" data-side={SIDE_NAMES[i]}>
                   {items.map((item) => (
                     <Item key={item.key} item={item} />
                   ))}

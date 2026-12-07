@@ -49,13 +49,21 @@ export async function openStage(host: HTMLElement, urls: readonly string[]): Pro
 
   let loop: FrameLoop | undefined;
   let destroyed = false;
-  const onLost = () => loop?.stop();
+  let lost = false;
+  const onLost = () => {
+    lost = true;
+    loop?.stop();
+  };
   app.canvas.addEventListener("webglcontextlost", onLost);
 
-  /** 毎コマ `step(ms, slow)` を呼んで描く。`step` が false を返すか、描けなくなったら止めて `done` を呼ぶ。 */
-  const run = (step: SceneParts["step"], done: () => void) => {
+  /**
+   * 毎コマ `step(ms, slow)` を呼んで描く。`step` が false を返すか、描けなくなったら止めて `done` を呼ぶ。
+   * 描けなくなった（context lost）ときは、そのわけを添える（runner.ts が知らせる）。
+   */
+  const run = (step: SceneParts["step"], done: (failure?: Error) => void) => {
     if (destroyed) return;
-    loop = runFrames({ step, render: () => app.render(), done }, performance.now(), {
+    const finished = () => done(lost ? new Error("WebGL context lost") : undefined);
+    loop = runFrames({ step, render: () => app.render(), done: finished }, performance.now(), {
       request: (tick) => requestAnimationFrame(tick),
       cancel: (id) => cancelAnimationFrame(id),
     });

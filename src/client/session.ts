@@ -5,9 +5,12 @@
 import type { Store } from "jotai/vanilla";
 import { PartySocket } from "partysocket";
 import type { Pass } from "../shared/protocol";
+import * as atoms from "./atoms";
+import { flyBack } from "./effects/flight";
 import { linkRoom } from "./room-link";
 import { addTransitionType, startTransition } from "react";
 import { prefersReducedMotion } from "./dom";
+import { reportProblem } from "./reporter";
 import type { StageChange } from "./transition";
 
 /** 画面が出ているあいだ、これごとに ping を送ってつながっているかを確かめる。 */
@@ -45,6 +48,7 @@ export function openRoom(pass: Pass): { store: Store; close: () => void } {
       return () => clearTimeout(id);
     },
     show: showChange,
+    report: reportProblem,
   });
 
   const onVisibility = () => {
@@ -58,6 +62,19 @@ export function openRoom(pass: Pass): { store: Store; close: () => void } {
     if (socket.readyState === WebSocket.OPEN && document.visibilityState === "visible") link.beat();
   }, PING_MS);
 
+  // 却下されたチップと、つなぎ直しで届いていなかったチップは、カードから手元へ飛ばして戻す。
+  // 1回だけの知らせなので、受けたらすぐ空にする（局面がまた届いても繰り返さない）。飛ばすのは、カードの山から
+  // そのチップを外して描いたあとのコマ（外したあとの山の、次のチップの場所から飛ばす）
+  let returning = 0;
+  const unreturn = link.store.sub(atoms.returned, () => {
+    const chips = link.store.get(atoms.returned);
+    if (chips.length === 0) return;
+    link.store.set(atoms.returned, []);
+    returning = requestAnimationFrame(() => {
+      for (const chip of chips) flyBack(chip);
+    });
+  });
+
   socket.addEventListener("open", link.opened);
   socket.addEventListener("message", (event) => link.received(String(event.data)));
   socket.addEventListener("close", (event) => link.closed(event.code));
@@ -68,6 +85,8 @@ export function openRoom(pass: Pass): { store: Store; close: () => void } {
       document.removeEventListener("visibilitychange", onVisibility);
       removeEventListener("online", link.online);
       clearInterval(beat);
+      unreturn();
+      cancelAnimationFrame(returning);
       link.stop();
       socket.close();
     },

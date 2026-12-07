@@ -7,33 +7,87 @@
  */
 import { atom } from "jotai/vanilla";
 import type { Getter } from "jotai/vanilla";
-import { selectAtom } from "jotai/vanilla/utils";
+import { atomWithReducer, selectAtom } from "jotai/vanilla/utils";
 import { atomFamily } from "jotai-family";
 import { boardOf, datasetOf, songOf } from "../shared/dataset";
+import { layoutPile } from "./chip-layout";
 import type { Dataset } from "../shared/dataset";
 import { DEMO_DATASET, DEMO_SONG } from "../shared/demo";
 import { ranking as rank, settleRound } from "../shared/payout";
 import { isDemoStage } from "../shared/protocol";
-import type { AdminAction, Bet, ClientMessage, RoomView, ServerMessage, Stage } from "../shared/protocol";
+import type { AdminAction, Bet, BetOp, ClientMessage, Phase, RoomView, ServerMessage, Stage } from "../shared/protocol";
 import { CHIPS } from "../shared/rules";
 import type { Chip } from "../shared/rules";
 
 /** 設計の 6.3。参加証を持ってルームの画面に入ったあとの状態だけを持つ。 */
 type Connection = "connecting" | "syncing" | "live" | "reconnecting" | "refused" | "unreachable";
 /** 送ったが、まだ返事が来ていない操作。 */
-type PendingOp =
-  | { kind: "place"; opId: string; wordId: string; amount: Chip }
-  | { kind: "undo"; opId: string; target: string };
+type PendingOp = PlaceOp | { kind: "undo"; opId: string; target: string };
+/** 送ったが、まだ返事が来ていない置いたチップ。 */
+type PlaceOp = { kind: "place"; opId: string; wordId: string; amount: Chip };
 /** カードに積んで見せるチップ1枚。`pending` は返事待ち（置いた直後か、取り消し中）。 */
 type StackChip = { opId: string; wordId: string; teamId: string; amount: number; pending: boolean };
-type Screen = "lobby" | "board" | "roundResult" | "final";
+/** 局面から決める画面（設計の 6.6）。 */
+export type Screen = "lobby" | "board" | "roundResult" | "final";
 /** 司会者の操作の流れ。確認ダイアログで聞いている（confirming）か、送って返事を待っている（sending）。 */
 type AdminRequest =
   | { status: "idle" }
   | { status: "confirming"; action: AdminAction }
   | { status: "sending"; action: AdminAction };
+/**
+ * 端末の時計。`read` はいまの時刻（ミリ秒）、`repeat` は `ms` ミリ秒ごとに `tick` を呼ぶタイマー（返す関数で止める）。
+ * 本番は Date.now と setInterval。テストは偽の時計に替える。
+ */
+type Clock = { read: () => number; repeat: (ms: number, tick: () => void) => () => void };
+/** 返事待ちの操作の列に起きること。送った、返事が届いた（受け付けたか断られた）、つなぎ直して返事が失われた。 */
+type PendingEvent = { type: "sent"; op: PendingOp } | { type: "settled"; opId: string } | { type: "lost" };
+/** 司会者の操作の流れに起きること。 */
+type AdminEvent =
+  /** 確認ダイアログで聞く。 */
+  | { type: "ask"; action: AdminAction }
+  /** 送った。 */
+  | { type: "send"; action: AdminAction }
+  /** 確認ダイアログでやめた。局面が進んだ（開いていた確認ダイアログを閉じる）。 */
+  | { type: "cancel" }
+  /** 返事が届いた（受け付けたか断った）か、つなぎ直して返事が失われた。 */
+  | { type: "settled" };
 /** 演出の段階（要件の「演出の仕様」）。 */
 export type WinTier = "none" | "small" | "medium" | "large" | "jackpot";
+
+// ---- 移り変わり（reducer） ----
+
+/**
+ * 返事待ちの操作の列。送ったら後ろに足し、返事が届いたらその操作だけを外す（ない操作の返事では列を変えない）。
+ * つなぎ直したら返事は届かないので空にする。
+ */
+export function trackPending(ops: readonly PendingOp[], event: PendingEvent): readonly PendingOp[] {
+  switch (event.type) {
+    case "sent":
+      return [...ops, event.op];
+    case "settled":
+      return ops.some((op) => op.opId === event.opId) ? ops.filter((op) => op.opId !== event.opId) : ops;
+    case "lost":
+      return [];
+  }
+}
+
+const IDLE: AdminRequest = { status: "idle" };
+/**
+ * 司会者の操作の流れ。返事を待っているあいだは、聞くことも送ることもしない。確認ダイアログを閉じるのは聞いているときだけ、
+ * 返事待ちを終えるのは待っているときだけ（ほかのときは前と同じ値を返す）。
+ */
+export function adminFlow(state: AdminRequest, event: AdminEvent): AdminRequest {
+  switch (event.type) {
+    case "ask":
+      return state.status === "sending" ? state : { status: "confirming", action: event.action };
+    case "send":
+      return state.status === "sending" ? state : { status: "sending", action: event.action };
+    case "cancel":
+      return state.status === "confirming" ? IDLE : state;
+    case "settled":
+      return state.status === "sending" ? IDLE : state;
+  }
+}
 
 // ---- 元の値 ----
 
@@ -43,24 +97,33 @@ export const data = atom<readonly Dataset[]>([]);
 export const snapshot = atom<RoomView | null>(null);
 /** この端末のメンバー。参加証から、store を作るときに入れる。 */
 export const myId = atom<string | null>(null);
+/** 端末の時計。時計のずれ、締め切り、残り時間はこれで読む。 */
+export const clock = atom<Clock>({
+  read: () => Date.now(),
+  repeat: (ms, tick) => {
+    const id = setInterval(tick, ms);
+    return () => clearInterval(id);
+  },
+});
 /** サーバーの時計 − 端末の時計（ミリ秒）。 */
 export const clockOffset = atom(0);
 export const connection = atom<Connection>("connecting");
 export const selectedChip = atom<Chip>(CHIPS[0]);
-export const pendingOps = atom<readonly PendingOp[]>([]);
+/** 送ったが、まだ返事が来ていない操作（trackPending で書き換える）。 */
+export const pendingOps = atomWithReducer<readonly PendingOp[], PendingEvent>([], trackPending);
 /** 司会者モード。この端末だけのもので、サーバーには伝えない。 */
 export const hostMode = atom(false);
-/** 司会者の操作。確認ダイアログ、返事待ち、送れるかはここから出す。 */
-const adminRequest = atom<AdminRequest>({ status: "idle" });
+/** 司会者の操作（adminFlow で書き換える）。確認ダイアログ、返事待ち、送れるかはここから出す。 */
+const adminRequest = atomWithReducer<AdminRequest, AdminEvent>(IDLE, adminFlow);
 /** 画面の上に短く出す知らせ。同じ文でも出し直せるよう番号を付ける。 */
 export const notice = atom<{ id: number; text: string } | null>(null);
 /** 却下されたチップを置こうとしたカード。カードを揺らすのに使う。 */
 const rejection = atom<{ id: number; wordId: string } | null>(null);
 /**
  * 却下されたか、つなぎ直しで届いていなかった自分のチップ。カードから手元へ飛ばして戻す。
- * 1回だけの知らせで、トレイが飛ばしたら空にする。局面が変わったときも空にする（もうカードの上にない）。
+ * 1回だけの知らせで、飛ばす側（session.ts）が受けたら空にする。局面が変わったときも空にする（もうカードの上にない）。
  */
-export const returned = atom<readonly Extract<PendingOp, { kind: "place" }>[]>([]);
+export const returned = atom<readonly PlaceOp[]>([]);
 /** 開示の演出（コインと音）を出す曲。その曲の開示を初めて受けたときの、開示まで済んだ曲の数。 */
 const fanfareRound = atom<number | null>(null);
 /** 最終結果の演出を出す。最終結果に進んだのを受けたときに立て、最終結果の画面を離れたら下ろす。 */
@@ -78,7 +141,7 @@ export const outbox = atom<{ post: (message: ClientMessage) => void }>({
  * 局面の1項目。賭けが届いても変わらない項目だけを読む画面は、描き直さない。
  * `snapshot` が届く前は undefined（画面は届いてから描くので、使う側で `!` を付けてよい）。
  */
-const field = <K extends keyof RoomView>(key: K) => selectAtom(snapshot, (view) => view?.[key]);
+const field = <K extends keyof RoomView>(key: K) => atom((get) => get(snapshot)?.[key]);
 export const code = field("code");
 export const version = field("version");
 export const phase = field("phase");
@@ -92,18 +155,29 @@ const songId = field("songId");
 export const played = field("played");
 export const playedSongIds = field("playedSongIds");
 export const deadline = field("deadline");
+/** 最終結果（最高配当、1ラウンドでいちばん増えたチーム）。最終結果に進んでから。 */
+export const final = field("final");
+/** 設定の曲数。 */
+export const songCount = atom((get) => get(settings)?.songCount);
+/** メンバーが1人もいない（開始できない）。 */
+export const noMembers = atom((get) => (get(members)?.length ?? 0) === 0);
 /** 開示した曲の正解ワード。revealed のときだけ。 */
 const answers = field("answers");
 /** いまの局面。デモを開いているあいだはデモの局面（practicing、practiceRevealed）。 */
 export const stageOf = (view: RoomView): Stage => view.demo?.phase ?? view.phase;
-export const stage = selectAtom(snapshot, (view) => (view ? stageOf(view) : undefined));
+export const stage = atom((get) => {
+  const view = get(snapshot);
+  return view ? stageOf(view) : undefined;
+});
+/** 結果の画面を出す局面（本番の開示。デモを開いていない）。 */
+const showsRoundResult = (view: RoomView) => view.phase === "revealed" && view.demo === null;
 
+/** 曲を待っているか、曲の途中の局面。開示まで済んだ曲の数に、次の曲かいまの曲を足して数える。 */
+const IN_ROUND: ReadonlySet<Phase | undefined> = new Set(["waiting", "titleShown", "betting", "locked"]);
 /** 画面に出すラウンドの番号（1から）。曲を待っているあいだと曲の途中は、次の曲かいまの曲を数え、設定の曲数で止める。 */
 export const round = atom((get) => {
-  const current = get(phase);
-  const next =
-    current === "waiting" || current === "titleShown" || current === "betting" || current === "locked" ? 1 : 0;
-  return Math.min((get(played) ?? 0) + next, get(settings)?.songCount ?? 0);
+  const next = IN_ROUND.has(get(phase)) ? 1 : 0;
+  return Math.min((get(played) ?? 0) + next, get(songCount) ?? 0);
 });
 
 /** いま賭ける曲。デモ中は練習の盤面。賭けや残高だけが変わったときは同じものを返す。 */
@@ -129,16 +203,26 @@ const bets = atom((get) => {
   return (view?.demo ? view.demo.bets : view?.bets) ?? NO_BETS;
 });
 /**
- * 開示の結果。賭けと曲から決まるので、開示のあと（デモの開示も）に端末で出す。開示の前は null。
- * 本番の曲の答えは端末のデータセットにないので、開示の局面に載った正解ワードを使う。
+ * 答え合わせに使う曲。デモの開示では練習の曲（答えを持っている）。本番の曲の答えは端末のデータセットにないので、
+ * 本番の開示では開示の局面に載った正解ワードを入れる。開示の前は null。
  */
-export const result = atom((get) => {
-  const current = get(stage);
-  const { dataset, song } = get(tune);
-  if (!dataset || !song) return null;
-  if (current === "practiceRevealed") return settleRound(get(bets), dataset, song);
+const answeredSong = atom((get) => {
+  const { song } = get(tune);
   const revealed = get(answers);
-  return current === "revealed" && revealed ? settleRound(get(bets), dataset, { ...song, answers: revealed }) : null;
+  switch (get(stage)) {
+    case "practiceRevealed":
+      return song;
+    case "revealed":
+      return song && revealed ? { ...song, answers: revealed } : null;
+    default:
+      return null;
+  }
+});
+/** 開示の結果。賭けと曲から決まるので、開示のあと（デモの開示も）に端末で出す。開示の前は null。 */
+export const result = atom((get) => {
+  const { dataset } = get(tune);
+  const song = get(answeredSong);
+  return dataset && song ? settleRound(get(bets), dataset, song) : null;
 });
 
 /** チームと、いま使える残高。デモ中は練習用の残高になる。 */
@@ -157,12 +241,51 @@ export const teamIds = selectAtom(
 );
 
 export const me = atom((get) => get(members)?.find((member) => member.id === get(myId)) ?? null);
-export const myTeam = atom((get) => get(teams).find((team) => team.id === get(me)?.teamId) ?? null);
-/** 順位表。メンバーのいないチームは載せない。`color` はチームの色の番号（全チームの並び順）。 */
+/** 自分のチームの ID。メンバーでなければ undefined。ニックネームが変わっても変わらない。 */
+export const myTeamId = atom((get) => get(me)?.teamId);
+export const myTeam = atom((get) => get(teams).find((team) => team.id === get(myTeamId)) ?? null);
+/**
+ * 順位表。メンバーのいないチームは載せない。`color` はチームの色の番号（全チームの並び順）、`mine` は自チームの行。
+ */
 export const ranking = atom((get) => {
   const all = get(teams);
   const joined = new Set(get(members)?.map((member) => member.teamId));
-  return rank(all.filter((team) => joined.has(team.id))).map((entry) => ({ ...entry, color: all.indexOf(entry.team) }));
+  const mine = get(myTeamId);
+  return rank(all.filter((team) => joined.has(team.id))).map((entry) => ({
+    ...entry,
+    color: all.indexOf(entry.team),
+    mine: entry.team.id === mine,
+  }));
+});
+/** 順位表の自チームの行。チームのない端末では null。 */
+export const myStanding = atom((get) => get(ranking).find((entry) => entry.mine) ?? null);
+/** 自チームの色の番号（全チームの並び順）。チームのない端末では undefined。 */
+export const myColor = atom((get) => get(myStanding)?.color);
+/** 1位のチーム（同点ならみな）。 */
+export const winners = atom((get) => get(ranking).filter((entry) => entry.rank === 1));
+/** そのチームのメンバー（参加した順）。ロビーのチームの欄が読む。 */
+export const teamMembers = atomFamily((teamId: string) =>
+  atom((get) => (get(members) ?? []).filter((member) => member.teamId === teamId)),
+);
+
+/**
+ * 最終結果の最高配当を、ワードごとにまとめたもの。同点のチームはみな、サーバーが送った並び（ワードはデータセットの並び、
+ * 同じワードはチームの並び順）で出す。最終結果でなければ空。データセットがまだ届いていなければ、ワードの文字は ID。
+ */
+export const bestHits = atom((get) => {
+  const all = get(teams);
+  const byWord = Map.groupBy(get(final)?.bestHits ?? [], (hit) => hit.wordId);
+  return [...byWord].map(([wordId, hits]) => {
+    // ワードの文字とオッズは、そのワードの最初の行から取る
+    const first = hits[0]!;
+    const word = datasetOf(get(data), first.artistId)?.words.find((each) => each.id === wordId);
+    return {
+      wordId,
+      text: word?.text ?? wordId,
+      odds: first.odds,
+      teams: hits.flatMap((hit) => all.filter((team) => team.id === hit.teamId).map((team) => team.name)),
+    };
+  });
 });
 
 /** いまの盤面に並べるワード。曲が変わったときだけ作り直す。 */
@@ -170,12 +293,18 @@ export const board = atom((get) => {
   const { dataset, song } = get(tune);
   return dataset && song ? boardOf(dataset, song) : [];
 });
+/** 盤面のワードのうち、開示した曲で当たったもの（盤面の並び）。開示の前は空。 */
+export const hitWords = atom((get) => {
+  const opened = new Set(get(result)?.answers);
+  return get(board).filter((word) => opened.has(word.id));
+});
+/** そのカードが開示で何番目に開くか（当たりの並びの番号）。外れは -1、開示の前は undefined。 */
+export const cardOrder = atomFamily((wordId: string) => atom((get) => get(result)?.answers.indexOf(wordId)));
 
 /** 自チームの残高から、返事待ちのチップを引いた額。 */
 export const spendable = atom((get) => {
-  let coins = get(myTeam)?.coins ?? 0;
-  for (const op of get(pendingOps)) if (op.kind === "place") coins -= op.amount;
-  return coins;
+  const placing = get(pendingOps).filter((op): op is PlaceOp => op.kind === "place");
+  return (get(myTeam)?.coins ?? 0) - placing.reduce((sum, op) => sum + op.amount, 0);
 });
 
 /** つながっていて、操作を送れる。 */
@@ -192,7 +321,35 @@ export const adminBusy = atom((get) => get(adminRequest).status === "sending");
 /** 開示の演出（コインと音）を出すか。デモ中と、結果の画面を離れたあとは出さない。 */
 export const fanfare = atom((get) => {
   const view = get(snapshot);
-  return view?.phase === "revealed" && !view.demo && view.played === get(fanfareRound);
+  return view !== null && showsRoundResult(view) && view.played === get(fanfareRound);
+});
+
+/** 残り時間を数え直す間隔（ミリ秒）。秒が変わったのを、遅くともこれだけで見せる。 */
+const TICK_MS = 200;
+/** 時計の刻み。読む画面があるあいだだけ TICK_MS ごとに新しい印に替え、時刻から作る値を作り直させる。 */
+const tick = atom<object>({});
+const ticking = atom(
+  (get) => get(tick),
+  (get, set) => {
+    const stop = get(clock).repeat(TICK_MS, () => set(tick, {}));
+    return () => {
+      stop();
+      // 読む画面がないあいだは刻まない。次に読むときに時計を読み直すよう、外すときに印を替えておく
+      set(tick, {});
+    };
+  },
+);
+ticking.onMount = (start) => start();
+
+/**
+ * 締切時刻までの残り秒（切り上げ）。サーバーの時計とのずれを直して端末の時計で数える。読む画面があるあいだだけ
+ * TICK_MS ごとに数え直し、秒が変わったときだけ変わる。締切時刻がなければ null。
+ */
+export const remaining = atom((get) => {
+  get(ticking);
+  const at = get(deadline);
+  if (typeof at !== "number") return null;
+  return Math.max(0, Math.ceil((at - get(clock).read() - get(clockOffset)) / 1000));
 });
 
 /** 取り消しを送って、返事を待っているチップ。 */
@@ -201,23 +358,15 @@ const undoing = atom((get) => new Set(get(pendingOps).flatMap((op) => (op.kind =
 const chips = atom((get): StackChip[] => {
   const pending = get(pendingOps);
   const undo = get(undoing);
-  const myTeamId = get(me)?.teamId ?? "";
+  const mine = get(myTeamId) ?? "";
   return [
     ...get(bets).map(({ opId, wordId, teamId, amount }) => ({ opId, wordId, teamId, amount, pending: undo.has(opId) })),
-    ...pending.flatMap((op) => (op.kind === "place" ? [{ ...op, teamId: myTeamId, pending: true }] : [])),
+    ...pending.flatMap((op) => (op.kind === "place" ? [{ ...op, teamId: mine, pending: true }] : [])),
   ];
 });
 
 /** カードごとに分けたチップ。 */
-const chipsByWord = atom((get) => {
-  const byWord = new Map<string, StackChip[]>();
-  for (const chip of get(chips)) {
-    const stack = byWord.get(chip.wordId);
-    if (stack) stack.push(chip);
-    else byWord.set(chip.wordId, [chip]);
-  }
-  return byWord;
-});
+const chipsByWord = atom((get) => Map.groupBy(get(chips), (chip) => chip.wordId));
 
 const NO_CHIPS: StackChip[] = [];
 const sameChips = (a: StackChip[], b: StackChip[]) =>
@@ -230,16 +379,33 @@ export const cardStack = atomFamily((wordId: string) =>
 
 /** そのカードで却下された印。変わったらカードを揺らす。ほかのカードの却下では変わらない。 */
 export const cardRejection = atomFamily((wordId: string) =>
-  selectAtom(rejection, (rejected) => (rejected?.wordId === wordId ? rejected.id : null)),
+  atom((get) => {
+    const rejected = get(rejection);
+    return rejected?.wordId === wordId ? rejected.id : null;
+  }),
+);
+
+/**
+ * そのカードの山の置き方（chip-layout.ts の layoutPile）。自チームの次のチップが積まれる場所の目印も置く。
+ * 積むチップかチームの並びか自チームが変わったときだけ作り直す。
+ */
+export const cardPile = atomFamily((wordId: string) =>
+  atom((get) => layoutPile(get(cardStack(wordId)), get(teamIds), get(myTeamId))),
 );
 
 /** このラウンドで自チームが賭けた額（返事待ちを含む）。 */
 export const myStake = atom((get) => {
-  const teamId = get(me)?.teamId;
-  let sum = 0;
-  for (const chip of get(chips)) if (chip.teamId === teamId) sum += chip.amount;
-  return sum;
+  const teamId = get(myTeamId);
+  const mine = get(chips).filter((chip) => chip.teamId === teamId);
+  return mine.reduce((sum, chip) => sum + chip.amount, 0);
 });
+
+/** 増やしたコインの額から決める演出の段階（大穴のほか）。 */
+function tierOf(coins: number): WinTier {
+  if (coins >= 1000) return "large";
+  if (coins >= 300) return "medium";
+  return coins > 0 ? "small" : "none";
+}
 
 /**
  * 開示した曲で自チームが増やしたコイン（賭けた分を引いた差し引き）と、演出の段階。増えていなければ演出はしない。大穴は盤面でいちばん高いオッズのワードを当てたとき。
@@ -248,7 +414,7 @@ export const myStake = atom((get) => {
 export const myWin = atom((get): { coins: number; paid: number; tier: WinTier } | null => {
   const settled = get(result);
   const words = get(board);
-  const teamId = get(me)?.teamId;
+  const teamId = get(myTeamId);
   if (!settled || words.length === 0 || !teamId) return null;
   const coins = Math.max(0, settled.deltas[teamId] ?? 0);
   // いちばん高いオッズのワードが複数あれば、そのどれを当てても大穴
@@ -257,8 +423,7 @@ export const myWin = atom((get): { coins: number; paid: number; tier: WinTier } 
   const hitIds = new Set(settled.answers);
   const jackpot =
     coins > 0 && get(bets).some((bet) => bet.teamId === teamId && tops.has(bet.wordId) && hitIds.has(bet.wordId));
-  const tier = jackpot ? "jackpot" : coins >= 1000 ? "large" : coins >= 300 ? "medium" : coins > 0 ? "small" : "none";
-  return { coins, paid: settled.payouts[teamId] ?? 0, tier };
+  return { coins, paid: settled.payouts[teamId] ?? 0, tier: jackpot ? "jackpot" : tierOf(coins) };
 });
 
 /** 取り消しボタンで外すチップ。この端末が最後に置いた1枚。 */
@@ -295,14 +460,16 @@ function nextSerial(): number {
 }
 const notify = atom(null, (_get, set, text: string) => set(notice, { id: nextSerial(), text }));
 
-/** いまのサーバーの時計。端末の時計を `clockOffset` で直す。 */
+/** いまのサーバーの時計。端末の時計（Date.now）を `clockOffset` で直す。 */
 export const serverNow = (offset: number): number => Date.now() + offset;
 
 /** 端末の時計で締切時刻を過ぎた。サーバーの締め切りが届く前でもタップを受け付けない（要件の例外12）。 */
 const pastDeadline = (get: Getter) => {
   const at = get(deadline);
-  return typeof at === "number" && serverNow(get(clockOffset)) >= at;
+  return typeof at === "number" && get(clock).read() + get(clockOffset) >= at;
 };
+/** いまはタップ（チップを置く、外す）を受け付けない。賭けられないか、端末の時計で締切時刻を過ぎた。 */
+const tapsClosed = (get: Getter) => !get(canBet) || pastDeadline(get);
 
 /**
  * つなぎ直す前と同じ曲（デモなら同じ練習）の賭けの途中か。デモは練習の最中のまま、本番は同じ曲で受付中か締め切ったあと。
@@ -314,42 +481,82 @@ const sameTable = (before: RoomView, after: RoomView) =>
       before.played === after.played &&
       (after.phase === "betting" || after.phase === "locked");
 
+/**
+ * つないだ直後の局面に入っていない、返事待ちの置いたチップ（届いていない）。つなぎ直す前と同じ曲の賭けの途中のときだけ数える
+ * （曲が進んでいたら、届いて精算まで済んだかもしれない）。
+ */
+function undelivered(before: RoomView | null, view: RoomView, ops: readonly PendingOp[]): PlaceOp[] {
+  const resumed = before !== null && sameTable(before, view);
+  const kept = new Set([...view.bets, ...(view.demo?.bets ?? [])].map((bet) => bet.opId));
+  return resumed ? ops.filter((op): op is PlaceOp => op.kind === "place" && !kept.has(op.opId)) : [];
+}
+
+/**
+ * 開示の演出を出す曲（fanfareRound）の次の値。その曲の開示を初めて受けたときに始める。デモから戻ったときや読み込み直し
+ * （前の局面がない）では始めず、結果の画面のあいだにつなぎ直しても止めない。結果の画面を離れたら（デモを開いたときも）やめる。
+ */
+function nextFanfare(before: RoomView | null, view: RoomView, current: number | null): number | null {
+  const firstReveal = before !== null && (before.phase !== "revealed" || before.played !== view.played);
+  if (showsRoundResult(view)) return firstReveal ? view.played : current;
+  return null;
+}
+
+/**
+ * 最終結果の演出を出すか（finale）の次の値。最終結果に進んだのを受けたら立て、最終結果の画面（finished、closed）を離れたら
+ * 下ろす。読み込み直し（前の局面がない）と、閉じたとき（finished から closed）には立て直さない。
+ */
+function nextFinale(before: RoomView | null, view: RoomView, shown: boolean): boolean {
+  switch (view.phase) {
+    case "finished":
+      return shown || (before !== null && before.phase !== "finished");
+    case "closed":
+      return shown;
+    default:
+      return false;
+  }
+}
+
 const BET_REJECTED = {
   insufficient: "コインが足りません",
   closed: "受付は終わりました",
   notYours: "ほかの人のチップは外せません",
   invalid: "賭けられませんでした",
 } as const;
+const ADMIN_REJECTED = {
+  stale: "ほかの人が先に進めました",
+  invalid: "いまはその操作ができません",
+} as const;
 
+/**
+ * 台帳に、受け付けた操作を入れる。同じ操作の知らせが2回届いても（送り直しの返事）、2枚にはしない。
+ * 取り消しの2回目は外すものがない。
+ */
+const withOp = (list: Bet[], op: BetOp): Bet[] => {
+  if (op.kind === "undo") return list.filter((bet) => bet.opId !== op.target);
+  return list.some((bet) => bet.opId === op.bet.opId) ? list : [...list, op.bet];
+};
+
+/** 受け付けた賭けを局面に入れる。残高は届いた値にする（2回目も同じ値）。デモの賭けは、練習の台帳と残高に入れる。 */
 function applyBet(
   view: RoomView,
   { op, teamId, coins, demo }: Extract<ServerMessage, { type: "bet.applied" }>,
 ): RoomView {
-  // 同じチップの知らせが2回届いても、2枚にはしない
-  const next = (list: Bet[]) =>
-    op.kind === "undo"
-      ? list.filter((bet) => bet.opId !== op.target)
-      : list.some((bet) => bet.opId === op.bet.opId)
-        ? list
-        : [...list, op.bet];
-  if (!demo) {
-    const updated = view.teams.map((team) => (team.id === teamId ? { ...team, coins } : team));
-    return { ...view, bets: next(view.bets), teams: updated };
+  if (demo) {
+    // デモを開いていない局面には、練習の台帳がない
+    if (view.demo === null) return view;
+    const practice = { ...view.demo, bets: withOp(view.demo.bets, op), coins: { ...view.demo.coins, [teamId]: coins } };
+    return { ...view, demo: practice };
   }
-  if (!view.demo) return view;
-  return {
-    ...view,
-    demo: { ...view.demo, bets: next(view.demo.bets), coins: { ...view.demo.coins, [teamId]: coins } },
-  };
+  const updated = view.teams.map((team) => (team.id === teamId ? { ...team, coins } : team));
+  return { ...view, bets: withOp(view.bets, op), teams: updated };
 }
 
-/** サーバーから届いたメッセージを入れる。 */
-// 届くメッセージの種類（ServerMessage）ごとの switch で、分かれ道の数はメッセージと局面の数で決まる。種類ごとに関数へ分けると、
-// 局面と返事待ちのチップを読んで書く順番が1か所で追えなくなる
-// oxlint-disable-next-line eslint/complexity
+/**
+ * サーバーから届いたメッセージを入れる。届くメッセージの種類（ServerMessage）ごとの switch にして、局面と返事待ちのチップを
+ * 読んで書く順番を1か所で追えるようにする。局面から決める値（届いていないチップ、演出を出すか）は上の関数で決める。
+ */
 export const receive = atom(null, (get, set, message: ServerMessage) => {
-  const settle = (opId: string) =>
-    set(pendingOps, (ops) => (ops.some((op) => op.opId === opId) ? ops.filter((op) => op.opId !== opId) : ops));
+  const settle = (opId: string) => set(pendingOps, { type: "settled", opId });
   switch (message.type) {
     case "room.data":
       set(data, message.datasets);
@@ -358,30 +565,22 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
       const { view } = message;
       const before = get(snapshot);
       if (before && stageOf(before) !== stageOf(view)) set(returned, []);
-      // つないだ直後の局面が正。同じ曲の賭けの途中なら、入っていない返事待ちは届いていないので、手元へ戻す
-      // （曲が進んでいたら、届いて精算まで済んだかもしれないので戻さない）。
+      // つないだ直後（切れていたあと）の局面が正。届いていない返事待ちのチップは手元へ戻す。
       // 司会者の操作の返事も、切れたあいだに失われたので待たない
-      if (!get(live)) {
-        if (before && sameTable(before, view)) {
-          const kept = new Set([...view.bets, ...(view.demo?.bets ?? [])].map((bet) => bet.opId));
-          const lost = get(pendingOps).flatMap((op) => (op.kind === "place" && !kept.has(op.opId) ? [op] : []));
-          if (lost.length > 0) set(returned, (prev) => [...prev, ...lost]);
-        }
-        set(pendingOps, []);
-        if (get(adminBusy)) set(adminRequest, { status: "idle" });
+      const justConnected = !get(live);
+      if (justConnected) {
+        const lost = undelivered(before, view, get(pendingOps));
+        if (lost.length > 0) set(returned, (prev) => [...prev, ...lost]);
+        set(pendingOps, { type: "lost" });
+        set(adminRequest, { type: "settled" });
       }
       // 局面が進んだら、開いていた確認ダイアログを閉じる
-      if (before?.version !== message.view.version && get(confirm)) set(adminRequest, { status: "idle" });
-      // 開示の演出は、その曲の開示を初めて受けたときに始める。デモから戻ったときや読み込み直しでは繰り返さず、
-      // 結果の画面のあいだにつなぎ直しても止めない
-      if (view.phase !== "revealed" || view.demo) set(fanfareRound, null);
-      else if (before && (before.phase !== "revealed" || before.played !== view.played)) set(fanfareRound, view.played);
-      // 最終結果の演出も同じ。閉じたとき（finished から closed）には出し直さない
-      if (view.phase === "finished" && before && before.phase !== "finished") set(finale, true);
-      else if (view.phase !== "finished" && view.phase !== "closed") set(finale, false);
+      if (before?.version !== view.version) set(adminRequest, { type: "cancel" });
+      set(fanfareRound, (current) => nextFanfare(before, view, current));
+      set(finale, (shown) => nextFinale(before, view, shown));
       set(rejection, null);
       set(snapshot, message.view);
-      set(clockOffset, message.serverNow - Date.now());
+      set(clockOffset, message.serverNow - get(clock).read());
       set(connection, "live");
       break;
     }
@@ -403,20 +602,21 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
       break;
     }
     case "admin.accepted":
-      if (get(adminBusy)) set(adminRequest, { status: "idle" });
+      set(adminRequest, { type: "settled" });
       break;
     case "admin.rejected":
-      // 賭けと同じく、この端末で返事を待っていなければ、ほかのタブで押した分なので知らせない
-      if (!get(adminBusy)) break;
-      set(adminRequest, { status: "idle" });
-      set(notify, message.reason === "stale" ? "ほかの人が先に進めました" : "いまはその操作ができません");
+      // 賭けと同じく、知らせるのはこの端末で返事を待っていたときだけ（待っていなければ、ほかのタブで押した分）
+      if (get(adminBusy)) {
+        set(adminRequest, { type: "settled" });
+        set(notify, ADMIN_REJECTED[message.reason]);
+      }
       break;
   }
 });
 
 /** 選んでいるチップを、そのワードに1枚置く。返事を待たずに積んで見せる。置いたチップを返す（置けなければ null）。 */
 export const placeBet = atom(null, (get, set, wordId: string) => {
-  if (!get(canBet) || pastDeadline(get)) return null;
+  if (tapsClosed(get)) return null;
   const amount = get(selectedChip);
   if (amount > get(spendable)) {
     set(rejection, { id: nextSerial(), wordId });
@@ -424,7 +624,7 @@ export const placeBet = atom(null, (get, set, wordId: string) => {
     return null;
   }
   const opId = crypto.randomUUID();
-  set(pendingOps, (ops) => [...ops, { kind: "place", opId, wordId, amount }]);
+  set(pendingOps, { type: "sent", op: { kind: "place", opId, wordId, amount } });
   get(outbox).post({ type: "bet.place", opId, wordId, amount });
   return { opId, amount };
 });
@@ -432,9 +632,9 @@ export const placeBet = atom(null, (get, set, wordId: string) => {
 /** この端末が最後に置いたチップを1枚外す。外したチップを返す（外せなければ null）。 */
 export const undoLast = atom(null, (get, set) => {
   const target = get(lastChip);
-  if (!target || !get(canBet) || pastDeadline(get)) return null;
+  if (target === null || tapsClosed(get)) return null;
   const opId = crypto.randomUUID();
-  set(pendingOps, (ops) => [...ops, { kind: "undo", opId, target: target.opId }]);
+  set(pendingOps, { type: "sent", op: { kind: "undo", opId, target: target.opId } });
   get(outbox).post({ type: "bet.undo", opId, target: target.opId });
   return target;
 });
@@ -451,7 +651,7 @@ export const updateMember = atom(null, (get, _set, change: { nickname?: string; 
 export const admin = atom(null, (get, set, action: AdminAction) => {
   const expectedVersion = get(version);
   if (expectedVersion === undefined || !get(live) || get(adminBusy)) return;
-  set(adminRequest, { status: "sending", action });
+  set(adminRequest, { type: "send", action });
   get(outbox).post({ type: "admin", expectedVersion, action });
 });
 
@@ -466,14 +666,14 @@ export const CONFIRM_QUESTION: Partial<Record<AdminAction["kind"], string>> = {
 /** 確認する操作のうち、司会者モードの「取り消し」で戻せないもの。 */
 export const NO_UNDO: ReadonlySet<AdminAction["kind"]> = new Set(["playAgain", "close"]);
 
-/** 大事な操作は確認ダイアログを挟み、ほかはそのまま送る。返事を待っているあいだは何もしない。 */
-export const requestAdmin = atom(null, (get, set, action: AdminAction) => {
-  if (get(adminBusy)) return;
-  if (CONFIRM_QUESTION[action.kind]) set(adminRequest, { status: "confirming", action });
+/**
+ * 大事な操作は確認ダイアログを挟み、ほかはそのまま送る。
+ * 返事を待っているあいだは、adminFlow も admin も受け付けないので何もおきない。
+ */
+export const requestAdmin = atom(null, (_get, set, action: AdminAction) => {
+  if (CONFIRM_QUESTION[action.kind]) set(adminRequest, { type: "ask", action });
   else set(admin, action);
 });
 
 /** 確認ダイアログを閉じる（やめる）。 */
-export const cancelAdmin = atom(null, (get, set) => {
-  if (get(confirm)) set(adminRequest, { status: "idle" });
-});
+export const cancelAdmin = atom(null, (_get, set) => set(adminRequest, { type: "cancel" }));

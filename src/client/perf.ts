@@ -1,13 +1,12 @@
 /**
  * 計測の表示。ルームの URL に `?perf=1` を付けたときだけ Room.tsx が `import()` で読み込む（最初の JS に入れず、付けなければ何もしない）。
- * 手順と目標は docs/performance.md。
  *
  * - 毎コマの間隔を requestAnimationFrame で記録し、直近1秒の fps、いちばん長いコマ、落ちたコマの数を出す。
  * - 演出が終わるたびに出す performance.measure（`effect:<名前>`、effects/runner.ts と effects/flight.ts）を受け、
  *   その演出のあいだのコマから、平均 fps、1% low、いちばん長いコマ、落ちたコマの数を1行にする。粒の数と描き方は measure の detail から。
  * - 「コピー」で、端末の情報と演出ごとの行を文字にしてコピーする（コピーできない端末では、下の欄から選んで写す）。
  */
-import { FrameLog, liveLine, rendererOf, runLine } from "./perf-stats";
+import { createFrameLog, liveLine, rendererOf, runLine } from "./perf-stats";
 import type { Detail } from "./perf-stats";
 
 export function startPerf(): () => void {
@@ -34,7 +33,7 @@ export function startPerf(): () => void {
     ].join("\n");
   const summary = () => [device(), ...runs].join("\n");
 
-  const frames = new FrameLog(performance.now());
+  const frames = createFrameLog(performance.now());
   let frame = requestAnimationFrame(function step(now) {
     frames.record(now);
     frame = requestAnimationFrame(step);

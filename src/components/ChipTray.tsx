@@ -1,5 +1,4 @@
 import { useAtomValue, useSetAtom } from "jotai/react";
-import { useEffect } from "react";
 import type { JSX } from "react";
 import { Button, ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import * as atoms from "../client/atoms";
@@ -15,15 +14,6 @@ export function ChipTray({ live }: { live: boolean }): JSX.Element {
   const stake = useAtomValue(atoms.myStake);
   const lastChip = useAtomValue(atoms.lastChip);
   const undo = useSetAtom(atoms.undoLast);
-  const returned = useAtomValue(atoms.returned);
-  const clearReturned = useSetAtom(atoms.returned);
-  // 却下されたチップと、つなぎ直しで届いていなかったチップは、カードから手元へ飛ばして戻す。
-  // 1回だけの知らせなので、飛ばしたら空にする（描き直しや、次の曲で出し直したときに繰り返さない）
-  useEffect(() => {
-    if (returned.length === 0) return;
-    for (const chip of returned) flyBack(chip);
-    clearReturned([]);
-  }, [returned, clearReturned]);
   return (
     <footer className="tray">
       <p className="tray-info">

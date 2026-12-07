@@ -18,16 +18,11 @@ export function RoundResult(): JSX.Element {
   const round = useAtomValue(atoms.round);
   const table = useAtomValue(atoms.table);
   const result = useAtomValue(atoms.result);
-  const board = useAtomValue(atoms.board);
+  const hits = useAtomValue(atoms.hitWords);
   const win = useAtomValue(atoms.myWin);
   const fanfare = useAtomValue(atoms.fanfare);
-  const ranking = useAtomValue(atoms.ranking);
-  const myTeam = useAtomValue(atoms.myTeam);
-  const myColor = ranking.find(({ team }) => team.id === myTeam?.id)?.color;
+  const myColor = useAtomValue(atoms.myColor);
   const level = HOARD[win?.tier ?? "none"];
-  const answers = result?.answers ?? [];
-  const answerIds = new Set(answers);
-  const hits = board.filter((word) => answerIds.has(word.id));
   return (
     <main className="screen result">
       <header className="result-head">
@@ -55,11 +50,18 @@ export function RoundResult(): JSX.Element {
         </ul>
       </CoinHoard>
       <ResultPlates deltas={result?.deltas ?? {}} />
-      <CardGrid answers={answers} live={false} />
+      <CardGrid live={false} />
       <CoinHoard seed={`round-${round}-floor`} level={level} team={myColor} />
       {win && fanfare && <CoinRain tier={win.tier} paid={win.paid} />}
     </main>
   );
+}
+
+/** 札の数から決める1行の札の数。3つまでは1行、4つは2つずつ、6つまでは3つずつ、それより多ければ4つずつ。 */
+function perRowOf(plates: number): number {
+  if (plates <= 3) return plates;
+  if (plates === 4) return 2;
+  return plates <= 6 ? 3 : 4;
 }
 
 /**
@@ -68,8 +70,7 @@ export function RoundResult(): JSX.Element {
  */
 function ResultPlates({ deltas }: { deltas: Record<string, number> }) {
   const ranking = useAtomValue(atoms.ranking);
-  const myTeam = useAtomValue(atoms.myTeam);
-  const perRow = ranking.length <= 3 ? ranking.length : ranking.length === 4 ? 2 : ranking.length <= 6 ? 3 : 4;
+  const perRow = perRowOf(ranking.length);
   return (
     <ol
       className="plates"
@@ -77,16 +78,10 @@ function ResultPlates({ deltas }: { deltas: Record<string, number> }) {
       data-dense={perRow === 4 || undefined}
       style={{ "--per-row": perRow } as CSSProperties}
     >
-      {ranking.map(({ team, rank, color }) => {
+      {ranking.map(({ team, rank, color, mine }) => {
         const delta = deltas[team.id] ?? 0;
         return (
-          <li
-            key={team.id}
-            className="plate"
-            style={teamStyle(color)}
-            data-rank={rank}
-            data-mine={team.id === myTeam?.id || undefined}
-          >
+          <li key={team.id} className="plate" style={teamStyle(color)} data-rank={rank} data-mine={mine || undefined}>
             <span className="plate-rank">{rank}位</span>
             <span className="plate-name">{team.name}</span>
             {/* --len（文字数）で、札の幅に収まるよう文字を縮める */}
