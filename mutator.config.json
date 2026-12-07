@@ -7,15 +7,16 @@
     "src/server.ts",
     "src/start.ts",
     "src/server/room.server.ts",
+    "src/server/room/infra/do.server.ts",
     "src/server/party.server.ts",
     "src/server/rooms.functions.ts",
     "src/client/session.ts",
+    "src/client/reporter.ts",
     "src/client/perf.ts",
     "src/client/dom.ts",
     "src/client/tokens.ts",
     "src/client/effects/stage.ts",
     "src/client/effects/flight.ts",
-    "src/client/effects/sound.ts",
     "src/components/clock.ts"
   ],
   "vitestConfig": "vitest.oracle.config.ts"
