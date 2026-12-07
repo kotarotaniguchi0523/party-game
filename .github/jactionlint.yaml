@@ -1,0 +1,30 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jdx/jactionlint/main/schema/jactionlint-config.json
+# jactionlint の設定。フック（vite.config.ts の staged）と CI（.github/workflows/ci.yml）が同じものを読む。
+# 規則はいちばん厳しい組（pedantic。correctness と default を含む）にし、知らせ（warn、info）でも止める（--strict-exit）。
+# 規則を切ったり、指摘を無視したりするときは、その行に理由を書く
+profile: pedantic
+
+rules:
+  # 使ってよいアクションとイメージを、いま使っているものだけに決める（任意の規則。足すときはここに書く）
+  forbidden-uses:
+    level: error
+    allow:
+      - actions/checkout
+      - actions/upload-artifact
+      - actions/setup-node
+      - pnpm/action-setup
+      - millionco/react-doctor
+    images-allow:
+      - ghcr.io/jdx/jactionlint:*
+      - mcr.microsoft.com/playwright:*
+  # ジョブの制限時間の上限（分）。止まったジョブで無料の実行時間を使い切らない
+  timeout-too-long:
+    level: error
+    max: 20
+
+# 自前のランナーは使わない
+self-hosted-runner:
+  labels: []
+# リポジトリの変数と機密値は使わない（${{ vars.* }} と ${{ secrets.* }} を書いたら止める。GITHUB_TOKEN は別）
+config-variables: []
+config-secrets: []

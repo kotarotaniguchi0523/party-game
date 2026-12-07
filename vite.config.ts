@@ -124,8 +124,10 @@ export default defineConfig({
     // React Doctor は stage したファイルの分だけ（全体は CI で見る。外へは何も送らない）
     [`{${SCRIPTS},doctor.config.jsonc}`]: () => "pnpm run --silent doctor --staged",
     // GitHub Actions のワークフローと composite action（jactionlint。mise.toml で入れる）。
-    // CI と同じく、知らせ（warn、info）でも止める（--strict-exit）
-    ".github/**/*.{yml,yaml}": "jactionlint --strict-exit --format gcc",
+    // 規則は .github/jactionlint.yaml（いちばん厳しい組）。CI と同じく、知らせ（warn、info）でも止める（--strict-exit）。
+    // GitHub に問い合わせる検査は CI だけで流す
+    // stage したファイルは渡さず、リポジトリ全体を見る（設定のファイルをワークフローとして読ませない）
+    ".github/**/*.{yml,yaml}": () => "jactionlint --strict-exit --format gcc",
     // stage した差分の壊し方だけ（作り置きの .mutator/ を使う）。45 秒で新しい壊し方を始めるのをやめ、残りは次に回す
     // （プッシュのときに流す）。生き残りが出たら止める（mutator.accepted.json で受け入れたものは数えない）
     "{src/**/*.ts,test/**/*.ts,mutator.config.json,mutator.accepted.json}": () =>
