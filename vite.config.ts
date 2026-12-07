@@ -6,8 +6,66 @@ import { datasetsPlugin } from "./scripts/datasets-plugin.ts";
 
 /** テストでモックを禁じる理由（lint の知らせに出る）。 */
 const NO_MOCK =
-  "モックは使わない。本物のモジュールと本物のデータで書き、外の境界だけ test/fakes.ts の偽物を渡す（docs/testing.md）";
-const NO_CALLS = "呼ばれた回数や引数ではなく、出力（返した値、送ったメッセージ、画面）を確かめる（docs/testing.md）";
+  "モックは使わない。本物のモジュールと本物のデータで書き、外の境界（時計、ID、保存先、ソケット、描き手）だけ test/fakes.ts の偽物を渡す";
+/** JS と TS（型、knip、React Doctor が見るもの）。 */
+const SCRIPTS = "*.{ts,tsx,mts,cts,js,mjs,cjs}";
+
+const NO_CALLS = "呼ばれた回数や引数ではなく、出力（返した値、送ったメッセージ、画面）を確かめる";
+
+/** no-restricted-imports の paths の1つ。 */
+type RestrictedPath = { name: string; message: string; importNames?: string[] };
+
+/** 画面とサーバーのコードから読み込まないテストの道具（no-restricted-imports の paths）。 */
+const TEST_TOOLS: RestrictedPath[] = ["vitest", "vite-plus/test", "@playwright/test", "fast-check"].map((name) => ({
+  name,
+  message: "テストの道具は test/ と e2e/ でだけ使う",
+}));
+
+/** XState の試験段階の API。保存は xstate/persist（src/server/room/usecase/saved.ts）で行う。 */
+const NO_DURABLE: RestrictedPath = {
+  name: "xstate/durable",
+  message: "試験段階の xstate/durable は使わない。保存は xstate/persist と usecase/saved.ts",
+};
+
+/** atom を作る関数。端末の状態は src/client/atoms.ts の1つのファイルにだけ置く。 */
+const ATOMS_ONLY =
+  "atom は src/client/atoms.ts にだけ作る。使う側は `import * as atoms` で読み、jotai/react のフックに渡す";
+const ATOM_MAKERS: RestrictedPath[] = [
+  { name: "jotai", importNames: ["atom"], message: ATOMS_ONLY },
+  { name: "jotai/vanilla", importNames: ["atom"], message: ATOMS_ONLY },
+  ...["jotai/utils", "jotai/vanilla/utils", "jotai-family"].map((name) => ({ name, message: ATOMS_ONLY })),
+];
+
+/** src のどこでも読み込まないもの（テストの道具、試験段階の API、atoms.ts の外で atom を作る関数）。 */
+const SRC_RESTRICTED = [...TEST_TOOLS, NO_DURABLE, ...ATOM_MAKERS];
+
+/** 進行のルール（XState）はサーバーのルーム（src/server/room）の中だけで動かす。端末は届いた局面を表示する。 */
+const SERVER_ONLY_XSTATE = {
+  group: ["xstate", "xstate/*"],
+  message: "XState はサーバーのルーム（src/server/room）でだけ使う。端末は届いた局面を Jotai で表示する",
+};
+
+/**
+ * ルームの層（src/server/room/）の向き。内側（domain ← workflow ← usecase ← service ← infra）は外側を読み込まない。
+ * 外側を差し替えても（DO を別のものに、保存の形を別のものに）内側のルールとテストが変わらないようにするため。
+ * `layers` はそのファイルから読み込めない層、`paths` は読み込めないパッケージ。overrides は規則の設定を置き換えるので、
+ * src 全体の禁止（SRC_RESTRICTED）も一緒に渡す。
+ */
+function roomLayer(layer: string, layers: string[], paths: RestrictedPath[] = []) {
+  const rule: ["error", unknown] = [
+    "error",
+    {
+      paths: [...SRC_RESTRICTED, ...paths],
+      patterns: [
+        {
+          group: layers.map((outer) => `../${outer}/*`),
+          message: `${layer} は外側の層（${layers.join("、")}）を読み込まない（ルームの層の向き。vite.config.ts）`,
+        },
+      ],
+    },
+  ];
+  return { files: [`src/server/room/${layer}/**`], rules: { "eslint/no-restricted-imports": rule } };
+}
 
 export default defineConfig({
   plugins: [
@@ -26,22 +84,31 @@ export default defineConfig({
   build: { assetsInlineLimit: (file) => (file.includes("/src/assets/") ? false : undefined) },
   // 演出で初めて import() したときに開発サーバーが依存を作り直してページを読み込み直さないよう、先に用意しておく
   optimizeDeps: { include: ["pixi.js"] },
+  // コミットのフック（.vite-hooks/pre-commit の `vp staged`）が、stage したファイルに合う段だけを上から1つずつ流す
+  // （飛ばさない。落ちたら直す）。関数の段はファイルを受け取らず、全体を見る
+  staged: {
+    // 書式と lint（oxfmt、oxlint）。stage したファイルだけを見て、直せるものは直して stage し直す
+    "*": "vp check --fix",
+    // 型（tsrs）。1つのファイルの変更でほかのファイルが壊れることがあるので、全体を見る
+    [`{${SCRIPTS},tsconfig.json,package.json}`]: () => "vp check --no-fmt --no-lint",
+    // 使っていないファイル、export、依存（設定は knip.jsonc）。CI では流さず、ここだけで見る
+    [`{${SCRIPTS},package.json,knip.jsonc,pnpm-workspace.yaml}`]: () => "knip --no-progress",
+    // React Doctor は stage したファイルの分だけ（全体は CI で見る。外へは何も送らない）
+    [`{${SCRIPTS},doctor.config.jsonc}`]: () => "pnpm run --silent doctor --staged",
+    // GitHub Actions のワークフローと composite action（jactionlint。mise.toml で入れる）。
+    // CI と同じく、知らせ（warn、info）でも止める（--strict-exit）
+    ".github/**/*.{yml,yaml}": "jactionlint --strict-exit --format gcc",
+    // stage した差分の壊し方だけ（作り置きの .mutator/ を使う）。45 秒で新しい壊し方を始めるのをやめ、残りは次に回す
+    // （プッシュのときに流す）。生き残りが出たら止める（mutator.accepted.json で受け入れたものは数えない）
+    "{src/**/*.ts,test/**/*.ts,mutator.config.json,mutator.accepted.json}": () =>
+      "mutator --since HEAD --time-budget 45 --fail-on-survived",
+  },
   fmt: {
     printWidth: 120,
     // 生成物（ルート表、Workers KV から取ってくるデータ）と、外の資料から写した文書は整えない
-    ignorePatterns: [
-      "src/routeTree.gen.ts",
-      "src/data/**",
-      ".spec/**",
-      "docs/design-doc.md",
-      "docs/requirements.md",
-      // 外から入れた Skill はそのまま置く
-      ".agents/**",
-      ".claude/**",
-      "skills-lock.json",
-    ],
+    ignorePatterns: ["src/routeTree.gen.ts", "src/data/**", ".spec/**", "docs/requirements.md", ".claude/**"],
   },
-  // lint は oxlint。規則の考え方は README の「静的検査」に書いた。種類（categories）は nursery まで全部を誤りにし、
+  // lint は oxlint。種類（categories）は nursery まで全部を誤りにし、
   // 外した規則と、設定を緩めた規則と、ファイルごとに外した規則には、ここに理由を書く
   lint: {
     ignorePatterns: ["src/routeTree.gen.ts", ".agents/**", ".claude/**"],
@@ -169,16 +236,8 @@ export default defineConfig({
           })),
         },
       ],
-      // 画面のコードからテストと e2e の道具を読み込まない
-      "eslint/no-restricted-imports": [
-        "error",
-        {
-          paths: ["vitest", "vite-plus/test", "@playwright/test", "fast-check"].map((name) => ({
-            name,
-            message: "テストの道具は test/ と e2e/ でだけ使う",
-          })),
-        },
-      ],
+      // 画面のコードからテストと e2e の道具を読み込まない。src の中の決まり（atom の置き場所、XState の層）は下の overrides
+      "eslint/no-restricted-imports": ["error", { paths: [...TEST_TOOLS, NO_DURABLE] }],
       // ブラウザのグローバルのうち、変数の書き忘れと見分けにくい名前（confusing-browser-globals）は globalThis や window から読む
       "eslint/no-restricted-globals": [
         "error",
@@ -315,6 +374,40 @@ export default defineConfig({
       "eslint/no-undef": "off",
     },
     overrides: [
+      // ---- src の読み込みの決まり。後ろの override が同じ規則の設定を置き換えるので、広いものから順に置く ----
+      // atom を作るのは src/client/atoms.ts だけ
+      { files: ["src/**"], rules: { "eslint/no-restricted-imports": ["error", { paths: SRC_RESTRICTED }] } },
+      {
+        // 端末の層（と端末とサーバーで共有する src/shared）は XState を読み込まない
+        files: ["src/client/**", "src/components/**", "src/routes/**", "src/shared/**", "src/router.tsx"],
+        rules: {
+          "eslint/no-restricted-imports": ["error", { paths: SRC_RESTRICTED, patterns: [SERVER_ONLY_XSTATE] }],
+        },
+      },
+      {
+        files: ["src/client/atoms.ts"],
+        rules: { "eslint/no-restricted-imports": ["error", { paths: TEST_TOOLS, patterns: [SERVER_ONLY_XSTATE] }] },
+      },
+      // ルームの層の向き（roomLayer）。domain は値の形と計算だけで、機械（XState）も知らない
+      roomLayer(
+        "domain",
+        ["workflow", "usecase", "service", "infra"],
+        ["xstate", "xstate/persist"].map((name) => ({
+          name,
+          message: "domain は機械（XState）を知らない。機械は workflow に置く",
+        })),
+      ),
+      roomLayer("workflow", ["usecase", "service", "infra"]),
+      roomLayer("usecase", ["service", "infra"]),
+      // service は外のもの（保存先、接続、時計）を ports.ts の形でだけ受け取る。Workers と PartyServer は infra が持つ
+      roomLayer(
+        "service",
+        ["infra"],
+        ["cloudflare:workers", "partyserver", "virtual:datasets"].map((name) => ({
+          name,
+          message: "service は外のものを ports.ts の形で受け取る。Workers と PartyServer の本物は infra が持つ",
+        })),
+      ),
       {
         // 型を付けない JS（開発のときに手で流す scripts/render-assets.mjs）は TypeScript の型がなく、型を見る規則は全部の値に当たる
         files: ["**/*.mjs"],
@@ -355,8 +448,8 @@ export default defineConfig({
         },
       },
       {
-        // 絵とスタイルの検査は Node で動き、リポジトリの絵（src/assets、assets-src）と CSS をファイルとして読む
-        files: ["test/assets.test.ts"],
+        // 絵とスタイルの検査と、リポジトリの決まりの検査は Node で動き、リポジトリのファイルを読む
+        files: ["test/assets.test.ts", "test/repo-rules.test.ts"],
         rules: { "import/no-nodejs-modules": "off", "node/no-sync": "off" },
       },
       {
@@ -450,7 +543,7 @@ export default defineConfig({
           "eslint/max-params": ["error", 5],
           // describe と it でコールバックを2段使うので、そのぶん深くしてよい
           "eslint/max-nested-callbacks": ["error", 6],
-          // ---- モックを使わない（古典派のテスト。docs/testing.md の「モックを使わない」） ----
+          // ---- モックを使わない（古典派のテスト） ----
           // モジュールの差し替え、関数の偽物、スパイ、グローバルや時計の差し替えを禁じる。外の境界の偽物は test/fakes.ts に、
           // 本番が頼る形のまま書く。呼ばれた回数や引数を見る確かめもスパイなしでは意味がないので禁じる（出力を見る）
           "vitest/no-restricted-vi-methods": [
@@ -511,9 +604,55 @@ export default defineConfig({
               property,
               message: NO_MOCK,
             })),
+            // 決まった時間は待たない。画面に見えるもの（局面の見出し、残り時間）を待つ
+            {
+              property: "waitForTimeout",
+              message: "決まった時間は待たず、画面に見えるものを waitFor() か expect で待つ",
+            },
           ],
           // Playwright のテストの関数（test、test.describe）は長い
           "eslint/max-lines-per-function": "off",
+        },
+      },
+      {
+        // Page Object（e2e/pages）は画面の探し方と操作だけを持ち、確かめない（expect はテストに書く）
+        files: ["e2e/pages/**"],
+        rules: {
+          "eslint/no-restricted-imports": [
+            "error",
+            {
+              paths: [
+                ...["vitest", "vite-plus/test"].map((name) => ({ name, message: NO_MOCK })),
+                {
+                  name: "@playwright/test",
+                  allowTypeImports: true,
+                  message: "Page Object は確かめない。expect はテストに書く（型だけは読み込んでよい）",
+                },
+              ],
+              patterns: [
+                {
+                  group: ["../fixtures", "../fixtures.ts"],
+                  message: "Page Object は確かめない。expect はテストに書く",
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        // 外の境界の偽物（test/fakes.ts）は、本物のコード（src）を型だけ読み込む（偽物はルールを持たない）。
+        // オラクルの同じ決まり（本物は駆動の中で import() する）は、この規則が import() も止めるので test/repo-rules.test.ts で見る
+        files: ["test/fakes.ts"],
+        rules: {
+          "eslint/no-restricted-imports": [
+            "error",
+            {
+              paths: [{ name: "vitest", message: "vite-plus/test から読み込む" }],
+              patterns: [
+                { group: ["../src/**"], allowTypeImports: true, message: "偽物は本物のコードを型だけ読み込む" },
+              ],
+            },
+          ],
         },
       },
       {
