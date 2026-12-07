@@ -104,6 +104,21 @@ describe("依存", () => {
     expect(setting === undefined || Number(setting) >= 1440).toBe(true);
   });
 
+  it.for([
+    "minimumReleaseAgeStrict: true",
+    "minimumReleaseAgeIgnoreMissingTime: false",
+    "trustPolicy: no-downgrade",
+    "blockExoticSubdeps: true",
+    "strictDepBuilds: true",
+    "trustLockfile: false",
+  ])("pnpm の供給網の守りを外さない: %s", (line) => {
+    // Act
+    const lines = read("pnpm-workspace.yaml").split("\n");
+
+    // Assert
+    expect(lines).toContain(line);
+  });
+
   it("minimumReleaseAgeExclude で待ちを外すのは、版を1つに決めたものだけ（パッケージごと外さない）", () => {
     // Arrange
     const block = /^minimumReleaseAgeExclude:\n(?<items>(?:\s+-.*\n?)*)/mu.exec(read("pnpm-workspace.yaml"));
