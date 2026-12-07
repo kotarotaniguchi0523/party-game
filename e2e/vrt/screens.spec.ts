@@ -1,5 +1,5 @@
 /**
- * 見た目の回帰テスト（docs/visual-regression.md）。偽のサーバー（e2e/fake-server.ts）が流す決まった局面を、
+ * 見た目の回帰テスト。偽のサーバー（e2e/fake-server.ts）が流す決まった局面を、
  * 幅とチーム数ごとに撮り、e2e/__screenshots__ の基準の画像と比べる。
  */
 import { CODE, viewOf } from "../fake-server";

@@ -130,7 +130,7 @@ export function viewOf(teamCount: number, phase: "lobby" | "betting" | "locked" 
     played: 10,
     teams: after,
     final: {
-      bestHit: { teamId: "t1", artistId: DATASET.artist.id, wordId: "w16", odds: 40 },
+      bestHits: [{ teamId: "t1", artistId: DATASET.artist.id, wordId: "w16", odds: 40 }],
       bestRound: { teamId: "t2", delta: 4200, round: 5 },
     },
   };
