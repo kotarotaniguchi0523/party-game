@@ -6,17 +6,19 @@ const PORT = Number(process.env.E2E_PORT ?? 5175);
 const CI = Boolean(process.env.CI);
 
 /**
- * e2e（`pnpm e2e`）。グループごとにディレクトリを分ける。1つだけ流すときは `pnpm e2e:<グループ>`（ディレクトリで絞る。docs/testing.md）。
+ * e2e（`pnpm e2e`）。グループごとにディレクトリを分ける。1つだけ流すときは `pnpm e2e:<グループ>`（ディレクトリで絞る）。
  * - effects: 結果発表の当たりの演出を本物の WebGL で描く（ファイルで動きを許す）
  * - flows: 開発サーバーの本物のルームに何台かの端末でつなぎ、作る → 参加 → 遊ぶ → もう一度 を通す。回線が切れて戻ったときの追いつき（ファイルで時間を長くとる）
- * - vrt: 見た目の回帰テスト（`pnpm vrt`。基準の画像は e2e/__screenshots__。差し替え方は docs/visual-regression.md）
+ * - vrt: 見た目の回帰テスト（`pnpm vrt`。基準の画像は e2e/__screenshots__/ci。比べるのは CI だけ）
  * グループを project にはしない。project が変わるとワーカー（ブラウザ）を立て直すので、全部を流すと 6秒ほど遅くなった。
  * 開発サーバーを別のポートで立てる。@playwright/test の版は、入っている Chromium に合わせて固定している。
  */
 export default defineConfig({
   testDir: ".",
-  // 基準の画像はグループのディレクトリによらず e2e/__screenshots__ に置く（設定ファイルからの相対）
-  snapshotPathTemplate: "__screenshots__/{arg}{ext}",
+  // 基準の画像は CI のイメージで撮った1組だけを、グループのディレクトリによらず e2e/__screenshots__/ci に置く（設定ファイルからの相対）。
+  // ブラウザの版とフォントで画素が変わるので、比べるのは CI だけ。手元では画面を出すところまでを流し、画像は比べない
+  snapshotPathTemplate: "__screenshots__/ci/{arg}{ext}",
+  ignoreSnapshots: !CI,
   // テストはどれも自分の局面（偽のサーバー）か自分のルーム（本物）を使うので、ファイルの中でも並べて流せる。
   // 端末のコア数だけ並べる（4コアで、前からあった36のテストが 50秒 → 31秒。`--workers` で変えられる）
   fullyParallel: true,
@@ -25,7 +27,12 @@ export default defineConfig({
   forbidOnly: CI,
   retries: 0,
   reporter: CI ? [["list"], ["html", { open: "never" }]] : [["list"]],
-  expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.002, animations: "disabled", caret: "hide" } },
+  // CI では、開発サーバーが最初の画面のモジュールを変換し終えるまでに 5秒を超えることがある（最初に流れた 2つのテストだけが
+  // 「ルームを確かめています…」のまま落ちた）。待つ上限だけを延ばす。通るテストは延びない
+  expect: {
+    timeout: CI ? 20_000 : 5000,
+    toHaveScreenshot: { maxDiffPixelRatio: 0.002, animations: "disabled", caret: "hide" },
+  },
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
     locale: "ja-JP",
