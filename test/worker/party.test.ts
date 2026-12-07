@@ -12,7 +12,7 @@ import { boardOf } from "../../src/shared/dataset";
 import type { AdminAction, ClientMessage, Pass, RoomView, ServerMessage } from "../../src/shared/protocol";
 import { DEFAULT_SETTINGS, GRACE_MS } from "../../src/shared/rules";
 import type { Settings } from "../../src/shared/rules";
-import { captureConsole } from "../fakes";
+import { captureConsole, FakeAnalyticsEngine } from "../fakes";
 
 // 型（cloudflare.config.ts の入口の型）では default が無いこともある形になる。テストの入口（entry.ts）は default を出す
 const worker = workerExports.default!;
@@ -162,6 +162,20 @@ async function betting(code: string, settings = DEFAULT_SETTINGS) {
   return room;
 }
 
+/**
+ * `act` を流すあいだだけ、Worker の Analytics Engine のバインディングを `telemetry` に替える（ローカルの本物は書いた点を読めない）。
+ * 終わったら（投げても）本物に戻す。
+ */
+async function withTelemetry<T>(telemetry: AnalyticsEngineDataset, act: () => Promise<T>): Promise<T> {
+  const real = env.TELEMETRY;
+  Object.assign(env, { TELEMETRY: telemetry });
+  try {
+    return await act();
+  } finally {
+    Object.assign(env, { TELEMETRY: real });
+  }
+}
+
 describe("ルームの WebSocket の入口", () => {
   it.for<{ name: string; path: string; headers: Record<string, string> | undefined; status: number }>([
     { name: "よそのサイト", path: "/parties/room/0001", headers: { origin: "https://evil.example" }, status: 403 },
@@ -185,6 +199,52 @@ describe("ルームの WebSocket の入口", () => {
 
     // Assert
     expect(response.status).toBe(status);
+  });
+
+  it("通した接続は、知らせの分母として Analytics Engine に 1 点だけ書き、断った接続は書かない", async () => {
+    // Arrange
+    const telemetry = new FakeAnalyticsEngine();
+    const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Mobile/15E148 Safari/604.1";
+
+    // Act
+    const response = await withTelemetry(telemetry, async () => {
+      await upgrade("/parties/room/0005", { origin: "https://evil.example", "user-agent": iphone });
+      return upgrade("/parties/room/0005", { origin, "user-agent": iphone });
+    });
+
+    // Assert
+    expect(response.status).toBe(101);
+    expect(telemetry.points).toEqual([
+      {
+        indexes: ["connect"],
+        blobs: [
+          "connect",
+          "",
+          "",
+          "/room/:code",
+          "",
+          env.CF_VERSION_METADATA.id,
+          env.CF_VERSION_METADATA.tag,
+          "safari",
+          "ios",
+          "info",
+          "",
+          "",
+          "production",
+        ],
+        doubles: [1, 0, 0, 0, 0],
+      },
+    ]);
+  });
+
+  it("Analytics Engine に書けなくても、接続はそのまま通す", async () => {
+    // Act
+    const noRoom = await withTelemetry(new FakeAnalyticsEngine({ down: true }), async () =>
+      connect({ code: "0006", memberId: "x", token: "y" }),
+    );
+
+    // Assert
+    await expect(noRoom.closed).resolves.toBe(4001);
   });
 
   it("ルームがない接続は 4001 で閉じる", async () => {

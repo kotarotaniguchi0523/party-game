@@ -1,6 +1,7 @@
 /**
- * この画面の知らせの送り手（report.ts）を、ブラウザ（navigator.sendBeacon、navigator.onLine、location、window のイベント）に
- * つなぐだけ。判断は report.ts にある。ブラウザの中でだけ動く（Node のテストは report.ts を確かめる）。
+ * この画面の知らせの送り手（report.ts）を、ブラウザ（navigator.sendBeacon、navigator.onLine、location、setTimeout、
+ * window のイベント）とビルドの ID につなぐだけ。判断は report.ts にある。ブラウザの中でだけ動く（Node のテストは report.ts を確かめる）。
+ * 入れるのは端末の入口（src/client.tsx）で、hydration より前。
  */
 import { useEffect } from "react";
 import { REPORTS_PATH } from "../shared/report";
@@ -17,7 +18,13 @@ export function reportProblem(problem: Problem): void {
 /** 送り手を入れる（画面で 1 回だけ。2 回目からは何もしない）。 */
 export function installReporter(): void {
   if (page) return;
-  page = createReporter({ send, online: () => navigator.onLine, path: () => location.pathname });
+  page = createReporter({
+    send,
+    online: () => navigator.onLine,
+    path: () => location.pathname,
+    after: (ms, fire) => setTimeout(fire, ms),
+    build: CLIENT_BUILD_ID,
+  });
   listenPage(page);
 }
 
@@ -33,7 +40,11 @@ function send(body: string): void {
   });
 }
 
-/** 経路の「うまく表示できませんでした」の画面に出た例外を、1 回だけ知らせる。 */
+/**
+ * 経路の「うまく表示できませんでした」の画面に出た例外を、1 回だけ知らせる。ふつうは React の onCaughtError（src/client.tsx）が
+ * 先に同じ例外を `route` で知らせていて、ここから知らせても送り手（report.ts）は同じオブジェクトを数えない。onCaughtError を
+ * 通らずにこの画面になったときの備え。
+ */
 export function useReportedError(error: unknown): void {
   useEffect(() => {
     reportProblem({ kind: "route", error });

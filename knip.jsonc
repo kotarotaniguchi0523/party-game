@@ -8,6 +8,8 @@
     "cloudflare.config.ts",
     // vitest.config.ts の cloudflareTest({ main }) に文字列で渡す、workerd の中のテストの入口
     "test/worker/entry.ts",
+    // 手で流す道具（node scripts/resolve-stack.ts。CI の成果物の source map で、端末の知らせのスタックを元のファイルに戻す）
+    "scripts/resolve-stack.ts",
   ],
   // Node だけの Vitest の設定（vitest.oracle.config.ts）。抜けの検査（package.json の gaps: oracle-gaps --config）と
   // mutator（mutator.config.json の vitestConfig）が読む。どちらの引数も knip が読めないので、Vitest のプラグインに

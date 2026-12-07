@@ -255,7 +255,7 @@ describe("演出の進み方（effects/runner.ts）: 失敗をサーバーへ知
     ]);
   });
 
-  it("再生の途中で描けなくなったら（context lost）、片付けて終わりの形にし、そのわけを知らせる", async () => {
+  it("再生の途中で描けなくなったら（context lost）、片付けて終わりの形にし、context が失われたことを知らせる", async () => {
     // Arrange
     const { scene, settled, problems, effect } = await playing();
     const lost = new Error("WebGL context lost");
@@ -266,7 +266,7 @@ describe("演出の進み方（effects/runner.ts）: 失敗をサーバーへ知
     // Assert
     expect(effect.state).toBe("done");
     expect(settled.count).toBe(1);
-    expect(problems).toEqual([{ kind: "effect", error: lost, detail: { effect: "test", stage: "play" } }]);
+    expect(problems).toEqual([{ kind: "effect", error: lost, detail: { effect: "test", stage: "context" } }]);
   });
 
   it("仕上げで投げたら、仕上げで失敗したことを知らせる", async () => {

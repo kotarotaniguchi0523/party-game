@@ -47,6 +47,7 @@ export function openRoom(pass: Pass): { store: Store; close: () => void } {
       const id = setTimeout(fire, ms);
       return () => clearTimeout(id);
     },
+    clock: () => performance.now(),
     show: showChange,
     report: reportProblem,
   });

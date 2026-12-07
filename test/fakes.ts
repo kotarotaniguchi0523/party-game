@@ -141,6 +141,22 @@ export class FakeRateLimiter implements RateLimit {
   }
 }
 
+/**
+ * Workers Analytics Engine のバインディング（AnalyticsEngineDataset）の偽物。書かれた点を書かれた順に `points` に残す。
+ * `down` にすると、バインディングの障害のように投げる。
+ */
+export class FakeAnalyticsEngine implements AnalyticsEngineDataset {
+  readonly points: AnalyticsEngineDataPoint[] = [];
+  private readonly down: boolean;
+  constructor({ down = false }: { down?: boolean } = {}) {
+    this.down = down;
+  }
+  writeDataPoint(point?: AnalyticsEngineDataPoint): void {
+    if (this.down) throw new Error("analytics engine is down");
+    if (point !== undefined) this.points.push(point);
+  }
+}
+
 /** 偽の描き手が受け取った指示。 */
 type SceneCommand = "play" | "finish" | "destroy";
 

@@ -101,6 +101,22 @@ jobs:
       - uses: ./.github/actions/setup
       - run: pnpm exec vp run build
       - run: pnpm exec cf deploy --prebuilt --dry-run
+      # 端末の source map（SOURCEMAP=1。JS からは指さない hidden）を作り、本番には置かずに成果物にだけ上げる。
+      # 知らせのスタックは scripts/resolve-stack.ts で元のファイルに戻す。名前のコミットは知らせの build と同じ（12 文字に切る前）。
+      # source map を作っても JS の中身と名前（ハッシュ）が変わらないことを、上のビルドの JS と比べて確かめる（合わなければ止める）
+      - name: client source maps
+        shell: bash
+        run: |
+          assets=.cloudflare/output/v1/workers/default/assets/assets
+          (cd "$assets" && sha256sum -- *.js) > "$RUNNER_TEMP/client-js.sha256"
+          SOURCEMAP=1 pnpm exec vp run build
+          (cd "$assets" && sha256sum -- *.js) | diff "$RUNNER_TEMP/client-js.sha256" -
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: client-sourcemaps-${{ github.sha }}
+          path: .cloudflare/output/v1/workers/default/assets/assets/*.map
+          retention-days: 90
+          if-no-files-found: error
       # cf は TanStack Start と判定すると --mode を通さないので、検証環境は vp で直接ビルドしてから確かめる
       - run: pnpm exec vp run build:staging
       - run: pnpm exec cf deploy --prebuilt --dry-run --mode staging
