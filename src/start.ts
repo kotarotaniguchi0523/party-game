@@ -6,7 +6,7 @@ import { makeLog, requestIdOf } from "./server/log.server";
 // 画面とサーバー関数に共通でかける: リクエスト ID、1 リクエスト 1 行のログ、見出し、サーバー関数の大きさと連打の制限
 const common = createMiddleware().server(async ({ next, request, pathname, handlerType }) => {
   const requestId = requestIdOf(request);
-  const log = makeLog(env, requestId);
+  const log = makeLog(env, { requestId });
   // パスだけを書き、クエリは書かない（GET のサーバー関数は中身を ?payload= に載せるため）
   const route = { method: request.method, path: pathname };
   const started = Date.now();
