@@ -11,19 +11,21 @@ import type { Dataset } from "../src/shared/dataset";
 import { DEFAULT_SETTINGS } from "../src/shared/rules";
 import type { Chip, Settings } from "../src/shared/rules";
 import type { AdminAction, ClientMessage, ServerMessage } from "../src/shared/protocol";
-import { RoomCore } from "../src/server/room-core";
-import type { Outgoing, RoomCoreDeps, SavedRoom } from "../src/server/room-core";
+import { createRoomCore, restoreRoomCore } from "../src/server/room/service/room-core";
+import type { RoomCore, RoomDeps } from "../src/server/room/service/room-core";
+import type { Outgoing } from "../src/server/room/usecase/commands";
+import type { SavedRoom } from "../src/server/room/usecase/saved";
 import { datasets } from "./datasets";
 import { roomDeps } from "./fakes";
 import type { FakeClock } from "./fakes";
 
 // データセットは test/datasets.ts に置く（RoomCore を読み込まずに使えるように。test/oracles が使う）
-export { artistA, artistB, datasets, sampleDatasets } from "./datasets";
+export { artistA, artistB, artistTie, datasets, sampleDatasets } from "./datasets";
 
 /** 本物の RoomCore と、それに渡した偽の時計。 */
 export type Room = { core: RoomCore; clock: FakeClock };
 /** 作ったルームと、同じ時計と ID で戻すときに渡す deps。 */
-type CreatedRoom = Room & { deps: RoomCoreDeps };
+type CreatedRoom = Room & { deps: RoomDeps };
 /** 司会者の操作を送る関数。`by` で別の人からも送れる。 */
 type HostGo = (action: AdminAction, by?: string) => Outgoing[];
 /** アリス（司会者）とボブが入ったルーム。 */
@@ -32,7 +34,7 @@ type SeatedRoom = CreatedRoom & { alice: string; bob: string; host: string; go: 
 /** 部屋番号 1234 のルームを作る。時計と ID は偽物、データセットは検査を通したもの。 */
 export function createRoom(settings: Settings = DEFAULT_SETTINGS, sets: readonly Dataset[] = datasets): CreatedRoom {
   const { deps, clock } = roomDeps(sets);
-  const core = RoomCore.create(deps, { code: "1234", settings });
+  const core = createRoomCore(deps, { code: "1234", settings });
   return { core, deps, clock };
 }
 
@@ -151,7 +153,7 @@ export const stored = (core: RoomCore): SavedRoom => JSON.parse(JSON.stringify(c
 
 /** 保存（JSON を通したもの）から、同じ deps でルームを戻す。戻せなければ止める。 */
 export function restoreFrom(room: Pick<ReturnType<typeof createRoom>, "deps">, saved: SavedRoom): RoomCore {
-  const core = RoomCore.restore(room.deps, saved);
+  const core = restoreRoomCore(room.deps, saved);
   if (!core) throw new Error("保存から戻せなかった");
   return core;
 }
@@ -162,6 +164,8 @@ export class Terminal {
   readonly memberId: string;
   /** ルームへ送った（WebSocket に載せた）メッセージ。切れているあいだに送ろうとしたものは載らない。 */
   readonly sent: ClientMessage[] = [];
+  /** ルームから届いた（store に入れた）メッセージ。届いた順。 */
+  readonly received: ServerMessage[] = [];
   open = false;
   private readonly network: FakeNetwork;
   /** 送ったが、まだルームに届いていない文字。 */
@@ -209,7 +213,9 @@ export class Terminal {
 
   /** 届いた文字を、本番と同じく JSON として読んで store に入れる。 */
   receive(text: string): void {
-    this.store.set(atoms.receive, JSON.parse(text) as ServerMessage);
+    const message = JSON.parse(text) as ServerMessage;
+    this.received.push(message);
+    this.store.set(atoms.receive, message);
   }
 }
 

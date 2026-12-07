@@ -53,6 +53,25 @@ export const artistB: Dataset = checked({
   ],
 });
 
+/**
+ * 最高配当が同点になる歌手。曲T1 は同じオッズ（5倍）の2つのワードと、低いオッズ（2倍）のワードが答え。
+ * 答えの並びはデータセットの並びと逆にしてある。曲T2 は海（5倍）だけが答え。
+ */
+export const artistTie: Dataset = checked({
+  schemaVersion: 1,
+  artist: { id: "artist-tie", name: "歌手T" },
+  words: [
+    { id: "t-moon", text: "月", odds: 5 },
+    { id: "t-sea", text: "海", odds: 5 },
+    { id: "t-sky", text: "空", odds: 2 },
+    { id: "t-rain", text: "雨", odds: 8 },
+  ],
+  songs: [
+    { id: "tie1", title: "曲T1", answers: ["t-sky", "t-sea", "t-moon"] },
+    { id: "tie2", title: "曲T2", answers: ["t-sea"] },
+  ],
+});
+
 export const datasets = [artistA, artistB];
 
 let samples: readonly Dataset[] | undefined;

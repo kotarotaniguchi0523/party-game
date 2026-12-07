@@ -10,7 +10,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 import { createMachine, types } from "xstate";
 import type { SnapshotFrom } from "xstate";
-import { RoomCore } from "../../src/server/room-core";
+import { restoreRoomCore } from "../../src/server/room/service/room-core";
 import type { Settings } from "../../src/shared/rules";
 import { bettingRoom, place, undoChip } from "../fixtures";
 
@@ -100,7 +100,7 @@ const sut: TestSut<Snapshot, Parameters<typeof deadlineModel.transition>[1]> = {
         } else if (event.type === "ALARM") {
           room.core.deadline();
         } else if (event.type === "RESTORE") {
-          room.core = RoomCore.restore(room.deps, JSON.parse(JSON.stringify(room.core.save())))!;
+          room.core = restoreRoomCore(room.deps, JSON.parse(JSON.stringify(room.core.save())))!;
         }
       },
       advance: (ms) => {

@@ -1,0 +1,1026 @@
+[
+  {
+    "name": "ロビー",
+    "stored": {
+      "saved": {
+        "version": 0,
+        "room": {
+          "status": "active",
+          "value": "lobby",
+          "historyValue": {},
+          "context": {
+            "code": "1234",
+            "settings": {
+              "initialCoins": 1000,
+              "songCount": 10,
+              "betSeconds": 20
+            },
+            "teams": [
+              {
+                "id": "t1",
+                "name": "チーム1"
+              },
+              {
+                "id": "t2",
+                "name": "チーム2"
+              },
+              {
+                "id": "t3",
+                "name": "チーム3"
+              }
+            ],
+            "members": [
+              {
+                "id": "id1",
+                "nickname": "アリス",
+                "teamId": "t1"
+              },
+              {
+                "id": "id3",
+                "nickname": "ボブ",
+                "teamId": "t2"
+              }
+            ],
+            "artistId": null,
+            "rounds": [],
+            "coins": {},
+            "beforeTitle": {},
+            "songId": null,
+            "deadline": null,
+            "bets": [],
+            "undone": [],
+            "beforeReveal": null
+          },
+          "children": {},
+          "timers": [],
+          "nextTimerId": 0,
+          "machine": {
+            "id": "room",
+            "version": "2"
+          }
+        },
+        "demo": null,
+        "tokens": {
+          "id1": "id2",
+          "id3": "id4"
+        }
+      },
+      "touchedAt": 1000000,
+      "mark": {
+        "phase": "lobby",
+        "demo": false
+      }
+    }
+  },
+  {
+    "name": "ロビーのデモ",
+    "stored": {
+      "saved": {
+        "version": 0,
+        "room": {
+          "status": "active",
+          "value": "lobby",
+          "historyValue": {},
+          "context": {
+            "code": "1234",
+            "settings": {
+              "initialCoins": 1000,
+              "songCount": 10,
+              "betSeconds": 30
+            },
+            "teams": [
+              {
+                "id": "t1",
+                "name": "チーム1"
+              },
+              {
+                "id": "t2",
+                "name": "チーム2"
+              },
+              {
+                "id": "t3",
+                "name": "チーム3"
+              },
+              {
+                "id": "t4",
+                "name": "チーム4"
+              }
+            ],
+            "members": [
+              {
+                "id": "id1",
+                "nickname": "アリス",
+                "teamId": "t1"
+              },
+              {
+                "id": "id3",
+                "nickname": "ボブ",
+                "teamId": "t2"
+              }
+            ],
+            "artistId": null,
+            "rounds": [],
+            "coins": {},
+            "beforeTitle": {},
+            "songId": null,
+            "deadline": null,
+            "bets": [],
+            "undone": [],
+            "beforeReveal": null
+          },
+          "children": {},
+          "timers": [],
+          "nextTimerId": 0,
+          "machine": {
+            "id": "room",
+            "version": "2"
+          }
+        },
+        "demo": {
+          "status": "active",
+          "value": "practicing",
+          "historyValue": {},
+          "context": {
+            "coins": {
+              "t1": 900,
+              "t2": 1000,
+              "t3": 1000,
+              "t4": 1000
+            },
+            "bets": [
+              {
+                "opId": "d:1",
+                "memberId": "id1",
+                "teamId": "t1",
+                "wordId": "d1",
+                "amount": 100
+              }
+            ],
+            "undone": [
+              {
+                "opId": "d:3",
+                "memberId": "id1",
+                "teamId": "t1",
+                "target": "d:2"
+              }
+            ]
+          },
+          "children": {},
+          "timers": [],
+          "nextTimerId": 0,
+          "machine": {
+            "id": "demo",
+            "version": "2"
+          }
+        },
+        "tokens": {
+          "id1": "id2",
+          "id3": "id4"
+        }
+      },
+      "touchedAt": 1000000,
+      "mark": {
+        "phase": "lobby",
+        "demo": true
+      }
+    }
+  },
+  {
+    "name": "デモの開示",
+    "stored": {
+      "saved": {
+        "version": 0,
+        "room": {
+          "status": "active",
+          "value": "lobby",
+          "historyValue": {},
+          "context": {
+            "code": "1234",
+            "settings": {
+              "initialCoins": 1000,
+              "songCount": 10,
+              "betSeconds": 30
+            },
+            "teams": [
+              {
+                "id": "t1",
+                "name": "チーム1"
+              },
+              {
+                "id": "t2",
+                "name": "チーム2"
+              },
+              {
+                "id": "t3",
+                "name": "チーム3"
+              },
+              {
+                "id": "t4",
+                "name": "チーム4"
+              }
+            ],
+            "members": [
+              {
+                "id": "id1",
+                "nickname": "アリス",
+                "teamId": "t1"
+              },
+              {
+                "id": "id3",
+                "nickname": "ボブ",
+                "teamId": "t2"
+              }
+            ],
+            "artistId": null,
+            "rounds": [],
+            "coins": {},
+            "beforeTitle": {},
+            "songId": null,
+            "deadline": null,
+            "bets": [],
+            "undone": [],
+            "beforeReveal": null
+          },
+          "children": {},
+          "timers": [],
+          "nextTimerId": 0,
+          "machine": {
+            "id": "room",
+            "version": "2"
+          }
+        },
+        "demo": {
+          "status": "active",
+          "value": "practiceRevealed",
+          "historyValue": {},
+          "context": {
+            "coins": {
+              "t1": 1050,
+              "t2": 1000,
+              "t3": 1000,
+              "t4": 1000
+            },
+            "bets": [
+              {
+                "opId": "d:1",
+                "memberId": "id1",
+                "teamId": "t1",
+                "wordId": "d1",
+                "amount": 100
+              }
+            ],
+            "undone": [
+              {
+                "opId": "d:3",
+                "memberId": "id1",
+                "teamId": "t1",
+                "target": "d:2"
+              }
+            ]
+          },
+          "children": {},
+          "timers": [],
+          "nextTimerId": 0,
+          "machine": {
+            "id": "demo",
+            "version": "2"
+          }
+        },
+        "tokens": {
+          "id1": "id2",
+          "id3": "id4"
+        }
+      },
+      "touchedAt": 1000000,
+      "mark": {
+        "phase": "lobby",
+        "demo": true
+      }
+    }
+  },
+  {
+    "name": "待機",
+    "stored": {
+      "saved": {
+        "version": 2,
+        "room": {
+          "status": "active",
+          "value": "waiting",
+          "historyValue": {},
+          "context": {
+            "code": "1234",
+            "settings": {
+              "initialCoins": 1000,
+              "songCount": 10,
+              "betSeconds": 20
+            },
+            "teams": [
+              {
+                "id": "t1",
+                "name": "チーム1"
+              },
+              {
+                "id": "t2",
+                "name": "チーム2"
+              },
+              {
+                "id": "t3",
+                "name": "チーム3"
+              }
+            ],
+            "members": [
+              {
+                "id": "id1",
+                "nickname": "アリス",
+                "teamId": "t1"
+              },
+              {
+                "id": "id3",
+                "nickname": "ボブ",
+                "teamId": "t2"
+              }
+            ],
+            "artistId": "artist-a",
+            "rounds": [],
+            "coins": {
+              "t1": 1000,
+              "t2": 1000,
+              "t3": 1000
+            },
+            "beforeTitle": {},
+            "songId": null,
+            "deadline": null,
+            "bets": [],
+            "undone": [],
+            "beforeReveal": null
+          },
+          "children": {},
+          "timers": [],
+          "nextTimerId": 0,
+          "machine": {
+            "id": "room",
+            "version": "2"
+          }
+        },
+        "demo": null,
+        "tokens": {
+          "id1": "id2",
+          "id3": "id4"
+        }
+      },
+      "touchedAt": 1000000,
+      "mark": {
+        "phase": "waiting",
+        "demo": false
+      }
+    }
+  },
+  {
+    "name": "受付中",
+    "stored": {
+      "saved": {
+        "version": 4,
+        "room": {
+          "status": "active",
+          "value": "betting",
+          "historyValue": {},
+          "context": {
+            "code": "1234",
+            "settings": {
+              "initialCoins": 1000,
+              "songCount": 10,
+              "betSeconds": 20
+            },
+            "teams": [
+              {
+                "id": "t1",
+                "name": "チーム1"
+              },
+              {
+                "id": "t2",
+                "name": "チーム2"
+              },
+              {
+                "id": "t3",
+                "name": "チーム3"
+              }
+            ],
+            "members": [
+              {
+                "id": "id1",
+                "nickname": "アリス",
+                "teamId": "t1"
+              },
+              {
+                "id": "id3",
+                "nickname": "ボブ",
+                "teamId": "t2"
+              }
+            ],
+            "artistId": "artist-a",
+            "rounds": [],
+            "coins": {
+              "t1": 900,
+              "t2": 500,
+              "t3": 1000
+            },
+            "beforeTitle": {
+              "t1": 1000,
+              "t2": 1000,
+              "t3": 1000
+            },
+            "songId": "a1",
+            "deadline": 1020000,
+            "bets": [
+              {
+                "opId": "a:1",
+                "memberId": "id1",
+                "teamId": "t1",
+                "wordId": "a-summer",
+                "amount": 100
+              },
+              {
+                "opId": "b:1",
+                "memberId": "id3",
+                "teamId": "t2",
+                "wordId": "a-bike",
+                "amount": 500
+              }
+            ],
+            "undone": [
+              {
+                "opId": "b:3",
+                "memberId": "id3",
+                "teamId": "t2",
+                "target": "b:2"
+              }
+            ],
+            "beforeReveal": null
+          },
+          "children": {},
+          "timers": [],
+          "nextTimerId": 0,
+          "machine": {
+            "id": "room",
+            "version": "2"
+          }
+        },
+        "demo": null,
+        "tokens": {
+          "id1": "id2",
+          "id3": "id4"
+        }
+      },
+      "touchedAt": 1000000,
+      "mark": {
+        "phase": "betting",
+        "demo": false
+      }
+    }
+  },
+  {
+    "name": "受付終了",
+    "stored": {
+      "saved": {
+        "version": 4,
+        "room": {
+          "status": "active",
+          "value": "locked",
+          "historyValue": {},
+          "context": {
+            "code": "1234",
+            "settings": {
+              "initialCoins": 1000,
+              "songCount": 10,
+              "betSeconds": 20
+            },
+            "teams": [
+              {
+                "id": "t1",
+                "name": "チーム1"
+              },
+              {
+                "id": "t2",
+                "name": "チーム2"
+              },
+              {
+                "id": "t3",
+                "name": "チーム3"
+              }
+            ],
+            "members": [
+              {
+                "id": "id1",
+                "nickname": "アリス",
+                "teamId": "t1"
+              },
+              {
+                "id": "id3",
+                "nickname": "ボブ",
+                "teamId": "t2"
+              }
+            ],
+            "artistId": "artist-a",
+            "rounds": [],
+            "coins": {
+              "t1": 900,
+              "t2": 1000,
+              "t3": 1000
+            },
+            "beforeTitle": {
+              "t1": 1000,
+              "t2": 1000,
+              "t3": 1000
+            },
+            "songId": "a1",
+            "deadline": null,
+            "bets": [
+              {
+                "opId": "a:1",
+                "memberId": "id1",
+                "teamId": "t1",
+                "wordId": "a-summer",
+                "amount": 100
+              }
+            ],
+            "undone": [],
+            "beforeReveal": null
+          },
+          "children": {},
+          "timers": [],
+          "nextTimerId": 0,
+          "machine": {
+            "id": "room",
+            "version": "2"
+          }
+        },
+        "demo": null,
+        "tokens": {
+          "id1": "id2",
+          "id3": "id4"
+        }
+      },
+      "touchedAt": 1000000,
+      "mark": {
+        "phase": "locked",
+        "demo": false
+      }
+    }
+  },
+  {
+    "name": "開示",
+    "stored": {
+      "saved": {
+        "version": 5,
+        "room": {
+          "status": "active",
+          "value": "revealed",
+          "historyValue": {},
+          "context": {
+            "code": "1234",
+            "settings": {
+              "initialCoins": 1000,
+              "songCount": 10,
+              "betSeconds": 20
+            },
+            "teams": [
+              {
+                "id": "t1",
+                "name": "チーム1"
+              },
+              {
+                "id": "t2",
+                "name": "チーム2"
+              },
+              {
+                "id": "t3",
+                "name": "チーム3"
+              }
+            ],
+            "members": [
+              {
+                "id": "id1",
+                "nickname": "アリス",
+                "teamId": "t1"
+              },
+              {
+                "id": "id3",
+                "nickname": "ボブ",
+                "teamId": "t2"
+              }
+            ],
+            "artistId": "artist-a",
+            "rounds": [
+              {
+                "artistId": "artist-a",
+                "songId": "a1",
+                "bestHits": [
+                  {
+                    "teamId": "t2",
+                    "artistId": "artist-a",
+                    "wordId": "a-bike",
+                    "odds": 14
+                  }
+                ],
+                "bestGain": {
+                  "teamId": "t2",
+                  "delta": 6500
+                }
+              }
+            ],
+            "coins": {
+              "t1": 1120,
+              "t2": 7500,
+              "t3": 1000
+            },
+            "beforeTitle": {
+              "t1": 1000,
+              "t2": 1000,
+              "t3": 1000
+            },
+            "songId": "a1",
+            "deadline": null,
+            "bets": [
+              {
+                "opId": "a:1",
+                "memberId": "id1",
+                "teamId": "t1",
+                "wordId": "a-summer",
+                "amount": 100
+              },
+              {
+                "opId": "b:1",
+                "memberId": "id3",
+                "teamId": "t2",
+                "wordId": "a-bike",
+                "amount": 500
+              }
+            ],
+            "undone": [],
+            "beforeReveal": {
+              "coins": {
+                "t1": 900,
+                "t2": 500,
+                "t3": 1000
+              },
+              "rounds": []
+            }
+          },
+          "children": {},
+          "timers": [],
+          "nextTimerId": 0,
+          "machine": {
+            "id": "room",
+            "version": "2"
+          }
+        },
+        "demo": null,
+        "tokens": {
+          "id1": "id2",
+          "id3": "id4"
+        }
+      },
+      "touchedAt": 1000000,
+      "mark": {
+        "phase": "revealed",
+        "demo": false
+      }
+    }
+  },
+  {
+    "name": "開示のデモ",
+    "stored": {
+      "saved": {
+        "version": 5,
+        "room": {
+          "status": "active",
+          "value": "revealed",
+          "historyValue": {},
+          "context": {
+            "code": "1234",
+            "settings": {
+              "initialCoins": 1000,
+              "songCount": 10,
+              "betSeconds": 20
+            },
+            "teams": [
+              {
+                "id": "t1",
+                "name": "チーム1"
+              },
+              {
+                "id": "t2",
+                "name": "チーム2"
+              },
+              {
+                "id": "t3",
+                "name": "チーム3"
+              }
+            ],
+            "members": [
+              {
+                "id": "id1",
+                "nickname": "アリス",
+                "teamId": "t1"
+              },
+              {
+                "id": "id3",
+                "nickname": "ボブ",
+                "teamId": "t2"
+              }
+            ],
+            "artistId": "artist-a",
+            "rounds": [
+              {
+                "artistId": "artist-a",
+                "songId": "a1",
+                "bestHits": [
+                  {
+                    "teamId": "t2",
+                    "artistId": "artist-a",
+                    "wordId": "a-bike",
+                    "odds": 14
+                  }
+                ],
+                "bestGain": {
+                  "teamId": "t2",
+                  "delta": 6500
+                }
+              }
+            ],
+            "coins": {
+              "t1": 1120,
+              "t2": 7500,
+              "t3": 1000
+            },
+            "beforeTitle": {
+              "t1": 1000,
+              "t2": 1000,
+              "t3": 1000
+            },
+            "songId": "a1",
+            "deadline": null,
+            "bets": [
+              {
+                "opId": "a:1",
+                "memberId": "id1",
+                "teamId": "t1",
+                "wordId": "a-summer",
+                "amount": 100
+              },
+              {
+                "opId": "b:1",
+                "memberId": "id3",
+                "teamId": "t2",
+                "wordId": "a-bike",
+                "amount": 500
+              }
+            ],
+            "undone": [],
+            "beforeReveal": {
+              "coins": {
+                "t1": 900,
+                "t2": 500,
+                "t3": 1000
+              },
+              "rounds": []
+            }
+          },
+          "children": {},
+          "timers": [],
+          "nextTimerId": 0,
+          "machine": {
+            "id": "room",
+            "version": "2"
+          }
+        },
+        "demo": {
+          "status": "active",
+          "value": "practicing",
+          "historyValue": {},
+          "context": {
+            "coins": {
+              "t1": 1000,
+              "t2": 1000,
+              "t3": 1000
+            },
+            "bets": [],
+            "undone": []
+          },
+          "children": {},
+          "timers": [],
+          "nextTimerId": 0,
+          "machine": {
+            "id": "demo",
+            "version": "2"
+          }
+        },
+        "tokens": {
+          "id1": "id2",
+          "id3": "id4"
+        }
+      },
+      "touchedAt": 1000000,
+      "mark": {
+        "phase": "revealed",
+        "demo": true
+      }
+    }
+  },
+  {
+    "name": "終了",
+    "stored": {
+      "saved": {
+        "version": 6,
+        "room": {
+          "status": "active",
+          "value": "finished",
+          "historyValue": {},
+          "context": {
+            "code": "1234",
+            "settings": {
+              "initialCoins": 1000,
+              "songCount": 10,
+              "betSeconds": 20
+            },
+            "teams": [
+              {
+                "id": "t1",
+                "name": "チーム1"
+              },
+              {
+                "id": "t2",
+                "name": "チーム2"
+              },
+              {
+                "id": "t3",
+                "name": "チーム3"
+              }
+            ],
+            "members": [
+              {
+                "id": "id1",
+                "nickname": "アリス",
+                "teamId": "t1"
+              },
+              {
+                "id": "id3",
+                "nickname": "ボブ",
+                "teamId": "t2"
+              }
+            ],
+            "artistId": "artist-a",
+            "rounds": [
+              {
+                "artistId": "artist-a",
+                "songId": "a1",
+                "bestHits": [
+                  {
+                    "teamId": "t2",
+                    "artistId": "artist-a",
+                    "wordId": "a-bike",
+                    "odds": 14
+                  }
+                ],
+                "bestGain": {
+                  "teamId": "t2",
+                  "delta": 6500
+                }
+              }
+            ],
+            "coins": {
+              "t1": 1120,
+              "t2": 7500,
+              "t3": 1000
+            },
+            "beforeTitle": {
+              "t1": 1000,
+              "t2": 1000,
+              "t3": 1000
+            },
+            "songId": null,
+            "deadline": null,
+            "bets": [],
+            "undone": [],
+            "beforeReveal": null
+          },
+          "children": {},
+          "timers": [],
+          "nextTimerId": 0,
+          "machine": {
+            "id": "room",
+            "version": "2"
+          }
+        },
+        "demo": null,
+        "tokens": {
+          "id1": "id2",
+          "id3": "id4"
+        }
+      },
+      "touchedAt": 1000000,
+      "mark": {
+        "phase": "finished",
+        "demo": false
+      }
+    }
+  },
+  {
+    "name": "閉じた",
+    "stored": {
+      "saved": {
+        "version": 7,
+        "room": {
+          "status": "active",
+          "value": "closed",
+          "historyValue": {},
+          "context": {
+            "code": "1234",
+            "settings": {
+              "initialCoins": 1000,
+              "songCount": 10,
+              "betSeconds": 20
+            },
+            "teams": [
+              {
+                "id": "t1",
+                "name": "チーム1"
+              },
+              {
+                "id": "t2",
+                "name": "チーム2"
+              },
+              {
+                "id": "t3",
+                "name": "チーム3"
+              }
+            ],
+            "members": [
+              {
+                "id": "id1",
+                "nickname": "アリス",
+                "teamId": "t1"
+              },
+              {
+                "id": "id3",
+                "nickname": "ボブ",
+                "teamId": "t2"
+              }
+            ],
+            "artistId": "artist-a",
+            "rounds": [
+              {
+                "artistId": "artist-a",
+                "songId": "a1",
+                "bestHits": [
+                  {
+                    "teamId": "t2",
+                    "artistId": "artist-a",
+                    "wordId": "a-bike",
+                    "odds": 14
+                  }
+                ],
+                "bestGain": {
+                  "teamId": "t2",
+                  "delta": 6500
+                }
+              }
+            ],
+            "coins": {
+              "t1": 1120,
+              "t2": 7500,
+              "t3": 1000
+            },
+            "beforeTitle": {
+              "t1": 1000,
+              "t2": 1000,
+              "t3": 1000
+            },
+            "songId": null,
+            "deadline": null,
+            "bets": [],
+            "undone": [],
+            "beforeReveal": null
+          },
+          "children": {},
+          "timers": [],
+          "nextTimerId": 0,
+          "machine": {
+            "id": "room",
+            "version": "2"
+          }
+        },
+        "demo": null,
+        "tokens": {
+          "id1": "id2",
+          "id3": "id4"
+        }
+      },
+      "touchedAt": 1000000,
+      "mark": {
+        "phase": "closed",
+        "demo": false
+      }
+    }
+  }
+]

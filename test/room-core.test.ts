@@ -3,8 +3,9 @@
  * 返したメッセージ、表示（view、peek、data）、アラームの時刻、保存がいるか（dirty）だけを確かめる。
  */
 import { describe, expect, it } from "vite-plus/test";
-import { RoomCore } from "../src/server/room-core";
-import type { SavedRoom } from "../src/server/room-core";
+import { restoreRoomCore } from "../src/server/room/service/room-core";
+import type { RoomCore } from "../src/server/room/service/room-core";
+import type { SavedRoom } from "../src/server/room/usecase/saved";
 import { withoutAnswers } from "../src/shared/dataset";
 import type { AdminAction, ClientMessage, RoomView } from "../src/shared/protocol";
 import { DEFAULT_SETTINGS, DEMO_COINS, GRACE_MS, MAX_MEMBERS, NICKNAME_MAX, RESCUE_COINS } from "../src/shared/rules";
@@ -12,6 +13,7 @@ import { roomDeps } from "./fakes";
 import {
   admin,
   artistA,
+  artistTie,
   asIs,
   bettingRoom,
   createRoom,
@@ -750,6 +752,145 @@ describe("1曲の流れ", () => {
     expect(core.view().bets).toHaveLength(1);
   });
 
+  describe("取り消しの送り直し（同じ操作番号は1回だけ）", () => {
+    /** アリスが夏に 100、涙に 50 を置き、涙の 50 を取り消し（a:3）で外した受付中のルーム。`first` はその返事。 */
+    function undoneOnce() {
+      const room = twoChips();
+      const first = room.core.handle(room.alice, undoChip("a:3", "a:2"));
+      return { ...room, first };
+    }
+
+    it("同じ操作番号の取り消しがまた届いたら外し直さず、同じ結果を送った端末にだけ返し、書かない", () => {
+      // Arrange
+      const { core, alice, first } = undoneOnce();
+      core.save();
+
+      // Act
+      const again = core.handle(alice, undoChip("a:3", "a:2"));
+
+      // Assert
+      expect(again).toEqual([{ to: { memberId: alice }, message: first[0]!.message }]);
+      expect(core.view().bets.map((b) => b.opId)).toEqual(["a:1"]);
+      expect(coinsOf(core.view())).toMatchObject({ t1: 900 });
+      expect(core.dirty).toBe(false);
+    });
+
+    it("ほかの操作番号の取り消しは、また外す", () => {
+      // Arrange
+      const { core, alice } = undoneOnce();
+
+      // Act
+      const out = core.handle(alice, undoChip("a:4", "a:1"));
+
+      // Assert
+      expect(out).toEqual([
+        {
+          to: "all",
+          message: {
+            type: "bet.applied",
+            op: { kind: "undo", opId: "a:4", target: "a:1" },
+            teamId: "t1",
+            coins: 1000,
+            demo: false,
+          },
+        },
+      ]);
+      expect(core.view().bets).toEqual([]);
+    });
+
+    it("ほかの人が同じ操作番号で取り消しを送っても、外さずに断る（invalid）", () => {
+      // Arrange
+      const { core, bob } = undoneOnce();
+      core.handle(bob, place("b:1", "a-bike", 10));
+
+      // Act
+      const out = core.handle(bob, undoChip("a:3", "b:1"));
+
+      // Assert
+      expect(out).toEqual([
+        { to: { memberId: bob }, message: { type: "bet.rejected", opId: "a:3", reason: "invalid" } },
+      ]);
+      expect(core.view().bets.map((b) => b.opId)).toEqual(["a:1", "b:1"]);
+    });
+
+    it("休止から戻したあとに届いても、外し直さず同じ結果を返す", () => {
+      // Arrange
+      const room = undoneOnce();
+      const restored = restoreFrom(room, stored(room.core));
+
+      // Act
+      const again = restored.handle(room.alice, undoChip("a:3", "a:2"));
+
+      // Assert
+      expect(again).toEqual([{ to: { memberId: room.alice }, message: room.first[0]!.message }]);
+      expect(restored.view().bets.map((b) => b.opId)).toEqual(["a:1"]);
+    });
+
+    it("取り消しの記録はその曲の分だけで、次の曲では同じ操作番号の取り消しも受け付ける", () => {
+      // Arrange: 曲A1 で a:3 の取り消しを受け付けたあと、開示して曲A2 に進み、アリスが 1 枚置いた
+      const room = undoneOnce();
+      lock(room);
+      room.go({ kind: "reveal" });
+      room.go({ kind: "nextSong", songId: "a2" });
+      room.go({ kind: "betStart" });
+      room.core.handle(room.alice, place("a:5", "a-sky", 10));
+
+      // Act
+      const out = room.core.handle(room.alice, undoChip("a:3", "a:5"));
+
+      // Assert
+      expect(out).toMatchObject([{ to: "all", message: { op: { kind: "undo", opId: "a:3", target: "a:5" } } }]);
+      expect(room.core.view().bets).toEqual([]);
+    });
+
+    it("中断したあとの曲でも、同じ操作番号の取り消しを受け付ける（記録は中断で消える）", () => {
+      // Arrange: 中断して曲名表示に戻り、もう一度 BETスタートしてアリスが 1 枚置いた
+      const room = undoneOnce();
+      room.go({ kind: "abort" });
+      room.go({ kind: "betStart" });
+      room.core.handle(room.alice, place("a:5", "a-bike", 10));
+
+      // Act
+      const out = room.core.handle(room.alice, undoChip("a:3", "a:5"));
+
+      // Assert
+      expect(out).toMatchObject([{ to: "all", message: { op: { kind: "undo", opId: "a:3", target: "a:5" } } }]);
+    });
+
+    it("デモの中でも、同じ操作番号の取り消しは外し直さず、同じ結果を返す（デモをやり直すと記録は消える）", () => {
+      // Arrange: ロビーで開いたデモで、アリスが 2 枚置いて 1 枚を取り消した
+      const { core, alice, go } = lobbyRoom();
+      go({ kind: "demoStart" });
+      core.handle(alice, place("d:1", "d1", 100));
+      core.handle(alice, place("d:2", "d1", 500));
+      const first = core.handle(alice, undoChip("d:3", "d:2"));
+
+      // Act
+      const again = core.handle(alice, undoChip("d:3", "d:2"));
+      go({ kind: "demoReveal" });
+      go({ kind: "demoRetry" });
+      core.handle(alice, place("d:4", "d1", 10));
+      const retried = core.handle(alice, undoChip("d:3", "d:4"));
+
+      // Assert
+      expect(first).toMatchObject([{ to: "all", message: { demo: true, coins: 900 } }]);
+      expect(again).toEqual([{ to: { memberId: alice }, message: first[0]!.message }]);
+      expect(retried).toMatchObject([{ to: "all", message: { op: { kind: "undo", target: "d:4" }, demo: true } }]);
+    });
+
+    it("取り消しと同じ操作番号で置こうとしたら、置かずに取り消しの結果を返す（操作番号は1つの操作を指す）", () => {
+      // Arrange
+      const { core, alice, first } = undoneOnce();
+
+      // Act
+      const out = core.handle(alice, place("a:3", "a-bike", 10));
+
+      // Assert
+      expect(out).toEqual([{ to: { memberId: alice }, message: first[0]!.message }]);
+      expect(core.view().bets.map((b) => b.opId)).toEqual(["a:1"]);
+    });
+  });
+
   it.for([
     { name: "受付中", locked: false },
     { name: "締め切ったあと", locked: true },
@@ -1101,7 +1242,7 @@ describe("最終結果ともう一度", () => {
 
     // Assert
     expect(core.view().final).toEqual({
-      bestHit: { teamId: "t2", artistId: "artist-a", wordId: "a-bike", odds: 14 },
+      bestHits: [{ teamId: "t2", artistId: "artist-a", wordId: "a-bike", odds: 14 }],
       bestRound: { teamId: "t1", delta: 320, round: 2 },
     });
     expect(core.view()).toMatchObject({ phase: "finished", songId: null, bets: [], playedSongIds: ["a1", "a2"] });
@@ -1119,12 +1260,90 @@ describe("最終結果ともう一度", () => {
     room.go({ kind: "end" });
 
     // Assert
-    expect(room.core.view().final?.bestHit).toEqual({
-      teamId: "t1",
-      artistId: "artist-a",
-      wordId: "a-bike",
-      odds: 14,
-    });
+    expect(room.core.view().final?.bestHits).toEqual([
+      { teamId: "t1", artistId: "artist-a", wordId: "a-bike", odds: 14 },
+    ]);
+  });
+
+  /** 歌手T の待機の局面（曲は5曲まで）。 */
+  const tieRoom = () => startedRoom({ ...DEFAULT_SETTINGS, songCount: 5 }, "artist-tie", [...datasets, artistTie]);
+
+  it("同じ曲で2チームが同じワードの最高配当を当てたら、両方のチームを、置いた順ではなくチームの並び順で出す", () => {
+    // Arrange: 曲T1 の海（5倍）に、ボブ（t2）が先に、アリス（t1）があとから置いた
+    const room = tieRoom();
+    playSong(room, "tie1", [
+      [room.bob, "b:1", "t-sea", 10],
+      [room.alice, "a:1", "t-sea", 500],
+    ]);
+
+    // Act
+    room.go({ kind: "end" });
+
+    // Assert
+    expect(room.core.view().final?.bestHits).toEqual([
+      { teamId: "t1", artistId: "artist-tie", wordId: "t-sea", odds: 5 },
+      { teamId: "t2", artistId: "artist-tie", wordId: "t-sea", odds: 5 },
+    ]);
+  });
+
+  it("同じ曲で同じオッズの別のワードを当てたら、ワードをデータセットの並びで、どちらも出す（低いオッズの当たりと、同じ組の2枚目は出さない）", () => {
+    // Arrange: 曲T1 の答えは 空（2倍）、海（5倍）、月（5倍）の順。アリスが海に2枚と空に、ボブが月と外れの雨（8倍）に置いた
+    const room = tieRoom();
+    playSong(room, "tie1", [
+      [room.alice, "a:1", "t-sea", 10],
+      [room.alice, "a:2", "t-sea", 50],
+      [room.alice, "a:3", "t-sky", 500],
+      [room.bob, "b:1", "t-moon", 10],
+      [room.bob, "b:2", "t-rain", 10],
+    ]);
+
+    // Act
+    room.go({ kind: "end" });
+
+    // Assert
+    expect(room.core.view().final?.bestHits).toEqual([
+      { teamId: "t2", artistId: "artist-tie", wordId: "t-moon", odds: 5 },
+      { teamId: "t1", artistId: "artist-tie", wordId: "t-sea", odds: 5 },
+    ]);
+  });
+
+  it("8チームがみな同じワードで最高配当を当てたら、8チームをみな出す", () => {
+    // Arrange: 8チームに1人ずつ入り、みな曲T1 の月（5倍）に置いた
+    const room = createRoom({ ...DEFAULT_SETTINGS, songCount: 5 }, [...datasets, artistTie]);
+    const host = joinAs(room.core, "m1", "t1");
+    const go = hostGo(room.core, host);
+    for (let n = 4; n <= 8; n++) go({ kind: "addTeam" });
+    const members = [host, ...Array.from({ length: 7 }, (_, i) => joinAs(room.core, `m${i + 2}`, `t${i + 2}`))];
+    go({ kind: "startGame" });
+    go({ kind: "changeArtist", artistId: "artist-tie" });
+    playSong(
+      { ...room, go },
+      "tie1",
+      members.map((member, i) => [member, `o:${i}`, "t-moon", 10] as const),
+    );
+
+    // Act
+    go({ kind: "end" });
+
+    // Assert
+    expect(room.core.view().final?.bestHits.map((hit) => [hit.teamId, hit.wordId])).toEqual(
+      Array.from({ length: 8 }, (_, i) => [`t${i + 1}`, "t-moon"]),
+    );
+  });
+
+  it("あとの曲で同じオッズを当てても、先の曲の最高配当のまま（あとの曲のチームは足さない）", () => {
+    // Arrange: 曲T1 でアリスが海（5倍）、曲T2 でボブが海（5倍）を当てた
+    const room = tieRoom();
+    playSong(room, "tie1", [[room.alice, "a:1", "t-sea", 10]]);
+    playSong(room, "tie2", [[room.bob, "b:1", "t-sea", 10]]);
+
+    // Act
+    room.go({ kind: "end" });
+
+    // Assert
+    expect(room.core.view().final?.bestHits).toEqual([
+      { teamId: "t1", artistId: "artist-tie", wordId: "t-sea", odds: 5 },
+    ]);
   });
 
   it("もう一度遊ぶとロビーに戻り、メンバーは残る", () => {
@@ -1175,7 +1394,29 @@ describe("最終結果ともう一度", () => {
     go({ kind: "end" });
 
     // Assert
-    expect(core.view().final).toEqual({ bestHit: null, bestRound: null });
+    expect(core.view().final).toEqual({ bestHits: [], bestRound: null });
+  });
+
+  it("増えたチームのない曲だけで終えると、1曲でいちばん増えたチームはない（減ったチームと、差し引き0のチームは出さない）", () => {
+    // Arrange: 曲A1 の答えは夏と自転車。アリスは涙に置いて外し（-100）、ボブは自転車の当たり（140）と外れの合計 140 で差し引き 0
+    const room = startedRoom({ ...DEFAULT_SETTINGS, songCount: 5 });
+    playSong(room, "a1", [
+      [room.alice, "a:1", "a-tears", 100],
+      [room.bob, "b:1", "a-bike", 10],
+      [room.bob, "b:2", "a-tears", 100],
+      [room.bob, "b:3", "a-tears", 10],
+      [room.bob, "b:4", "a-tears", 10],
+      [room.bob, "b:5", "a-tears", 10],
+    ]);
+
+    // Act
+    room.go({ kind: "end" });
+
+    // Assert
+    expect(room.core.view().final).toEqual({
+      bestHits: [{ teamId: "t2", artistId: "artist-a", wordId: "a-bike", odds: 14 }],
+      bestRound: null,
+    });
   });
 
   it("閉じても最終結果は残す", () => {
@@ -1187,7 +1428,7 @@ describe("最終結果ともう一度", () => {
     go({ kind: "close" });
 
     // Assert
-    expect(core.view()).toMatchObject({ phase: "closed", final: { bestHit: null, bestRound: null } });
+    expect(core.view()).toMatchObject({ phase: "closed", final: { bestHits: [], bestRound: null } });
   });
 
   it.for<{ name: string; message: (room: ReturnType<typeof startedRoom>) => ClientMessage; rejected: string }>([
@@ -1622,6 +1863,10 @@ describe("保存と復元", () => {
     // 置いたチップも戻るので、復元後の送り直しも二重にならない
     { name: "同じ賭けの送り直し", by: "alice", message: () => place("a:1", "a-summer", 100) },
     { name: "ほかの人のチップの取り消し", by: "bob", message: () => undoChip("b:1", "a:1") },
+    { name: "2枚目の賭け", by: "alice", message: () => place("a:2", "a-tears", 50) },
+    { name: "取り消し", by: "alice", message: () => undoChip("a:3", "a:2") },
+    // 取り消しの記録も戻るので、復元後の取り消しの送り直しも外し直さない
+    { name: "同じ取り消しの送り直し", by: "alice", message: () => undoChip("a:3", "a:2") },
     { name: "締切のアラーム", alarm: true },
     hostStep({ kind: "reveal" }),
     hostStep({ kind: "demoStart" }),
@@ -1821,7 +2066,7 @@ describe("保存と復元", () => {
     const input = JSON.parse(JSON.stringify(broken(stored(room.core)))) as SavedRoom;
 
     // Act
-    const restored = RoomCore.restore(room.deps, input);
+    const restored = restoreRoomCore(room.deps, input);
 
     // Assert
     expect(restored).toBeNull();

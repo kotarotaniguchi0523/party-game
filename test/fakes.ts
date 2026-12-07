@@ -1,6 +1,7 @@
 /**
  * 外の境界の偽物。テストは本物のモジュールと本物のデータで書き、ここにある偽物だけを、本番がつながる外のもの
- * （時計、ID の出どころ、ログの出口、端末の保存先、Workers のバインディング、演出の描き手）の代わりに渡す。
+ * （時計、ID の出どころ、ログの出口、端末の保存先、ルームの保存先とアラームと接続、Workers のバインディング、演出の描き手、
+ * 効果音の出口）の代わりに渡す。
  * どれも本番のコードが頼っている形（型）をそのまま満たし、渡されたものを覚えておくか、決めたとおりに答えるだけ。
  * ルールや計算は持たない。端末とルームのあいだの WebSocket の偽物は、本物の store と RoomCore をつなぐので test/fixtures.ts にある。
  *
@@ -11,7 +12,10 @@ import type { Particle } from "pixi.js";
 import type { FrameClock } from "../src/client/effects/frames";
 import type { Scene } from "../src/client/effects/runner";
 import type { EffectStage, SceneParts } from "../src/client/effects/stage";
-import type { RoomCoreDeps } from "../src/server/room-core";
+import type { Log, LogOrigin } from "../src/server/log.server";
+import type { Alarm, Outbox, Peer, RoomStore, Who } from "../src/server/room/service/ports";
+import type { RoomDeps } from "../src/server/room/service/room-core";
+import type { Stored, StoredData } from "../src/server/room/service/stored";
 import type { Dataset } from "../src/shared/dataset";
 
 /** 偽の時計の始まり（ミリ秒）。 */
@@ -36,7 +40,7 @@ function sequentialIds(prefix = "id"): () => string {
 }
 
 /** RoomCore の外の境界（時計と ID）を偽物にした deps。データセットは検査を通したもの（test/datasets.ts）。 */
-export function roomDeps(datasets: readonly Dataset[], start = START): { deps: RoomCoreDeps; clock: FakeClock } {
+export function roomDeps(datasets: readonly Dataset[], start = START): { deps: RoomDeps; clock: FakeClock } {
   const clock = new FakeClock(start);
   return { deps: { datasets, now: clock.read, newId: sequentialIds() }, clock };
 }
@@ -142,17 +146,17 @@ type SceneCommand = "play" | "finish" | "destroy";
 
 /**
  * 演出の描き手（PixiJS の canvas）の偽物。runEffect から届いた指示（再生、仕上げ、片付け）を届いた順に `commands` に残す。
- * 描き終わり（または context lost で描けなくなったこと）は `end()` で知らせる。`fails` に挙げた指示では、描けない端末のように投げる。
+ * 描き終わりは `end()`、context lost で描けなくなったことは `end(failure)` で知らせる。`fails` に挙げた指示では、描けない端末のように投げる。
  */
 export class FakeScene implements Scene {
   readonly info = { particles: 10, kept: 10, renderer: "fake" };
   readonly commands: SceneCommand[] = [];
-  private done: (() => void) | undefined;
+  private done: ((failure?: Error) => void) | undefined;
   private readonly fails: readonly SceneCommand[];
   constructor({ fails = [] }: { fails?: readonly SceneCommand[] } = {}) {
     this.fails = fails;
   }
-  play(done: () => void): void {
+  play(done: (failure?: Error) => void): void {
     this.take("play");
     this.done = done;
   }
@@ -162,9 +166,9 @@ export class FakeScene implements Scene {
   destroy(): void {
     this.take("destroy");
   }
-  /** 描き終わった（描けなくなった）と知らせる。 */
-  end(): void {
-    this.done?.();
+  /** 描き終わった（`failure` があれば、描けなくなった）と知らせる。 */
+  end(failure?: Error): void {
+    this.done?.(failure);
   }
   private take(command: SceneCommand) {
     this.commands.push(command);
@@ -186,6 +190,10 @@ export class FakeTimers {
       this.waiting = this.waiting.filter((each) => each !== entry);
     };
   };
+  /** まだ来ていない（取り消されていない）タイマーの数。 */
+  get pending(): number {
+    return this.waiting.length;
+  }
   /** 時間を `ms` 進め、その時刻までに来たタイマーを、来た順に呼ぶ。 */
   advance(ms: number): void {
     this.now += ms;
@@ -311,7 +319,8 @@ class ListenerCount extends EventTarget {
 
 /**
  * ブラウザの画面（document と window のイベント）の偽物。`hide`、`show` で画面を隠した、出した知らせ（visibilitychange）を、
- * `tap` で画面のタップ（pointerdown）を送る。`withPage` のあいだだけ、globalThis の document と addEventListener に置く。
+ * `tap` で画面のタップ（pointerdown）を、`fire` で window へ好きな知らせ（error、unhandledrejection、online、pagehide）を送る。
+ * `withPage` のあいだだけ、globalThis の document と addEventListener に置く。
  */
 export class FakePage {
   readonly document = Object.assign(new ListenerCount(), { visibilityState: "visible" });
@@ -330,6 +339,13 @@ export class FakePage {
   }
   tap(): void {
     this.window.dispatchEvent(new Event("pointerdown"));
+  }
+  /**
+   * window へ `type` の知らせを送る。`fields` は知らせに載る値（ErrorEvent の error、message、filename など、
+   * PromiseRejectionEvent の reason）。Node には ErrorEvent がないので、Event に値を載せる。
+   */
+  fire(type: string, fields: Record<string, unknown> = {}): void {
+    this.window.dispatchEvent(Object.assign(new Event(type), fields));
   }
 }
 
@@ -353,5 +369,383 @@ export function withPage<T>(page: FakePage, act: () => T): T {
       if (descriptor) Object.defineProperty(globalThis, name, descriptor);
       else Reflect.deleteProperty(globalThis, name);
     }
+  }
+}
+
+/** AudioParam に組んだ変化。`set` は時刻 `at` に `value` にし、`linear`、`exponential` は `at` までに直線で、指数で `value` にする。 */
+export type ParamChange = { kind: "set" | "linear" | "exponential"; value: number; at: number };
+
+/** AudioParam の偽物。始めの値は `value`、組んだ変化は組んだ順に `changes` に残る（値を時間で動かしはしない）。 */
+class FakeAudioParam {
+  value: number;
+  readonly changes: ParamChange[] = [];
+  constructor(value: number) {
+    this.value = value;
+  }
+  setValueAtTime(value: number, at: number): this {
+    this.changes.push({ kind: "set", value, at });
+    return this;
+  }
+  linearRampToValueAtTime(value: number, at: number): this {
+    this.changes.push({ kind: "linear", value, at });
+    return this;
+  }
+  exponentialRampToValueAtTime(value: number, at: number): this {
+    this.changes.push({ kind: "exponential", value, at });
+    return this;
+  }
+}
+
+/** 音のノードの種類（出口、音量、発振、音の切れ端の再生、フィルター、コンプレッサー）。 */
+type AudioNodeKind = "destination" | "gain" | "oscillator" | "buffer" | "filter" | "compressor";
+
+/** AudioNode の偽物。つないだ先を `outputs` に残し（disconnect で外す）、作った AudioContext の `nodes` に作った順に並ぶ。 */
+export class FakeAudioNode {
+  readonly kind: AudioNodeKind;
+  readonly outputs: FakeAudioNode[] = [];
+  constructor(context: FakeAudioContext, kind: AudioNodeKind) {
+    this.kind = kind;
+    context.nodes.push(this);
+  }
+  /** 本物と同じく、つないだ先を返す（続けてつなげる）。 */
+  connect<T extends FakeAudioNode>(destination: T): T {
+    this.outputs.push(destination);
+    return destination;
+  }
+  disconnect(): void {
+    this.outputs.splice(0);
+  }
+}
+
+/** GainNode の偽物。 */
+export class FakeGainNode extends FakeAudioNode {
+  readonly gain: FakeAudioParam;
+  constructor(context: FakeAudioContext, { gain = 1 }: GainOptions = {}) {
+    super(context, "gain");
+    this.gain = new FakeAudioParam(gain);
+  }
+}
+
+/** OscillatorNode の偽物。鳴らし始めと止める時刻（秒）を `startAt`、`stopAt` に残す。 */
+export class FakeOscillatorNode extends FakeAudioNode {
+  readonly type: OscillatorType;
+  readonly frequency: FakeAudioParam;
+  startAt: number | undefined;
+  stopAt: number | undefined;
+  constructor(context: FakeAudioContext, { type = "sine", frequency = 440 }: OscillatorOptions = {}) {
+    super(context, "oscillator");
+    this.type = type;
+    this.frequency = new FakeAudioParam(frequency);
+  }
+  start(when = 0): void {
+    this.startAt = when;
+  }
+  stop(when = 0): void {
+    this.stopAt = when;
+  }
+}
+
+/** AudioBuffer の偽物。チャンネルごとの中身は書き込めるだけの配列。 */
+export class FakeAudioBuffer {
+  readonly length: number;
+  readonly sampleRate: number;
+  readonly #channels: Float32Array[];
+  constructor({ length, sampleRate, numberOfChannels = 1 }: AudioBufferOptions) {
+    this.length = length;
+    this.sampleRate = sampleRate;
+    this.#channels = Array.from({ length: numberOfChannels }, () => new Float32Array(length));
+  }
+  getChannelData(channel: number): Float32Array {
+    return this.#channels[channel]!;
+  }
+}
+
+/** AudioBufferSourceNode の偽物。鳴らし始め（start の時刻、切れ端の中の位置、長さ）を `played` に残す。 */
+export class FakeAudioBufferSourceNode extends FakeAudioNode {
+  readonly buffer: FakeAudioBuffer | undefined;
+  played: { at: number; offset: number | undefined; duration: number | undefined } | undefined;
+  constructor(context: FakeAudioContext, { buffer }: { buffer?: FakeAudioBuffer } = {}) {
+    super(context, "buffer");
+    this.buffer = buffer;
+  }
+  start(at = 0, offset?: number, duration?: number): void {
+    this.played = { at, offset, duration };
+  }
+}
+
+/** BiquadFilterNode の偽物。 */
+export class FakeBiquadFilterNode extends FakeAudioNode {
+  readonly type: BiquadFilterType;
+  readonly frequency: FakeAudioParam;
+  readonly Q: FakeAudioParam;
+  constructor(context: FakeAudioContext, { type = "lowpass", frequency = 350, Q = 1 }: BiquadFilterOptions = {}) {
+    super(context, "filter");
+    this.type = type;
+    this.frequency = new FakeAudioParam(frequency);
+    this.Q = new FakeAudioParam(Q);
+  }
+}
+
+/** DynamicsCompressorNode の偽物。 */
+export class FakeDynamicsCompressorNode extends FakeAudioNode {
+  readonly threshold: FakeAudioParam;
+  readonly knee: FakeAudioParam;
+  readonly ratio: FakeAudioParam;
+  constructor(context: FakeAudioContext, { threshold = -24, knee = 30, ratio = 12 }: DynamicsCompressorOptions = {}) {
+    super(context, "compressor");
+    this.threshold = new FakeAudioParam(threshold);
+    this.knee = new FakeAudioParam(knee);
+    this.ratio = new FakeAudioParam(ratio);
+  }
+}
+
+/** AudioContext の偽物。時計（currentTime）は `FakeAudio` の `time`。作ったノードは `nodes` に作った順に並ぶ。 */
+export class FakeAudioContext {
+  state: AudioContextState;
+  readonly sampleRate = 48_000;
+  readonly nodes: FakeAudioNode[] = [];
+  readonly destination: FakeAudioNode;
+  readonly #audio: FakeAudio;
+  constructor(audio: FakeAudio) {
+    this.#audio = audio;
+    this.state = audio.state;
+    this.destination = new FakeAudioNode(this, "destination");
+    audio.contexts.push(this);
+  }
+  get currentTime(): number {
+    return this.#audio.time;
+  }
+  /** 本物と同じく、返した Promise が済んでから running になる。 */
+  async resume(): Promise<void> {
+    await Promise.resolve();
+    this.state = "running";
+  }
+}
+
+/**
+ * 端末の Web Audio の偽物。`withAudio` のあいだだけ、globalThis の AudioContext と音のノードの作り手をこれにする。
+ * 作られた AudioContext は `contexts`、その時計（currentTime、秒）は `time`。ノードはつないだ先と組んだ変化を覚えるだけで、
+ * 音は作らない。AudioContext は `state` で始まり（既定は suspended。最初のタップの前の端末）、resume で running になる。
+ */
+export class FakeAudio {
+  time = 0;
+  readonly state: AudioContextState;
+  readonly contexts: FakeAudioContext[] = [];
+  constructor({ state = "suspended" }: { state?: AudioContextState } = {}) {
+    this.state = state;
+  }
+}
+
+const AUDIO_GLOBALS = [
+  "AudioContext",
+  "AudioBuffer",
+  "AudioBufferSourceNode",
+  "BiquadFilterNode",
+  "DynamicsCompressorNode",
+  "GainNode",
+  "OscillatorNode",
+] as const;
+
+/** `audio` を時計と作り先にする、Web Audio のグローバル（AudioContext と音のノードの作り手）。 */
+function audioGlobals(audio: FakeAudio): Record<(typeof AUDIO_GLOBALS)[number], unknown> {
+  return {
+    AudioContext: class extends FakeAudioContext {
+      constructor() {
+        super(audio);
+      }
+    },
+    AudioBuffer: FakeAudioBuffer,
+    AudioBufferSourceNode: FakeAudioBufferSourceNode,
+    BiquadFilterNode: FakeBiquadFilterNode,
+    DynamicsCompressorNode: FakeDynamicsCompressorNode,
+    GainNode: FakeGainNode,
+    OscillatorNode: FakeOscillatorNode,
+  };
+}
+
+/**
+ * `act` を流すあいだだけ（`act` の返す Promise が済むまで）、`audio` を端末の Web Audio にする。終わったら（投げても）元に戻す。
+ * `audio` が null なら、Web Audio のない端末にする（Node にはもともとない）。
+ */
+export async function withAudio<T>(audio: FakeAudio | null, act: () => T | Promise<T>): Promise<T> {
+  const real = AUDIO_GLOBALS.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
+  const fake = audio && audioGlobals(audio);
+  for (const name of AUDIO_GLOBALS) {
+    if (fake) Object.defineProperty(globalThis, name, { value: fake[name], configurable: true, writable: true });
+    else Reflect.deleteProperty(globalThis, name);
+  }
+  try {
+    return await act();
+  } finally {
+    for (const [i, name] of AUDIO_GLOBALS.entries()) {
+      const descriptor = real[i];
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else Reflect.deleteProperty(globalThis, name);
+    }
+  }
+}
+
+/**
+ * ルームの保存先（DO の SQLite）の偽物。置いたものは `room` と `data` で見える。本物と同じく、置いた値は複製して持つ。
+ * `fail` にすると、書くたびに書かずに投げる（無料枠を使い切ったときの「rows written limit」）。`writes` は書いた行の数、
+ * `cleared` は全部消した回数。
+ */
+export class FakeRoomStore implements RoomStore {
+  room: unknown;
+  data: unknown;
+  writes = 0;
+  cleared = 0;
+  fail = false;
+  /** 読むたびに投げる（保存先が壊れている）。 */
+  unreadable = false;
+  constructor(stored: { room?: unknown; data?: unknown } = {}) {
+    this.room = stored.room;
+    this.data = stored.data;
+  }
+  read = (): { room: unknown; data: unknown } => {
+    if (this.unreadable) throw new Error("storage unavailable");
+    return { room: structuredClone(this.room), data: structuredClone(this.data) };
+  };
+  write = (room: Stored): void => {
+    this.guard();
+    this.room = structuredClone(room);
+    this.writes += 1;
+  };
+  create = (data: StoredData, room: Stored): void => {
+    this.guard();
+    this.data = structuredClone(data);
+    this.room = structuredClone(room);
+    this.writes += 2;
+  };
+  clear = async (): Promise<void> => {
+    this.guard();
+    this.room = undefined;
+    this.data = undefined;
+    this.cleared += 1;
+  };
+  private guard(): void {
+    if (this.fail) throw new Error("rows written limit");
+  }
+}
+
+/** アラームの偽物。入れてある時刻を `at`（なければ null）に、入れた順に `calls` に残す。`fail` にすると入れずに投げる。 */
+export class FakeAlarm implements Alarm {
+  at: number | null = null;
+  readonly calls: number[] = [];
+  fail = false;
+  set = async (at: number): Promise<void> => {
+    this.calls.push(at);
+    if (this.fail) throw new Error("alarm unavailable");
+    this.at = at;
+  };
+}
+
+/**
+ * つないだ端末1台の偽物。送られた文字を `sent` に、閉じた理由を `closed` に残す。
+ * `broken` にすると、送るたびに投げる（切れかけの回線）。
+ */
+export class FakePeer implements Peer {
+  who: Who | null = null;
+  open = true;
+  broken = false;
+  readonly sent: string[] = [];
+  closed: { code: number; reason: string } | null = null;
+  remember = (who: Who): void => {
+    this.who = who;
+  };
+  send = (text: string): void => {
+    if (this.broken) throw new Error("socket broken");
+    this.sent.push(text);
+  };
+  close = (code: number, reason: string): void => {
+    this.open = false;
+    this.closed = { code, reason };
+  };
+  /** 届いたメッセージ（JSON を読んだもの）。 */
+  get received(): unknown[] {
+    return this.sent.map((text) => JSON.parse(text));
+  }
+}
+
+/** つないでいる端末の全部の偽物。全員に送ると、つないでいる端末（`peers`）の全部に届く。 */
+export class FakeOutbox implements Outbox {
+  readonly list: FakePeer[] = [];
+  broadcast = (text: string): void => {
+    for (const peer of this.list) peer.send(text);
+  };
+  peers = (): Iterable<Peer> => this.list;
+  /** 端末を1台つなぐ。 */
+  attach(peer = new FakePeer()): FakePeer {
+    this.list.push(peer);
+    return peer;
+  }
+}
+
+/** ログに書いた1行。`origin` はその行を書かせたもの。 */
+type LogLine = {
+  origin: LogOrigin;
+  level: keyof Log;
+  message: string;
+  fields?: Record<string, unknown>;
+  error?: unknown;
+};
+
+/** ログの出口の偽物。書いた行を、書いた順に `lines` に残す（レベルで絞らない）。 */
+export class FakeLog {
+  readonly lines: LogLine[] = [];
+  readonly log = (origin: LogOrigin): Log => {
+    const write = (line: Omit<LogLine, "origin">) => {
+      this.lines.push({ origin, ...line });
+    };
+    return {
+      debug: (message, fields) => write({ level: "debug", message, fields }),
+      info: (message, fields) => write({ level: "info", message, fields }),
+      warn: (message, fields) => write({ level: "warn", message, fields }),
+      error: (message, error, fields) => write({ level: "error", message, fields, error }),
+    };
+  };
+
+  /** 見出しだけを、書いた順に。 */
+  get messages(): string[] {
+    return this.lines.map((line) => line.message);
+  }
+}
+
+/**
+ * 端末の時計とくり返しのタイマーの偽物（atoms.ts の `atoms.clock`。本番は Date.now と setInterval）。
+ * `read` は `now` を返す。`repeat(ms, tick)` は `advance` で時間が `ms` 進むたびに `tick` を呼び、返す関数で止める（clearInterval）。
+ */
+export class FakeTicker {
+  now: number;
+  private repeating: { ms: number; next: number; tick: () => void }[] = [];
+  constructor(start = START) {
+    this.now = start;
+  }
+
+  readonly read = (): number => this.now;
+  readonly repeat = (ms: number, tick: () => void): (() => void) => {
+    const entry = { ms, next: this.now + ms, tick };
+    this.repeating.push(entry);
+    return () => {
+      this.repeating = this.repeating.filter((each) => each !== entry);
+    };
+  };
+
+  /** 動いている（止めていない）くり返しの数。 */
+  get running(): number {
+    return this.repeating.length;
+  }
+
+  /** 時間を `ms` 進める。そのあいだに来た刻みを、来た時刻に時計を合わせて、来た順に呼ぶ。 */
+  advance(ms: number): void {
+    const end = this.now + ms;
+    for (;;) {
+      const [due] = this.repeating.filter((each) => each.next <= end).toSorted((a, b) => a.next - b.next);
+      if (!due) break;
+      this.now = due.next;
+      due.next += due.ms;
+      due.tick();
+    }
+    this.now = end;
   }
 }

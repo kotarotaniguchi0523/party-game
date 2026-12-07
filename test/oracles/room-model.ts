@@ -3,14 +3,14 @@
  * テストを登録しない（オラクルのファイルから読む）。
  *
  * モデルは要件定義書（局面の表、例外の表、コインの持ち方）とデザインドック（6章の賭けの返事、9章）から書いた、
- * ルーム全体の純粋なステップ関数 `step(state, action) → { state, expected }`。実装（room-core.ts、room-machine.ts、
- * room-ledger.ts、demo-machine.ts）は読み込まない。読み込むのは型と、テストのデータセット（test/datasets.ts。ここで同じオッズの当たりを2曲に持つ歌手C を足す）と、
+ * ルーム全体の純粋なステップ関数 `step(state, action) → { state, expected }`。実装（src/server/room/ の下）は読み込まない。読み込むのは型と、テストのデータセット（test/datasets.ts。ここで同じオッズの当たりを2曲に持つ歌手C を足す）と、
  * 練習の盤面（src/shared/demo.ts。データで、ルールではない）だけ。本物の RoomCore は、読み込みで投げた例外も観察にするため、
  * オラクルの駆動の中で import して Room に渡す。要件の数（猶予の3秒、救済の100枚、チップの額、
  * チームの上限8、人数の上限100、デモのコイン1000、名前の上限12）はここに書く。
  */
 import * as fc from "fast-check";
-import type { Outgoing, RoomCore, RoomCoreDeps } from "../../src/server/room-core";
+import type { createRoomCore, restoreRoomCore, RoomCore, RoomDeps } from "../../src/server/room/service/room-core";
+import type { Outgoing } from "../../src/server/room/usecase/commands";
 import type { Dataset } from "../../src/shared/dataset";
 import { DEMO_DATASET } from "../../src/shared/demo";
 import type { AdminAction, ClientMessage, Phase, RoomView } from "../../src/shared/protocol";
@@ -84,6 +84,8 @@ export type Plan = { settings: Settings; steps: Step[] };
 // ---- モデルの状態 ----
 
 type Bet = { opId: string; member: number; teamId: string; wordId: string; amount: number };
+/** 受け付けた取り消し（いまの曲の分）。同じ操作番号の送り直しに同じ知らせを返すのに使う。 */
+type Undone = { opId: string; member: number; teamId: string; target: string };
 type Coins = Record<string, number>;
 /** 開示した1曲。最終結果に使う。当たったチップ（置いた順）と、チームごとの増減（その曲で最初に置いた順）。 */
 type Round = {
@@ -92,7 +94,7 @@ type Round = {
   hits: { teamId: string; wordId: string; odds: number }[];
   deltas: [string, number][];
 };
-type Demo = { phase: "practicing" | "practiceRevealed"; coins: Coins; bets: Bet[] };
+type Demo = { phase: "practicing" | "practiceRevealed"; coins: Coins; bets: Bet[]; undone: Undone[] };
 export type State = {
   now: number;
   phase: Phase;
@@ -104,6 +106,7 @@ export type State = {
   rounds: Round[];
   coins: Coins;
   bets: Bet[];
+  undone: Undone[];
   beforeTitle: Coins;
   beforeReveal: { coins: Coins; rounds: Round[] } | null;
   deadline: number | null;
@@ -124,6 +127,7 @@ export const initialState = (settings: Settings): State => ({
   rounds: [],
   coins: {},
   bets: [],
+  undone: [],
   beforeTitle: {},
   beforeReveal: null,
   deadline: null,
@@ -164,10 +168,13 @@ export type ViewProjection = {
 /** 1歩の結果。`result` は join などの戻り値、`out` は送るメッセージ。 */
 export type Expected = { out: Msg[]; result: unknown; view: ViewProjection; accepted: boolean; final: FinalAllowed };
 
-/** 最終結果として許される値（同じ値が並んだときの選び方は、曲をまたぐときだけ決まっている）。 */
+/**
+ * 最終結果として許される値。最高配当は1つに決まる（同じ曲の同点はみな出す）。1曲でいちばん増えたチームは、
+ * 同じ値が並んだときの選び方が曲をまたぐときだけ決まっているので、許される値の候補を持つ。
+ */
 type FinalAllowed = {
   shown: boolean;
-  bestHit: { teamId: string; artistId: string; wordId: string; odds: number }[];
+  bestHits: { teamId: string; artistId: string; wordId: string; odds: number }[];
   bestRound: { teamId: string; delta: number; round: number }[];
 };
 
@@ -240,9 +247,10 @@ const titled = (model: State, songId: string): State => ({
     Object.entries(model.coins).map(([id, coins]) => [id, coins < CHIP_AMOUNTS[0] ? RESCUE : coins]),
   ),
   bets: [],
+  undone: [],
   beforeReveal: null,
 });
-const leaveRound = (): Partial<State> => ({ songId: null, deadline: null, bets: [], beforeReveal: null });
+const leaveRound = (): Partial<State> => ({ songId: null, deadline: null, bets: [], undone: [], beforeReveal: null });
 
 /** 締切時刻 + 猶予を過ぎていれば締める（未決事項6、例外10）。 */
 const closes = (model: State) =>
@@ -279,7 +287,14 @@ function adminRoom(model: State, action: AdminAction): State | null {
         : null;
     case "abort":
       if (model.phase !== "betting" && model.phase !== "locked") return null;
-      return { ...model, phase: "titleShown", coins: refunded(model.coins, model.bets), bets: [], deadline: null };
+      return {
+        ...model,
+        phase: "titleShown",
+        coins: refunded(model.coins, model.bets),
+        bets: [],
+        undone: [],
+        deadline: null,
+      };
     case "reveal": {
       if (model.phase !== "locked") return null;
       const dataset = datasetOf(model.artistId)!;
@@ -334,6 +349,7 @@ function admin(model: State, action: AdminAction): State | null {
     phase: "practicing",
     coins: Object.fromEntries(teams.map((t) => [t, DEMO_COINS])),
     bets: [],
+    undone: [],
   });
   switch (action.kind) {
     case "demoStart":
@@ -390,23 +406,29 @@ function bet(s0: State, move: Extract<Step, { t: "place" | "undo" }>): { model: 
   const reject = (reason: string) => reply({ type: "bet.rejected", opId: move.opId, reason });
   const { teamId } = model.members[move.member]!;
   const inDemo = model.demo !== null;
-  const layer = model.demo ?? { coins: model.coins, bets: model.bets };
-  // 同じ操作番号のチップがもう置かれていたら置き直さず、同じ知らせを送った端末にだけ返す（例外17、デザインドック6章）
-  if (move.t === "place") {
-    const same = layer.bets.find((b) => b.opId === move.opId);
-    if (same && same.member !== move.member) return reject("invalid");
-    if (same) {
-      const op = { kind: "place", bet: same };
-      const msg: Msg = {
-        to: move.member,
-        type: "bet.applied",
-        op,
-        teamId: same.teamId,
-        coins: layer.coins[same.teamId] ?? 0,
-        demo: inDemo,
+  const layer = model.demo ?? { coins: model.coins, bets: model.bets, undone: model.undone };
+  // 同じ操作番号の操作（置いたチップか取り消し）をもう受け付けていたら、やり直さずに同じ知らせを送った端末にだけ返す。
+  // ほかの人の操作と同じ番号は断る（例外17、デザインドック6章。取り消しは 12/6 に決めた）
+  const same = layer.bets.find((b) => b.opId === move.opId);
+  const sameUndo = layer.undone.find((each) => each.opId === move.opId);
+  const done = same
+    ? { member: same.member, teamId: same.teamId, op: { kind: "place", bet: same } }
+    : sameUndo && {
+        member: sameUndo.member,
+        teamId: sameUndo.teamId,
+        op: { kind: "undo", opId: sameUndo.opId, target: sameUndo.target },
       };
-      return { model, out: [...out, msg], accepted: false };
-    }
+  if (done && done.member !== move.member) return reject("invalid");
+  if (done) {
+    const msg: Msg = {
+      to: move.member,
+      type: "bet.applied",
+      op: done.op,
+      teamId: done.teamId,
+      coins: layer.coins[done.teamId] ?? 0,
+      demo: inDemo,
+    };
+    return { model, out: [...out, msg], accepted: false };
   }
   // 受付中（デモは練習中）でなければ受け付けない（未決事項2、例外10）
   const open = inDemo ? model.demo!.phase === "practicing" : model.phase === "betting";
@@ -419,6 +441,7 @@ function bet(s0: State, move: Extract<Step, { t: "place" | "undo" }>): { model: 
     const next = {
       coins: { ...layer.coins, [teamId]: (layer.coins[teamId] ?? 0) - move.amount },
       bets: [...layer.bets, placed],
+      undone: layer.undone,
     };
     const s2 = inDemo ? { ...model, demo: { ...model.demo!, ...next } } : { ...model, ...next };
     const op = { kind: "place", bet: placed };
@@ -437,6 +460,7 @@ function bet(s0: State, move: Extract<Step, { t: "place" | "undo" }>): { model: 
   const next = {
     coins: { ...layer.coins, [owner]: (layer.coins[owner] ?? 0) + target!.amount },
     bets: layer.bets.filter((b) => b.opId !== move.target),
+    undone: [...layer.undone, { opId: move.opId, member: move.member, teamId: owner, target: move.target }],
   };
   const s2 = inDemo ? { ...model, demo: { ...model.demo!, ...next } } : { ...model, ...next };
   const op = { kind: "undo", opId: move.opId, target: move.target };
@@ -594,26 +618,31 @@ function project(model: State): ViewProjection {
 }
 
 /**
- * 最終結果として許される値。最高配当は当たったチップのうちオッズがいちばん高いもの、1曲でいちばん増えたのは、
- * 曲ごとの増減（正のもの）のいちばん大きいもの。同じ値なら先の曲を採る（room-machine の finalStats の約束）。
- * 同じ曲の中で同じ値が並んだときの選び方は決まっていないので、どれも許す。
+ * 最終結果として許される値。最高配当は、当たったチップのうちオッズがいちばん高いものを最初に出した曲で、そのオッズのワードを
+ * 当てたチームの全部（同点はみな出す）。チームとワードの組ごとに1つで、ワードはデータセットの並び、同じワードはチームの並び順。
+ * 1曲でいちばん増えたのは、曲ごとの増減（正のもの）のいちばん大きいもの。どちらも、曲をまたいで同じ値なら先の曲を採る。
+ * 1曲の増減が同じ曲の中で並んだときの選び方は決まっていないので、どれも許す。
  */
 function finalAllowed(model: State): FinalAllowed {
   const shown = model.phase === "finished" || model.phase === "closed";
-  if (!shown) return { shown, bestHit: [], bestRound: [] };
+  if (!shown) return { shown, bestHits: [], bestRound: [] };
   const hits = model.rounds.flatMap((r, round) => r.hits.map((h) => ({ ...h, artistId: r.artistId, round })));
   const topOdds = Math.max(0, ...hits.map((h) => h.odds));
   const firstHitRound = Math.min(...hits.filter((h) => h.odds === topOdds).map((h) => h.round));
-  const bestHit = hits
-    .filter((h) => h.odds === topOdds && h.round === firstHitRound)
-    .map(({ teamId, artistId, wordId, odds }) => ({ teamId, artistId, wordId, odds }));
+  const top = hits.filter((h) => h.odds === topOdds && h.round === firstHitRound);
+  const artistId = top[0]?.artistId ?? null;
+  const bestHits = (datasetOf(artistId)?.words ?? []).flatMap((word) =>
+    model.teams
+      .filter((teamId) => top.some((h) => h.wordId === word.id && h.teamId === teamId))
+      .map((teamId) => ({ teamId, artistId: artistId!, wordId: word.id, odds: topOdds })),
+  );
   const gains = model.rounds.flatMap((r, round) =>
     r.deltas.filter(([, delta]) => delta > 0).map(([teamId, delta]) => ({ teamId, delta, round: round + 1 })),
   );
   const topGain = Math.max(0, ...gains.map((g) => g.delta));
   const firstGainRound = Math.min(...gains.filter((g) => g.delta === topGain).map((g) => g.round));
   const bestRound = gains.filter((g) => g.delta === topGain && g.round === firstGainRound);
-  return { shown, bestHit, bestRound };
+  return { shown, bestHits, bestRound };
 }
 
 /** 計画から、1歩ごとの期待する観察を出す。 */
@@ -652,6 +681,7 @@ export const KINDS = [
   "resend",
   "undo",
   "undo",
+  "reundo",
   "admin",
   "stale",
   "update",
@@ -798,6 +828,8 @@ export function resolve(history: History): Plan {
   let model = initialState(settings);
   const steps: Step[] = [];
   const opIds: string[] = [];
+  /** 送った取り消し（操作番号と外すチップ）。送り直しに使う。 */
+  const undos: { opId: string; target: string }[] = [];
   for (const [n, i] of history.intents.entries()) {
     const member = model.members.length > 0 ? i.a % model.members.length : -1;
     const words = model.demo
@@ -842,7 +874,12 @@ export function resolve(history: History): Plan {
           const mine = (model.demo ?? model).bets.findLast((b) => b.member === member)?.opId;
           const target = i.d && mine ? mine : pick([...opIds, "nope"], i.b);
           action = { t: "undo", member, opId: `u${n}`, target };
+          undos.push({ opId: `u${n}`, target });
         }
+        break;
+      case "reundo":
+        // 送った取り消しと同じ操作番号と外すチップで、もう一度（自分のものか、ほかの人のもの）
+        if (member >= 0 && undos.length > 0) action = { t: "undo", member, ...pick(undos, i.b) };
         break;
       case "admin":
       case "stale":
@@ -915,6 +952,13 @@ export function resolve(history: History): Plan {
 
 // ---- 駆動（Act） ----
 
+/** 本物のルームの入口（src/server/room/service/room-core.ts）。オラクルが駆動の中で読み込んで渡す。 */
+type Production = { createRoomCore: typeof createRoomCore; restoreRoomCore: typeof restoreRoomCore };
+
+/** 戻したものがルームか（undefined などほかの値は、戻せない印としても、戻したルームとしても認めない）。 */
+const isRoomCore = (value: unknown): value is RoomCore =>
+  typeof value === "object" && value !== null && typeof (value as { handle?: unknown }).handle === "function";
+
 /** 本物の RoomCore を動かす人。メンバーは参加順の番号で呼ぶ。 */
 export class Room {
   readonly memberIds: string[] = [];
@@ -927,16 +971,16 @@ export class Room {
   readonly commits: { dirty: boolean; same: boolean }[] = [];
   /** 直前の1歩で送ったメッセージ（読み替える前のもの）。 */
   raw: Outgoing[] = [];
-  private readonly deps: RoomCoreDeps;
-  private readonly RoomCoreClass: typeof RoomCore;
+  private readonly deps: RoomDeps;
+  private readonly production: Production;
 
-  constructor(RoomCoreClass: typeof RoomCore, settings: Settings) {
-    this.RoomCoreClass = RoomCoreClass;
+  constructor(production: Production, settings: Settings) {
+    this.production = production;
     // 偽物は外の境界（時計と ID）だけ（test/fakes.ts）。時計はモデルと同じ時刻から始める
     const { clock, deps } = roomDeps(DATASETS, START_NOW);
     this.clock = clock;
     this.deps = deps;
-    this.core = RoomCoreClass.create(deps, { code: "1234", settings });
+    this.core = production.createRoomCore(deps, { code: "1234", settings });
     // 作ったルームはすぐ書く（DO の create）
     this.stored = JSON.stringify(this.core.save());
   }
@@ -1014,7 +1058,7 @@ export class Room {
 
   /** 置いてある保存から戻す（DO が起きたとき）。戻したときに締めた分は、次に保存するまで置いてあるものに入らない。 */
   restore(): void {
-    const restored = this.RoomCoreClass.restore(this.deps, JSON.parse(this.stored));
+    const restored = this.production.restoreRoomCore(this.deps, JSON.parse(this.stored));
     if (!restored) throw new Error("保存したルームを戻せなかった");
     this.core = restored;
   }
@@ -1030,8 +1074,8 @@ export class Room {
     if (layer && (corrupt === "roomStatus" || corrupt === "demoStatus")) layer.status = "done";
     if (corrupt === "noMachine") delete saved.room.machine;
     // 戻せない保存は null（undefined などほかの値は、戻せない印として認めない）
-    const restored = this.RoomCoreClass.restore(this.deps, saved);
-    return restored === null ? null : restored instanceof this.RoomCoreClass ? "ok" : String(restored);
+    const restored = this.production.restoreRoomCore(this.deps, saved);
+    return restored === null ? null : isRoomCore(restored) ? "ok" : String(restored);
   }
 
   /** 1歩を本物に通して、送ったメッセージと戻り値を返す。 */

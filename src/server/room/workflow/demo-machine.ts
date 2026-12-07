@@ -1,27 +1,38 @@
+import * as v from "valibot";
 import { createMachine, types } from "xstate";
-import { DEMO_DATASET, DEMO_SONG } from "../shared/demo";
-import { boardOf } from "../shared/dataset";
-import { settleRound } from "../shared/payout";
-import { DEMO_COINS } from "../shared/rules";
-import { addPayouts, betRejections, coinsFor, ledgerOr, placeBet, undoBet } from "./room-ledger";
-import type { Ledger, PlaceEvent, UndoEvent } from "./room-ledger";
+import { DEMO_DATASET, DEMO_SONG } from "../../../shared/demo";
+import { boardOf } from "../../../shared/dataset";
+import { settleRound } from "../../../shared/payout";
+import { DEMO_COINS } from "../../../shared/rules";
+import {
+  addPayouts,
+  coinsFor,
+  LedgerSchema,
+  noBets,
+  placeBet,
+  PlaceEventSchema,
+  undoBet,
+  UndoEventSchema,
+} from "../domain/ledger";
+import { betRejections, ledgerOr } from "./events";
 
 const DEMO_BOARD = boardOf(DEMO_DATASET, DEMO_SONG);
 
 /** 練習用のコインを配り直す。 */
-const fresh = (teamIds: readonly string[]) => ({ coins: coinsFor(teamIds, DEMO_COINS), bets: [] });
+const fresh = (teamIds: readonly string[]) => ({ coins: coinsFor(teamIds, DEMO_COINS), ...noBets });
 
 /** 練習の層。本番の機械とは別に持ち、終わったら捨てる。時間制限はない。開示の結果は端末が賭けと練習の曲から出す。 */
 export const demoMachine = createMachine({
   id: "demo",
-  // 保存する形が変わったら上げる。違う版の保存は戻さない
-  version: "1",
+  // 保存する形が変わったら上げる。違う版の保存は戻さない。
+  // 2: 台帳に取り消しの記録（undone）を足した
+  version: "2",
   schemas: {
-    input: types<{ teamIds: string[] }>(),
-    context: types<Ledger>(),
+    input: v.object({ teamIds: v.array(v.string()) }),
+    context: LedgerSchema,
     events: {
-      "bet.place": types<PlaceEvent>(),
-      "bet.undo": types<UndoEvent>(),
+      "bet.place": PlaceEventSchema,
+      "bet.undo": UndoEventSchema,
       demoReveal: types<{}>(),
       demoRetry: types<{}>(),
       /** ロビーのデモ中に司会者がチームを足した。 */
