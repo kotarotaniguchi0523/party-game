@@ -33,12 +33,13 @@ export type Song = Dataset["songs"][number];
 
 export type DatasetCheck = { ok: true; dataset: Dataset } | { ok: false; issues: string[] };
 
-function duplicates(ids: string[]): string[] {
-  const seen = new Set<string>();
-  const twice = new Set<string>();
-  for (const id of ids) (seen.has(id) ? twice : seen).add(id);
-  return [...twice];
-}
+/** 2回以上出てくる ID。2回目に出てきた順に1つずつ。 */
+const duplicates = (ids: readonly string[]): string[] => [
+  ...new Set(ids.filter((id, index) => ids.indexOf(id) !== index)),
+];
+
+/** `known` にない ID。出てきた順に。 */
+const missing = (ids: readonly string[], known: ReadonlySet<string>): string[] => ids.filter((id) => !known.has(id));
 
 /** 上げる前の手元の検査とビルドの両方で使う、データセットの検査。 */
 export function checkDataset(input: unknown): DatasetCheck {
@@ -47,31 +48,33 @@ export function checkDataset(input: unknown): DatasetCheck {
     return { ok: false, issues: parsed.issues.map((issue) => `${v.getDotPath(issue) ?? "全体"}: ${issue.message}`) };
   }
   const dataset = parsed.output;
-  const issues: string[] = [];
-  for (const id of duplicates(dataset.words.map((word) => word.id))) issues.push(`words: ID「${id}」が重複しています`);
-  for (const id of duplicates(dataset.songs.map((song) => song.id))) issues.push(`songs: ID「${id}」が重複しています`);
-
   const wordIds = new Set(dataset.words.map((word) => word.id));
-  for (const song of dataset.songs) {
-    const where = `songs「${song.id}」`;
-    for (const key of ["answers", "board"] as const) {
-      const ids = song[key] ?? [];
-      for (const id of ids) if (!wordIds.has(id)) issues.push(`${where}.${key}: 「${id}」は words にありません`);
-      for (const id of duplicates(ids)) issues.push(`${where}.${key}: 「${id}」が重複しています`);
-    }
-    if (song.board) {
-      const board = new Set(song.board);
-      for (const id of song.answers) {
-        if (!board.has(id)) issues.push(`${where}.answers: 「${id}」が board に入っていません`);
-      }
-    }
-  }
+  const issues = [
+    ...duplicates(dataset.words.map((word) => word.id)).map((id) => `words: ID「${id}」が重複しています`),
+    ...duplicates(dataset.songs.map((song) => song.id)).map((id) => `songs: ID「${id}」が重複しています`),
+    ...dataset.songs.flatMap((song) => songIssues(song, wordIds)),
+  ];
   return issues.length > 0 ? { ok: false, issues } : { ok: true, dataset };
+}
+
+/** 曲の答えと盤面の誤り: words にない ID、重複した ID、盤面に入っていない答え。 */
+function songIssues(song: Song, wordIds: ReadonlySet<string>): string[] {
+  const where = `songs「${song.id}」`;
+  const listed = (["answers", "board"] as const).flatMap((key) => {
+    const ids = song[key] ?? [];
+    return [
+      ...missing(ids, wordIds).map((id) => `${where}.${key}: 「${id}」は words にありません`),
+      ...duplicates(ids).map((id) => `${where}.${key}: 「${id}」が重複しています`),
+    ];
+  });
+  // 盤面を絞らない曲は、ワード表全体が盤面なので、答えは words にあれば盤面にもある
+  const offBoard = song.board === undefined ? [] : missing(song.answers, new Set(song.board));
+  return [...listed, ...offBoard.map((id) => `${where}.answers: 「${id}」が board に入っていません`)];
 }
 
 /** その曲の盤面に並べるワード。`board` がなければ歌手のワード表全体。 */
 export function boardOf(dataset: Dataset, song: Song): Word[] {
-  if (!song.board) return dataset.words;
+  if (song.board === undefined) return dataset.words;
   const board = new Set(song.board);
   return dataset.words.filter((word) => board.has(word.id));
 }

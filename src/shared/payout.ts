@@ -22,13 +22,11 @@ export function settleRound(bets: readonly Bet[], dataset: Dataset, song: Song):
 
 type Ranked = { team: Team; rank: number };
 
-/** 残高の多い順。同じ残高は同じ順位にし、次の順位は人数分だけ飛ばす（1, 1, 3）。 */
+/**
+ * 残高の多い順。同じ残高は同じ順位にし、次の順位は人数分だけ飛ばす（1, 1, 3）。
+ * 順位は、同じ残高のチームが並びの中で最初に出てくる位置。
+ */
 export function ranking(teams: readonly Team[]): Ranked[] {
   const sorted = teams.toSorted((a, b) => b.coins - a.coins);
-  const ranked: Ranked[] = [];
-  for (const [index, team] of sorted.entries()) {
-    const above = ranked[index - 1];
-    ranked.push({ team, rank: above && above.team.coins === team.coins ? above.rank : index + 1 });
-  }
-  return ranked;
+  return sorted.map((team) => ({ team, rank: sorted.findIndex((other) => other.coins === team.coins) + 1 }));
 }
