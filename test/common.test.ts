@@ -9,6 +9,7 @@ import {
   SERVER_FN_MAX_BYTES,
   serverFnRejection,
 } from "../src/server/common.server";
+import staticHeaders from "../public/_headers?raw";
 import { captureConsole, FakeRateLimiter } from "./fakes";
 
 /** Worker の env のうち、サーバー関数の手前の制限が読むバインディングだけを偽物にしたもの。 */
@@ -112,6 +113,26 @@ describe("応答", () => {
       "x-frame-options": "SAMEORIGIN",
       "referrer-policy": "strict-origin-when-cross-origin",
     });
+  });
+
+  it("静的ファイルの見出し（public/_headers のすべてのパス）は、Worker が付ける見出しと同じ", () => {
+    // Arrange
+    const block = /^\/\*\n(?<lines>(?: {2}.+\n)+)/mu.exec(staticHeaders)?.groups?.lines ?? "";
+    const assets = Object.fromEntries(
+      block
+        .trimEnd()
+        .split("\n")
+        .map((line) => {
+          const [name = "", ...value] = line.trim().split(": ");
+          return [name.toLowerCase(), value.join(": ")];
+        }),
+    );
+
+    // Act
+    const worker = Object.fromEntries(decorate(new Response("ok"), "ray-1").headers);
+
+    // Assert
+    expect({ ...assets, "x-request-id": "ray-1", "content-type": "text/plain;charset=UTF-8" }).toEqual(worker);
   });
 
   it.for([

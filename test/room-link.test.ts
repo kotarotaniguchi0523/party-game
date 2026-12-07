@@ -23,6 +23,7 @@ function link(memberId = "m1") {
   const room = linkRoom(memberId, {
     socket,
     after: timers.after,
+    clock: () => timers.now,
     show: (change, update) => {
       changes.push(change);
       update();
@@ -105,6 +106,7 @@ describe("端末とルームのつながり", () => {
       // Assert
       expect(terminal.changes).toHaveLength(2);
       expect(terminal.store.get(atoms.connection)).toBe("live");
+      expect(terminal.problems).toEqual([]);
     });
 
     it("画面の操作は WebSocket に JSON で載せる", () => {
@@ -179,7 +181,7 @@ describe("端末とルームのつながり", () => {
   });
 
   describe("サーバーへ知らせるつながりの問題", () => {
-    it("スリープや電波の切り替えで切れてつなぎ直すだけなら、知らせない", () => {
+    it("スリープや電波の切り替えで切れてつなぎ直すだけなら、失敗としては知らせない（つなぎ直せた見本だけ）", () => {
       // Arrange
       const terminal = synced(lobbyRoom());
 
@@ -190,7 +192,8 @@ describe("端末とルームのつながり", () => {
       }
 
       // Assert
-      expect(terminal.problems).toEqual([]);
+      expect(terminal.problems.filter(({ detail }) => detail?.recovered !== true)).toEqual([]);
+      expect(terminal.problems).toHaveLength(8);
     });
 
     it("断られた（4001）ことは知らせない（ルームが room connection refused に書く）", () => {
@@ -263,7 +266,124 @@ describe("端末とルームのつながり", () => {
       for (let i = 0; i < 4; i += 1) terminal.closed(RECONNECT_CODE);
 
       // Assert
+      expect(terminal.problems.filter(({ detail }) => detail?.recovered !== true)).toEqual([]);
+    });
+
+    it("切れたあとにつなぎ直せたら、最初に切れてからつながるまでの時間と、切れた回数を、つなぎ直せた見本として知らせる", () => {
+      // Arrange
+      const terminal = synced(lobbyRoom());
+      terminal.timers.advance(10_000);
+      terminal.closed(RECONNECT_CODE);
+      terminal.timers.advance(1500);
+      terminal.closed(RECONNECT_CODE);
+      terminal.timers.advance(2250);
+      const before = [...terminal.problems];
+
+      // Act
+      terminal.opened();
+
+      // Assert
+      expect(before).toEqual([]);
+      expect(terminal.problems).toEqual([
+        { kind: "socket", error: "socket reconnected", detail: { recovered: true, ms: 3750, tries: 2 } },
+      ]);
+    });
+
+    it("つなぎ直せた見本は、次に切れてからの時間と回数を数え直す", () => {
+      // Arrange
+      const terminal = synced(lobbyRoom());
+      terminal.closed(RECONNECT_CODE);
+      terminal.timers.advance(500);
+      terminal.opened();
+      terminal.timers.advance(60_000);
+      terminal.closed(RECONNECT_CODE);
+      terminal.timers.advance(800);
+
+      // Act
+      terminal.opened();
+
+      // Assert
+      expect(terminal.problems.map(({ detail }) => detail)).toEqual([
+        { recovered: true, ms: 500, tries: 1 },
+        { recovered: true, ms: 800, tries: 1 },
+      ]);
+    });
+
+    it("切れずに続けてつながった（最初の接続、つながったままの知らせ）ときは、見本を知らせない", () => {
+      // Arrange
+      const terminal = link();
+      terminal.opened();
+      terminal.deliver(lobbyRoom().core.snapshot());
+
+      // Act
+      terminal.opened();
+
+      // Assert
       expect(terminal.problems).toEqual([]);
+    });
+
+    it("最初の局面が届く前に切れてつながったときは、見本を知らせない（つなぎ直しではなく最初の接続）", () => {
+      // Arrange
+      const terminal = link();
+      terminal.closed(RECONNECT_CODE);
+
+      // Act
+      terminal.opened();
+
+      // Assert
+      expect(terminal.problems).toEqual([]);
+    });
+  });
+
+  describe("決まった形でないメッセージ", () => {
+    it.for([
+      ["JSON でない", "{oops", "server message is not JSON"],
+      ["type のない", JSON.stringify({ view: {} }), "server message has unknown type"],
+      ["知らない type の", JSON.stringify({ type: "room.secret", token: "t-123" }), "server message has unknown type"],
+      ["オブジェクトでない", "42", "server message has unknown type"],
+      ["null の", "null", "server message has unknown type"],
+      ["Object の持ち物の名前の type の", JSON.stringify({ type: "toString" }), "server message has unknown type"],
+    ] as const)("%s メッセージは、中身を添えずにわけだけを知らせ、局面には入れない", ([, data, reason]) => {
+      // Arrange
+      const room = lobbyRoom();
+      const terminal = synced(room);
+
+      // Act
+      terminal.received(data);
+
+      // Assert
+      expect(terminal.problems).toEqual([{ kind: "protocol", error: reason }]);
+      expect(terminal.changes).toHaveLength(2);
+      expect(terminal.store.get(atoms.snapshot)).toEqual(room.core.view());
+    });
+
+    it("2 回目からは知らせず、そのあとの決まった形のメッセージはふつうに受ける", () => {
+      // Arrange
+      const room = lobbyRoom();
+      const terminal = synced(room);
+      terminal.received("{oops");
+      room.go({ kind: "addTeam" });
+
+      // Act
+      terminal.received(JSON.stringify({ type: "unknown" }));
+      terminal.deliver(room.core.snapshot());
+
+      // Assert
+      expect(terminal.problems).toEqual([{ kind: "protocol", error: "server message is not JSON" }]);
+      expect(terminal.store.get(atoms.snapshot)).toEqual(room.core.view());
+    });
+
+    it("決まった形でないメッセージでも、何か届いたので返事待ちの時計は外す", () => {
+      // Arrange
+      const terminal = synced(lobbyRoom());
+      terminal.beat();
+
+      // Act
+      terminal.received("{oops");
+      terminal.timers.advance(5000);
+
+      // Assert
+      expect(terminal.socket.reconnects).toBe(0);
     });
   });
 

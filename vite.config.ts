@@ -1,4 +1,5 @@
 import { cloudflare } from "@cloudflare/vite-plugin";
+import { execFileSync } from "node:child_process";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
 import { defineConfig } from "vite-plus";
@@ -67,6 +68,24 @@ function roomLayer(layer: string, layers: string[], paths: RestrictedPath[] = []
   return { files: [`src/server/room/${layer}/**`], rules: { "eslint/no-restricted-imports": rule } };
 }
 
+/**
+ * 端末のビルドの ID（知らせの `build`）。Workers Builds のコミット、GitHub Actions のコミット、手元の Git の HEAD の順に読み、
+ * どれもなければ dev。12 文字に切る（CI で上げる source map の名前と合わせる）。
+ */
+function buildId(): string {
+  // 空の値（設定されていても中身がない）は、ないものとして次を読む
+  const sha = [process.env.WORKERS_CI_COMMIT_SHA, process.env.GITHUB_SHA, gitHead()].find(Boolean) ?? "dev";
+  return sha.slice(0, 12);
+}
+
+function gitHead(): string {
+  try {
+    return execFileSync("git", ["rev-parse", "--short=12", "HEAD"], { encoding: "utf8", stdio: "pipe" }).trim();
+  } catch {
+    return "";
+  }
+}
+
 export default defineConfig({
   plugins: [
     // 検査を通ったデータセットを virtual:datasets として Worker に埋め込む（画面からは読まない）
@@ -82,6 +101,15 @@ export default defineConfig({
   ],
   // 絵（src/assets）は小さくても data: URL にして CSS や JS に埋め込まない。CSS と PixiJS が同じファイルを指し、差し替えも絵だけで済むように
   build: { assetsInlineLimit: (file) => (file.includes("/src/assets/") ? false : undefined) },
+  environments: {
+    client: {
+      // 端末の知らせに添えるビルドの ID（src/client/build-id.d.ts）。端末のビルドにだけ埋める
+      define: { CLIENT_BUILD_ID: JSON.stringify(buildId()) },
+      // source map は SOURCEMAP=1 のときだけ、JS から指さない形（hidden）で作る（CI が成果物にだけ上げ、本番には置かない）。
+      // 作っても JS の中身と名前（ハッシュ）は変わらないので、CI の source map がデプロイした JS に合う
+      build: { sourcemap: process.env.SOURCEMAP === "1" ? "hidden" : false },
+    },
+  },
   // 演出で初めて import() したときに開発サーバーが依存を作り直してページを読み込み直さないよう、先に用意しておく
   optimizeDeps: { include: ["pixi.js"] },
   // コミットのフック（.vite-hooks/pre-commit の `vp staged`）が、stage したファイルに合う段だけを上から1つずつ流す

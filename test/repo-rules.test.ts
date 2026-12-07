@@ -34,8 +34,18 @@ const NOT_USED: { name: string; reason: string }[] = [
 /** Worker の名前。ほかの Worker（同じアカウントのもの）には触らない。 */
 const WORKERS = ["party-game", "party-game-staging"];
 
-/** Worker に付けてよいバインディングの種類。R2 は無料枠でも支払いの登録が要り、データセットはビルドで埋め込むので KV も読まない。 */
-const BINDING_KINDS = new Set(["text", "version-metadata", "rate-limit", "assets", "durable-object"]);
+/**
+ * Worker に付けてよいバインディングの種類。R2 は無料枠でも支払いの登録が要り、データセットはビルドで埋め込むので KV も読まない。
+ * Analytics Engine は無料プランで使える（1 日 10 万件まで書け、超えた分は捨てられて課金されない）。
+ */
+const BINDING_KINDS = new Set([
+  "text",
+  "version-metadata",
+  "rate-limit",
+  "assets",
+  "durable-object",
+  "analytics-engine-dataset",
+]);
 
 const ExportSchema = v.looseObject({ type: v.string(), storage: v.optional(v.string()) });
 const BindingSchema = v.looseObject({ type: v.string() });

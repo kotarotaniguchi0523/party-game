@@ -31,6 +31,10 @@
     "reason": "自分がメンバーにいないときの、どのチームの ID とも重ならない値が変わるだけ（同じ動き）",
     "where": "src/client/atoms.ts:348:33 \"\" -> \"Stryker was here!\""
   },
+  "1d5temsqu3d": {
+    "reason": "u フラグを外しても、ASCII だけの式（サロゲートペアや \\p{} を使わない）は同じ文字に当たる。u は lint（require-unicode-regexp）で付けている",
+    "where": "src/shared/report.ts:71:72 /^[\\w.-]+$/u -> /^[\\w.-]+$/"
+  },
   "1e0vyeaeqi7": {
     "reason": "cf-connecting-ip のないリクエスト（手元の開発だけ）をまとめて数えるための決まった鍵で、どの文字でも同じに数える",
     "where": "src/server/reports.server.ts:95:58 \"unknown\" -> \"\""
@@ -38,6 +42,10 @@
   "1e98wdq15kw": {
     "reason": "3列までは列どうしが重ならない（列の間が列の幅より広い）ので、描く順を偶数番目からにしても絵は同じ（同じ動き）",
     "where": "src/client/chip-layout.ts:218:7 zigzag -> true"
+  },
+  "1g2xxtl6eut": {
+    "reason": "u フラグを外しても、ASCII だけの式（サロゲートペアや \\p{} を使わない）は同じ文字に当たる。u は lint（require-unicode-regexp）で付けている",
+    "where": "src/shared/report.ts:105:33 /-[\\w-]{8,}(?=\\.[cm]?[jt]sx?$)/u -> /-[\\w-]{8,}(?=\\.[cm]?[jt]sx?$)/"
   },
   "1gbkiaqbro7": {
     "reason": "u フラグを外しても、ASCII だけの式（サロゲートペアや \\p{} を使わない）は同じ文字に当たる。u は lint（require-unicode-regexp）で付けている",
@@ -54,6 +62,10 @@
   "1ink163s7k4": {
     "reason": "デモは待機、ロビー、開示のあとにしか開けない（demoAllowed）ので、片方だけデモの局面で本番の側の比べ方に回っても、受付中か受付終了にはならない（同じ動き）",
     "where": "src/client/atoms.ts:306:3 before.demo || after.demo -> (before.demo && after.demo)"
+  },
+  "1j9cf952f8": {
+    "reason": "u フラグを外しても、ASCII だけの式（サロゲートペアや \\p{} を使わない）は同じ文字に当たる。u は lint（require-unicode-regexp）で付けている",
+    "where": "src/shared/report.ts:142:10 /^\\/room\\/\\d{4}\\/?$/u -> /^\\/room\\/\\d{4}\\/?$/"
   },
   "1js78m95kz4": {
     "reason": "決めていない見た目: 決まった形の山に手で置いた金貨の傾きと高さ（立てかけた金貨の傾きの向き、寝た金貨とチップの沈み）。置くものの種類と数、key、足もとの高さ、チップの傾きの順は test/coin-layout.test.ts で確かめる",
@@ -102,6 +114,10 @@
   "1wd25ibtpld": {
     "reason": "合言葉（tokens）は参加のとき、版番号はルームの局面か歌手が変わったときだけ変わり、どちらも room も変わるので書く必要（isDirty）は同じ（同じ動き）",
     "where": "src/server/room/usecase/commands.ts:79:3 state.version !== written.version -> false"
+  },
+  "1wjmz286u0r": {
+    "reason": "u フラグを外しても、ASCII だけの式（サロゲートペアや \\p{} を使わない）は同じ文字に当たる。u は lint（require-unicode-regexp）で付けている",
+    "where": "src/shared/report.ts:111:65 /\\s+/gu -> /\\s+/g"
   },
   "1wo3kvl9dgx": {
     "reason": "決めていない見た目: 列の揺らぎの向き（左右を入れ替えた絵）。揺らぎの幅 ±JITTER_X と散らばりは test/chip-layout.test.ts で確かめる",
@@ -183,6 +199,10 @@
     "reason": "決めていない見た目: チップの山の位置の揺らぎの種の文字。空にすると2つの山が同じ揺らぎを使うが、どちらも決めた範囲（端から 0.45〜0.75、柱の内側の 0.2 手前から 0.3）に収まる",
     "where": "src/client/coin-layout.ts:104:21 `chips${stack}` -> ``"
   },
+  "27xiy1rjkuy": {
+    "reason": "u フラグを外しても、ASCII だけの式（サロゲートペアや \\p{} を使わない）は同じ文字に当たる。u は lint（require-unicode-regexp）で付けている",
+    "where": "src/shared/report.ts:104:24 /(?:https?:\\/\\/[^/\\s)]+)?(?<file>\\/[^\\s):?#]+\\.[cm]?[jt]sx?… -> /(?:https?:\\/\\/[^/\\s)]+)?(?<file>\\/[^\\s):?#]+\\.[cm]?[jt]sx?…"
+  },
   "28sqjzvasjy": {
     "reason": "決めていない見た目: 柱、チップの山の横の揺らぎの向き（左右を入れ替えた絵）。揺らぎの幅は test/coin-layout.test.ts で確かめる",
     "where": "src/client/coin-layout.ts:59:16 0.15 + i * 0.66 + (b - 0.5) * 0.1 -> 0.15 + i * 0.66 - (b - 0.5) * 0.1"
@@ -231,17 +251,13 @@
     "reason": "最初の絵では below が 0 なので、割ると Infinity になり、Math.min で squeeze は 1 のまま（同じ動き）",
     "where": "src/client/chip-layout.ts:239:11 below > 0 -> true"
   },
-  "9apfcqb947": {
-    "reason": "連打対策が落ちたときの値は filter で偽として捨てるだけなので、false と undefined は同じに働く（どちらも書かずに 429）",
-    "where": "src/server/reports.server.ts:101:22 false -> undefined"
-  },
-  "9n4bpdn2i1": {
-    "reason": "u フラグを外しても、ASCII だけの式（サロゲートペアや \\p{} を使わない）は同じ文字に当たる。u は lint（require-unicode-regexp）で付けている",
-    "where": "src/shared/report.ts:39:59 /^\\/[^?#]*$/u -> /^\\/[^?#]*$/"
-  },
   "9o3wwemqxu": {
     "reason": "origin が null なら、次の比べ（URL のオリジンの文字列と同じか）が false になるので、null を先に見なくても答えは同じ（同じ動き）",
     "where": "src/server/common.server.ts:56:10 origin !== null -> true"
+  },
+  "cn6sfnwcln": {
+    "reason": "u フラグを外しても、ASCII だけの式（サロゲートペアや \\p{} を使わない）は同じ文字に当たる。u は lint（require-unicode-regexp）で付けている",
+    "where": "src/client/report.ts:200:17 /^https?:\\/\\/[^/?#]+(?<path>\\/[^?#]*)?/u -> /^https?:\\/\\/[^/?#]+(?<path>\\/[^?#]*)?/"
   },
   "dcydu1m2p": {
     "reason": "u フラグを外しても、ASCII だけの式（サロゲートペアや \\p{} を使わない）は同じ文字に当たる。u は lint（require-unicode-regexp）で付けている",
@@ -266,6 +282,10 @@
   "kgr3phle9g": {
     "reason": "降り始める時刻は乱数（実数）なので、いまの時刻とちょうど同じになることはない（同じ動き）",
     "where": "src/client/effects/winner.ts:114:55 bit.at > now -> bit.at >= now"
+  },
+  "nmvw0lbis2": {
+    "reason": "u フラグを外しても、ASCII だけの式（サロゲートペアや \\p{} を使わない）は同じ文字に当たる。u は lint（require-unicode-regexp）で付けている",
+    "where": "src/shared/report.ts:111:40 /\\d+/gu -> /\\d+/g"
   },
   "nxeuw43cr": {
     "reason": "Content-Type のない本文は、空文字でもほかの文字でも 415 になる（どちらも決まった2つの種類に当たらない）。Request に本文を渡すと Node も Workers も Content-Type を付けるので、テストからは届かない",

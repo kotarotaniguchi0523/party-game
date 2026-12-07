@@ -8,8 +8,22 @@ import { bindings, defineConfig, exports } from "cf/config";
  *   --mode staging   = 検証（Worker 名: party-game-staging）
  */
 const modes = {
-  production: { name: "party-game", logLevel: "info", rateLimitNamespace: "1001", reportLimitNamespace: "1003" },
-  staging: { name: "party-game-staging", logLevel: "debug", rateLimitNamespace: "1002", reportLimitNamespace: "1004" },
+  production: {
+    name: "party-game",
+    logLevel: "info",
+    rateLimitNamespace: "1001",
+    reportLimitNamespace: "1003",
+    reportDetailLimitNamespace: "1005",
+    telemetryDataset: "party_game_telemetry",
+  },
+  staging: {
+    name: "party-game-staging",
+    logLevel: "debug",
+    rateLimitNamespace: "1002",
+    reportLimitNamespace: "1004",
+    reportDetailLimitNamespace: "1006",
+    telemetryDataset: "party_game_telemetry_staging",
+  },
 } as const;
 
 export default defineConfig((ctx) => {
@@ -61,11 +75,26 @@ export default defineConfig((ctx) => {
           namespace: mode.rateLimitNamespace,
           simple: { limit: 600, period: 60 },
         }),
-        // 画面からのエラーの知らせ（/reports）の連打対策。知らせ 1 件ごとに数え、ログの無料枠（1 日 0.5 GB）を守る
+        // 画面からのエラーの知らせ（/reports）の連打対策。接続元の IP ごとに、知らせ 1 件ずつ数える。超えた分は数えも書きもしない。
+        // 会場の Wi-Fi では 100 人が 1 つの IP に見えるので、1 人あたり 1 分に 2 件まで（100 × 2 = 200）。
+        // ふつうは 1 日の点の無料枠（Analytics Engine は 1 日 100,000 点、1 分あたりならし 約 69 点）に遠く届かない。
+        // 1 つの IP が 1 日じゅう上限で送り続けると 200 × 1,440 = 288,000 点になり枠を超えるが、
+        // 無料プランでは超えた点が捨てられるだけで、払いは起きない
         REPORT_RATE_LIMITER: bindings.rateLimit({
           namespace: mode.reportLimitNamespace,
-          simple: { limit: 10, period: 60 },
+          simple: { limit: 200, period: 60 },
         }),
+        // 知らせの中身（文、スタック、端末の名前）を Workers Logs に書く数の上限。指紋（同じ原因）ごとに 1 分 3 行まで。
+        // 100 台が同じエラーを出しても、Logs には 1 分 3 行（1 行 およそ 5 KB で 1 日 約 21 MB）で、数は Analytics Engine で全部数える。
+        // Logs の無料枠（アカウント全体で 1 日 0.5 GB）を、ほかのログ（リクエスト、ルーム）に残す。
+        // 指紋を変えながら送り続ける送り主は、IP の上限（1 分 200 行、およそ 1 MB）まで書けてしまう。それが 1 日続くと枠を超えるが、
+        // 超えた分のログが捨てられるだけで、払いは起きない
+        REPORT_DETAIL_LIMITER: bindings.rateLimit({
+          namespace: mode.reportDetailLimitNamespace,
+          simple: { limit: 3, period: 60 },
+        }),
+        // 画面の知らせとルームへの接続を 1 件 1 点で数える（src/server/telemetry.server.ts に点の形）。無料プランで使える
+        TELEMETRY: bindings.analyticsEngineDataset({ name: mode.telemetryDataset }),
         ASSETS: bindings.assets(),
         // サーバー関数と WebSocket からルームへ届く口。WebSocket の URL はこの名前から決まる（ROOM → /parties/room/{部屋番号}）
         ROOM: bindings.durableObject({ worker: mode.name, exportName: "Room" }),

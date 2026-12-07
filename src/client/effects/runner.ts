@@ -8,7 +8,7 @@
  *
  * 片付け（destroy）は、どの状態からでもすぐに done にする。読み込みの途中なら、届いた演出をその場で捨てる。
  * 読み込めない、再生の途中で描けなくなった（WebGL がない、context lost）ときも、演出なしで done にし、そのことをサーバーへ知らせる
- * （演出の名前と、読み込み、再生、仕上げのどこで失敗したか）。
+ * （演出の名前と、読み込み、再生、仕上げのどこで失敗したか。再生の途中で context が失われたときは `context`）。
  */
 import type { Problem } from "../report";
 import { reportProblem } from "../reporter";
@@ -52,7 +52,7 @@ export function runEffect(
     if (playing) performance.measure(`effect:${name}`, { start: started, detail: playing.info });
     settle();
   };
-  const fail = (stage: "load" | "play" | "finish", error: unknown) => {
+  const fail = (stage: "load" | "play" | "finish" | "context", error: unknown) => {
     report({ kind: "effect", error, detail: { effect: name, stage } });
     end();
   };
@@ -69,8 +69,9 @@ export function runEffect(
     state = "playing";
     started = performance.now();
     try {
+      // 再生の終わりに渡るわけは、描けなくなった（WebGL の context lost）ことだけ（stage.ts）
       loaded.play((failure) => {
-        if (failure) fail("play", failure);
+        if (failure) fail("context", failure);
         else end();
       });
     } catch (error) {
