@@ -19,3 +19,18 @@ minimumReleaseAgeExclude:
   - "@cloudflare/vitest-plugin@1.10.3"
   - miniflare@5.20261201.0-beta
   - valibot@1.6.0
+
+# 供給網（サプライチェーン）の守り。pnpm の既定と同じ値も、既定が変わっても緩まないようにここに書く
+# 公開から 1 日たっていない版は入れない。ここに書くと、合う版がないときに新しい版へ逃げずに止まる（minimumReleaseAgeStrict）
+minimumReleaseAge: 1440
+minimumReleaseAgeStrict: true
+# 公開日を返さないレジストリの版は、確かめられないので入れない
+minimumReleaseAgeIgnoreMissingTime: false
+# 前の版より信頼の証（trusted publisher、provenance）が弱くなった版は入れない（乗っ取られた公開を止める）
+trustPolicy: no-downgrade
+# 依存の依存が、レジストリの外（git、URL の tarball）から入るのを止める
+blockExoticSubdeps: true
+# 許していない（allowBuilds にない）インストール時のスクリプトがあれば、警告ではなく止める
+strictDepBuilds: true
+# ロックファイルも信じ切らず、入れるたびに上の決まり（公開からの日数、信頼、レジストリの外）を確かめ直す
+trustLockfile: false
