@@ -2,15 +2,14 @@ import { bindings, defineConfig, exports } from "cf/config";
 
 /**
  * Cloudflare Workers 設定（Workers Free プラン前提）。
- * 無料枠の上限と運用手順は docs/cloudflare.md を参照。
  *
  * 環境は `--mode` で切り替える。
  *   指定なし         = 本番（Worker 名: party-game）
  *   --mode staging   = 検証（Worker 名: party-game-staging）
  */
 const modes = {
-  production: { name: "party-game", logLevel: "info", rateLimitNamespace: "1001" },
-  staging: { name: "party-game-staging", logLevel: "debug", rateLimitNamespace: "1002" },
+  production: { name: "party-game", logLevel: "info", rateLimitNamespace: "1001", reportLimitNamespace: "1003" },
+  staging: { name: "party-game-staging", logLevel: "debug", rateLimitNamespace: "1002", reportLimitNamespace: "1004" },
 } as const;
 
 export default defineConfig((ctx) => {
@@ -61,6 +60,11 @@ export default defineConfig((ctx) => {
         API_RATE_LIMITER: bindings.rateLimit({
           namespace: mode.rateLimitNamespace,
           simple: { limit: 600, period: 60 },
+        }),
+        // 画面からのエラーの知らせ（/reports）の連打対策。知らせ 1 件ごとに数え、ログの無料枠（1 日 0.5 GB）を守る
+        REPORT_RATE_LIMITER: bindings.rateLimit({
+          namespace: mode.reportLimitNamespace,
+          simple: { limit: 10, period: 60 },
         }),
         ASSETS: bindings.assets(),
         // サーバー関数と WebSocket からルームへ届く口。WebSocket の URL はこの名前から決まる（ROOM → /parties/room/{部屋番号}）

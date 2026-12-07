@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "prepare": "node scripts/install-hooks.ts",
+    "prepare": "vp config --no-agent",
     "build": "cf build",
     "deploy": "cf deploy",
     "build:staging": "vp build --mode staging",
@@ -24,7 +24,7 @@
     "knip": "knip",
     "test:mutation": "mutator --since main",
     "test:mutation:all": "mutator",
-    "gaps": "oracle-gaps --package . --config vitest.oracle.config.ts --source src/server/room-ledger.ts,src/server/room-machine.ts,src/server/demo-machine.ts,src/server/room-core.ts,src/client/chip-layout.ts,src/client/coin-layout.ts"
+    "gaps": "oracle-gaps --package . --config vitest.oracle.config.ts --source src/server/room/domain/ledger.ts,src/server/room/domain/room.ts,src/server/room/workflow/events.ts,src/server/room/workflow/room-machine.ts,src/server/room/workflow/demo-machine.ts,src/server/room/workflow/drive.ts,src/server/room/usecase/commands.ts,src/server/room/usecase/view.ts,src/server/room/usecase/saved.ts,src/server/room/service/room-core.ts,src/client/chip-layout.ts,src/client/coin-layout.ts"
   },
   "dependencies": {
     "@tanstack/react-router": "^1.170.46",
