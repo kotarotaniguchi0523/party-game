@@ -3,24 +3,58 @@ import type { Dataset } from "./dataset";
 import { ChipSchema, NicknameSchema, RoomCodeSchema, SettingsSchema } from "./rules";
 import type { Settings } from "./rules";
 
-export type Phase = "lobby" | "waiting" | "titleShown" | "betting" | "locked" | "revealed" | "finished" | "closed";
+// ルームの中の値の形。ルームの保存を読むとき（src/server/room/usecase/saved.ts）にこれで確かめ、内側では型を信じる。
+// 端末へ出ていく形（RoomView、ServerMessage）は型のまま
 
+const IdSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(64));
+
+/** ルームの局面。 */
+export const PhaseSchema = v.picklist([
+  "lobby",
+  "waiting",
+  "titleShown",
+  "betting",
+  "locked",
+  "revealed",
+  "finished",
+  "closed",
+]);
+export type Phase = v.InferOutput<typeof PhaseSchema>;
+
+/** チーム（番号と名前）。局面に載せるときは残高を足す（`Team`）。 */
+export const TeamSchema = v.object({ id: IdSchema, name: v.string() });
 /** `coins` はいま使える残高（賭けた分はもう引いてある）。 */
-export type Team = { id: string; name: string; coins: number };
-/** メンバー1人が端末1台。 */
-export type Member = { id: string; nickname: string; teamId: string };
+export type Team = v.InferOutput<typeof TeamSchema> & { coins: number };
+/** メンバー1人が端末1台。ニックネームの文字数は入口（NicknameSchema）で確かめてあるので、ここでは空でないことだけ。 */
+export const MemberSchema = v.object({ id: IdSchema, nickname: v.pipe(v.string(), v.minLength(1)), teamId: IdSchema });
+export type Member = v.InferOutput<typeof MemberSchema>;
 /** チップ1枚。 */
-export type Bet = { opId: string; memberId: string; teamId: string; wordId: string; amount: number };
+export const BetSchema = v.object({
+  opId: IdSchema,
+  memberId: IdSchema,
+  teamId: IdSchema,
+  wordId: IdSchema,
+  amount: v.number(),
+});
+export type Bet = v.InferOutput<typeof BetSchema>;
 /** `payouts` はチームごとの払い戻し（賭けた分を含む）、`deltas` はその曲での増減（払い戻し − 賭けた合計）。 */
 export type RoundResult = { answers: string[]; payouts: Record<string, number>; deltas: Record<string, number> };
+/** 最高配当の1つ: 当てたチームとワード。 */
+export const BestHitSchema = v.object({ teamId: IdSchema, artistId: IdSchema, wordId: IdSchema, odds: v.number() });
+export type BestHit = v.InferOutput<typeof BestHitSchema>;
 export type FinalStats = {
-  /** 当たった中でいちばんオッズが高かったワード。 */
-  bestHit: { teamId: string; artistId: string; wordId: string; odds: number } | null;
+  /**
+   * 当たった中でいちばん高いオッズを、最初に出した曲で、そのオッズのワードを当てたチームの全部（同点のチームはみな出す）。
+   * 1つのチームとワードの組は1つだけ。ワードはデータセットの並び、同じワードはチームの並び順。当たりがなければ空。
+   */
+  bestHits: BestHit[];
   /** 1曲でいちばん増やしたチーム。 */
   bestRound: { teamId: string; delta: number; round: number } | null;
 };
+/** デモの局面。 */
+export const DemoPhaseSchema = v.picklist(["practicing", "practiceRevealed"]);
 export type DemoView = {
-  phase: "practicing" | "practiceRevealed";
+  phase: v.InferOutput<typeof DemoPhaseSchema>;
   /** チームごとの練習用の残高。 */
   coins: Record<string, number>;
   bets: Bet[];
@@ -61,7 +95,8 @@ export type RoomView = {
 /** 参加証が合わない、またはルームがなくなったときの WebSocket の close コード。端末はつなぎ直さない。 */
 export const CLOSE_REFUSED = 4001;
 
-type BetOp = { kind: "place"; bet: Bet } | { kind: "undo"; opId: string; target: string };
+/** 受け付けた賭けの操作: チップを置いた（置いたチップ）か、外した（取り消しの操作番号と、外したチップの操作番号）。 */
+export type BetOp = { kind: "place"; bet: Bet } | { kind: "undo"; opId: string; target: string };
 export type BetRejectReason = "insufficient" | "closed" | "notYours" | "invalid";
 export type AdminRejectReason = "stale" | "invalid";
 
@@ -75,7 +110,6 @@ export type ServerMessage =
   | { type: "admin.accepted" }
   | { type: "admin.rejected"; version: number; reason: AdminRejectReason };
 
-const IdSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(64));
 /** 参加証。端末の localStorage に置き、つなぎ直しに使う。 */
 export const PassSchema = v.object({ code: RoomCodeSchema, memberId: IdSchema, token: IdSchema });
 export type Pass = v.InferOutput<typeof PassSchema>;
