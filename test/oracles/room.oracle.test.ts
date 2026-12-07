@@ -1,12 +1,13 @@
 /**
  * ルームの賭けと進行のオラクル。参加、司会者の操作、チップ、取り消し、送り直し、時計、アラーム、休止からの復元を混ぜた
  * 履歴を本物の RoomCore に流し、端末に届くメッセージと局面（view）が、要件から書いたモデルと合うかを確かめる。
- * 持ち主は賭けの台帳（room-ledger.ts）、本番とデモの機械（room-machine.ts、demo-machine.ts）と、それを通す RoomCore（room-core.ts）。
+ * 持ち主は賭けの台帳（room/domain/）、本番とデモの機械（room/workflow/）と、それを通すユースケースと RoomCore（room/usecase/、room/service/room-core.ts）。
  *
  * ```ts
  * core.handle(m, { type: "bet.place", opId, wordId, amount }) // → 受付中で盤面にあり残高が足りれば全員へ bet.applied、残高が amount だけ減る
  * core.handle(m, { type: "bet.place", opId, wordId, amount }) // → 同じ opId のチップが置かれていれば、置き直さず同じ bet.applied を送った端末にだけ
  * core.handle(m, { type: "bet.undo", opId, target }) // → 自分のチップなら外して残高を戻す。ほかの人のなら notYours
+ * core.handle(m, { type: "bet.undo", opId, target }) // → 同じ opId の取り消しを受け付けていれば、外し直さず同じ bet.applied を送った端末にだけ
  * core.handle(host, admin("reveal")) // → 当たりのワードのチップに額 × オッズを払い戻す。外れは戻らない
  * core.view() // → どのチームの残高も、本番もデモも 0 以上
  * ```
@@ -20,14 +21,16 @@
  *
  * 法則（要件定義書の状態の表、例外の表、コインの持ち方と、デザインドック6章の賭けの返事から）:
  * - 賭けの返事: どの賭けの操作にも、モデルと同じ知らせを、同じ宛先に返す（受け付けた、足りない、受付終了、ほかの人のチップ、
- *   盤面にない、送り直し）。締めた直後なら、その前に全員へ受付終了の局面を送る。
+ *   盤面にない、送り直し）。締めた直後なら、その前に全員へ受付終了の局面を送る。送り直し（同じ opId）は、置くのも取り消すのも
+ *   やり直さず、受け付けたときと同じ知らせを送った端末にだけ返す（休止から戻したあとも）。
  * - 残高と賭け: どの操作のあとも、チームごとの残高、いまの曲のチップ、デモの残高とチップがモデルと同じ。開示は当たりに額 × オッズ、
  *   中断と取り消しは戻し、救済は次の曲名表示で 100、開始で初期コインを配る。デモの中のチップは本番を変えない。
  * - 負にならない: どの操作のあとも、どのチームの残高も（デモも）0 以上。
  * - 進行: 局面、版番号、歌手、曲、流した曲、締切時刻、アラームの時刻、答え、設定、チーム、メンバーの名前、デモの局面と、
  *   賭け以外の操作への返事（参加の結果、司会者の操作の受付と却下、名前の変更）がモデルと同じ。部屋の知らない ID からの
  *   名前とチームの変更には今の局面を返すだけ、メンバーのいない開始は断る。
- * - 最終結果: 最終結果と閉じた局面でだけ、最高配当のワードと1曲でいちばん増えたチームを出す。同じ値なら先の曲。
+ * - 最終結果: 最終結果と閉じた局面でだけ、最高配当のワードと1曲でいちばん増えたチームを出す。曲をまたいで同じ値なら先の曲。
+ *   最高配当は、同じ曲の中で同じオッズを当てたチームをみな出す（同点）。
  *
  * オラクルの見方: モデル（room-model.ts）は純粋なステップ関数で、要件の数を自分で持ち、実装を読み込まない。履歴は「意図」の
  * 並びで、resolve がモデルの局面から具体的な操作を作る（進める操作を多めに引き、曲の流れの奥まで届かせる）。駆動は本物の
@@ -35,8 +38,8 @@
  * 司会者の操作には、端末と同じく受け取った局面の版番号を付ける。
  *
  * 限界: スナップショットのメッセージは局面だけを見る（中身は同じ歩の view で比べる）。serverNow は比べない。
- * 同じ曲の中で同じ値が並んだときの最終結果の選び方は決まっていないので、どれも許す。取り消しの操作（bet.undo）の操作番号の
- * 送り直しは、デザインドックが決めていないので法則にしていない。データセットはテストのもの（test/datasets.ts）と、room-model.ts の歌手C だけ。
+ * 1曲の増減が同じ曲の中で並んだときの最終結果の選び方は決まっていないので、どれも許す。
+ * データセットはテストのもの（test/datasets.ts）と、room-model.ts の歌手C だけ。
  */
 import { guarded } from "./crash";
 import { differs, oracleProperty, pass } from "@tanstack/oracles";
@@ -72,6 +75,18 @@ export const constructed = [
     name: "同じ操作番号でもう一度",
     enters: ["送り直し"],
     build: build(1, OPENING, BETS, [intent("resend", 0, 0, 1), intent("resend", 1, 0, 1)]),
+  },
+  {
+    // 取り消しを、自分で同じ操作番号でもう一度送り、ほかの人も同じ番号で送る。休止から戻したあとにも送る
+    name: "同じ取り消しをもう一度",
+    enters: ["外した", "取り消しの送り直し"],
+    build: build(1, OPENING, BETS, [
+      intent("undo", 0, 0, 0, true),
+      intent("reundo", 0, 0),
+      intent("reundo", 1, 0),
+      intent("restore"),
+      intent("reundo", 0, 0),
+    ]),
   },
   { name: "盤面にないワード", enters: ["盤面にない"], build: build(1, OPENING, [intent("place", 0, 3, 0)]) },
   {
@@ -245,6 +260,15 @@ export const constructed = [
     ),
   },
   {
+    // 同じ曲で、2チームが同じ最高配当（自転車、14倍）を当てて終了する（同点はみな出す）
+    name: "同じ曲で2チームが最高配当を当てて終了",
+    enters: ["最終結果", "最高配当の同点"],
+    build: build(1, OPENING, [intent("place", 0, 2, 0), intent("place", 1, 2, 0)], LOCK, [
+      intent("go"),
+      intent("admin", 0, 11),
+    ]),
+  },
+  {
     name: "締切を過ぎてから戻す",
     enters: ["戻して締める"],
     build: build(1, OPENING, BETS, [intent("tick", 0, 4), intent("restore"), intent("place", 0, 0, 0)]),
@@ -256,6 +280,7 @@ export const states = [
   "足りない",
   "ほかの人",
   "送り直し",
+  "取り消しの送り直し",
   "盤面にない",
   "受付終了",
   "猶予を過ぎて締める",
@@ -266,6 +291,7 @@ export const states = [
   "デモで置く",
   "デモの中で開示の取り消し",
   "最終結果",
+  "最高配当の同点",
   "古い版",
   "戻して締める",
   "長い名前に番号",
@@ -285,11 +311,10 @@ export const states = [
 export type Observed = { out: Msg[]; result: unknown; view: ViewProjection; final: RoomView["final"] };
 
 /** 本物の RoomCore。読み込みで投げた例外も観察にするため、駆動の中で読み込む。 */
-const production = async () => import("../../src/server/room-core");
+const production = async () => import("../../src/server/room/service/room-core");
 
 export async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) => void): Promise<void> {
-  const { RoomCore } = await production();
-  const room = new Room(RoomCore, plan.settings);
+  const room = new Room(await production(), plan.settings);
   for (const step of plan.steps) {
     const { out, result } = room.run(step);
     const value: Observed = { out, result, view: room.view(), final: room.core.view().final };
@@ -298,6 +323,10 @@ export async function driver(plan: Plan, observe: (checkpoint: string, value: un
 }
 const stepsOf = (trace: readonly Observation[]) =>
   trace.filter((each) => each.checkpoint === "step").map((each) => each.value as Observed);
+
+type BetKind = "place" | "undo";
+/** 送った端末にだけ返した受付の知らせ（送り直し）の、操作ごとの局面の名前。 */
+const RESENT: Record<BetKind, string> = { place: "送り直し", undo: "取り消しの送り直し" };
 
 /** 履歴が入った局面。本物の出力（trace）から決める。 */
 export function reachedOf(plan: Plan, trace: readonly Observation[]): string[] {
@@ -312,7 +341,7 @@ export function reachedOf(plan: Plan, trace: readonly Observation[]): string[] {
         reached.add(kind === "place" ? "置いた" : "外した");
         if (msg.demo && kind === "place") reached.add("デモで置く");
       }
-      if (msg.type === "bet.applied" && msg.to !== "all") reached.add("送り直し");
+      if (msg.type === "bet.applied" && msg.to !== "all") reached.add(RESENT[(msg.op as { kind: BetKind }).kind]);
       if (msg.type === "bet.rejected") {
         const names: Record<string, string> = { insufficient: "足りない", notYours: "ほかの人", closed: "受付終了" };
         reached.add(names[msg.reason] ?? (action.t === "place" ? "盤面にない" : "受付終了"));
@@ -352,7 +381,8 @@ export function reachedOf(plan: Plan, trace: readonly Observation[]): string[] {
     ) {
       reached.add("救済");
     }
-    if (obs.final?.bestHit) reached.add("最終結果");
+    if (obs.final && obs.final.bestHits.length > 0) reached.add("最終結果");
+    if (obs.final && new Set(obs.final.bestHits.map((hit) => hit.teamId)).size > 1) reached.add("最高配当の同点");
     if (
       action.t === "admin" &&
       action.action.kind === "undo" &&
@@ -436,8 +466,7 @@ const law = (
   limits = "スナップショットは局面だけを見る。serverNow は比べない。データセットは test/datasets.ts のものと歌手C だけ。",
 ) => ({
   statement,
-  authority:
-    "docs/requirements.md（ルームの状態、例外の表、コインの持ち方、F6〜F22）、docs/design-doc.md 6章（賭けの返事）",
+  authority: "docs/requirements.md（ルームの状態、例外の表、コインの持ち方、F6〜F22）",
   limits,
 });
 
@@ -493,14 +522,19 @@ oracleProperty(
   guarded({
     ...common,
     owns: [
-      "src/server/room-ledger.ts",
-      "src/server/demo-machine.ts",
-      "src/server/room-machine.ts",
-      "src/server/room-core.ts",
+      "src/server/room/domain/ledger.ts",
+      "src/server/room/domain/room.ts",
+      "src/server/room/workflow/events.ts",
+      "src/server/room/workflow/demo-machine.ts",
+      "src/server/room/workflow/room-machine.ts",
+      "src/server/room/workflow/drive.ts",
+      "src/server/room/usecase/commands.ts",
+      "src/server/room/usecase/view.ts",
+      "src/server/room/service/room-core.ts",
     ],
     id: "room: 賭けの返事",
     law: law(
-      "どの bet.place と bet.undo にも、モデルと同じ知らせを同じ宛先に返す。受け付けたら全員へ bet.applied（操作、チーム、そのチームの受け付けたあとの残高、デモか）。断るなら送った端末にだけ bet.rejected（insufficient、closed、notYours、invalid）。同じ opId のチップが同じ層に置かれていれば、置き直さず同じ bet.applied を送った端末にだけ返し、ほかの人のチップの opId なら invalid。締めた直後なら、その前に全員へ受付終了の局面。",
+      "どの bet.place と bet.undo にも、モデルと同じ知らせを同じ宛先に返す。受け付けたら全員へ bet.applied（操作、チーム、そのチームの受け付けたあとの残高、デモか）。断るなら送った端末にだけ bet.rejected（insufficient、closed、notYours、invalid）。同じ opId の操作（チップか取り消し）を同じ層でいまの曲に受け付けていれば、やり直さず同じ bet.applied（そのチームのいまの残高）を送った端末にだけ返し、ほかの人の操作の opId なら invalid（休止から戻したあとも同じ）。締めた直後なら、その前に全員へ受付終了の局面。",
     ),
     check: eachStep(
       (obs, i, plan) => (isBet(plan, i) ? obs.out : null),
@@ -520,6 +554,21 @@ oracleProperty(
               message.type === "bet.rejected" ? { ...message, reason: "closed" } : message,
             ),
           }),
+        ),
+      },
+      {
+        name: "取り消しの送り直しを断る",
+        law: "賭けの返事",
+        history: { constructed: "同じ取り消しをもう一度" },
+        corrupt: corruptStep(
+          (obs) =>
+            obs.out.some(
+              (message) =>
+                message.type === "bet.applied" &&
+                message.to !== "all" &&
+                (message.op as { kind: string }).kind === "undo",
+            ),
+          (obs) => ({ ...obs, out: [{ to: 0, type: "bet.rejected", opId: "u8", reason: "invalid" }] }),
         ),
       },
       {
@@ -545,10 +594,15 @@ oracleProperty(
   guarded({
     ...common,
     owns: [
-      "src/server/room-ledger.ts",
-      "src/server/demo-machine.ts",
-      "src/server/room-machine.ts",
-      "src/server/room-core.ts",
+      "src/server/room/domain/ledger.ts",
+      "src/server/room/domain/room.ts",
+      "src/server/room/workflow/events.ts",
+      "src/server/room/workflow/demo-machine.ts",
+      "src/server/room/workflow/room-machine.ts",
+      "src/server/room/workflow/drive.ts",
+      "src/server/room/usecase/commands.ts",
+      "src/server/room/usecase/view.ts",
+      "src/server/room/service/room-core.ts",
     ],
     id: "room: 残高と賭け",
     law: law(
@@ -598,10 +652,15 @@ oracleProperty(
   guarded({
     ...common,
     owns: [
-      "src/server/room-ledger.ts",
-      "src/server/demo-machine.ts",
-      "src/server/room-machine.ts",
-      "src/server/room-core.ts",
+      "src/server/room/domain/ledger.ts",
+      "src/server/room/domain/room.ts",
+      "src/server/room/workflow/events.ts",
+      "src/server/room/workflow/demo-machine.ts",
+      "src/server/room/workflow/room-machine.ts",
+      "src/server/room/workflow/drive.ts",
+      "src/server/room/usecase/commands.ts",
+      "src/server/room/usecase/view.ts",
+      "src/server/room/service/room-core.ts",
     ],
     id: "room: 残高は負にならない",
     law: law(
@@ -658,10 +717,15 @@ oracleProperty(
   guarded({
     ...common,
     owns: [
-      "src/server/room-ledger.ts",
-      "src/server/demo-machine.ts",
-      "src/server/room-machine.ts",
-      "src/server/room-core.ts",
+      "src/server/room/domain/ledger.ts",
+      "src/server/room/domain/room.ts",
+      "src/server/room/workflow/events.ts",
+      "src/server/room/workflow/demo-machine.ts",
+      "src/server/room/workflow/room-machine.ts",
+      "src/server/room/workflow/drive.ts",
+      "src/server/room/usecase/commands.ts",
+      "src/server/room/usecase/view.ts",
+      "src/server/room/service/room-core.ts",
     ],
     id: "room: 進行",
     law: law(
@@ -705,24 +769,27 @@ oracleProperty(
   guarded({
     ...common,
     owns: [
-      "src/server/room-ledger.ts",
-      "src/server/demo-machine.ts",
-      "src/server/room-machine.ts",
-      "src/server/room-core.ts",
+      "src/server/room/domain/ledger.ts",
+      "src/server/room/domain/room.ts",
+      "src/server/room/workflow/events.ts",
+      "src/server/room/workflow/demo-machine.ts",
+      "src/server/room/workflow/room-machine.ts",
+      "src/server/room/workflow/drive.ts",
+      "src/server/room/usecase/commands.ts",
+      "src/server/room/usecase/view.ts",
+      "src/server/room/service/room-core.ts",
     ],
     id: "room: 最終結果",
     law: law(
-      "最終結果（finished）と閉じた局面でだけ final を出す。bestHit は当たったチップのうちオッズがいちばん高いもの、bestRound は1曲の増減（正のもの）のいちばん大きいチームとその曲の番号。どちらも同じ値なら先の曲を採り、なければ null。",
-      "同じ曲の中で同じ値が並んだときの選び方は決まっていないので、どれも許す。",
+      "最終結果（finished）と閉じた局面でだけ final を出す。bestHits は、当たったチップのうちオッズがいちばん高いものを最初に出した曲で、そのオッズのワードを当てたチームとワードの組の全部（同点のチームはみな出す。組ごとに1つ、ワードはデータセットの並び、同じワードはチームの並び順。当たりがなければ空）。bestRound は1曲の増減（正のもの）のいちばん大きいチームとその曲の番号（なければ null）。どちらも曲をまたいで同じ値なら先の曲を採る。",
+      "1曲の増減が同じ曲の中で並んだときの選び方は決まっていないので、どれも許す。",
     ),
     check: (plan, trace, expected) => {
       for (const [i, obs] of stepsOf(trace).entries()) {
         const allowed = expected[i]!.final;
         const ok = allowed.shown
           ? obs.final !== null &&
-            (allowed.bestHit.length === 0
-              ? obs.final.bestHit === null
-              : allowed.bestHit.some((h) => differs("x", "x", obs.final!.bestHit, h) === undefined)) &&
+            differs("x", "x", obs.final.bestHits, allowed.bestHits) === undefined &&
             (allowed.bestRound.length === 0
               ? obs.final.bestRound === null
               : allowed.bestRound.some((r) => differs("x", "x", obs.final!.bestRound, r) === undefined))
@@ -748,8 +815,17 @@ oracleProperty(
           (obs) => obs.final !== null,
           (obs) => ({
             ...obs,
-            final: { ...obs.final!, bestHit: { teamId: "t2", artistId: "artist-a", wordId: "a-tears", odds: 4.2 } },
+            final: { ...obs.final!, bestHits: [{ teamId: "t2", artistId: "artist-a", wordId: "a-tears", odds: 4.2 }] },
           }),
+        ),
+      },
+      {
+        name: "最高配当の同点で先のチームだけ出す",
+        law: "最終結果",
+        history: { constructed: "同じ曲で2チームが最高配当を当てて終了" },
+        corrupt: corruptStep(
+          (obs) => (obs.final?.bestHits.length ?? 0) > 1,
+          (obs) => ({ ...obs, final: { ...obs.final!, bestHits: obs.final!.bestHits.slice(0, 1) } }),
         ),
       },
     ],

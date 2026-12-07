@@ -15,7 +15,8 @@ export async function routeParty(request: Request, env: Env): Promise<Response> 
     onBeforeConnect: async (req, lobby) => {
       if (!isSameOrigin(req)) return new Response("Forbidden", { status: 403 });
       if (!v.is(RoomCodeSchema, lobby.name)) return new Response("Not Found", { status: 404 });
-      if (await rateLimited(req, env, makeLog(env, requestIdOf(req)))) return new Response(null, { status: 429 });
+      const log = makeLog(env, { requestId: requestIdOf(req) });
+      if (await rateLimited(req, env, log)) return new Response(null, { status: 429 });
     },
     // HTTP でルームを直接たたく口は使わない
     onBeforeRequest: () => new Response("Not Found", { status: 404 }),

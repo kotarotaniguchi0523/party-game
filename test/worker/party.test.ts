@@ -12,6 +12,7 @@ import { boardOf } from "../../src/shared/dataset";
 import type { AdminAction, ClientMessage, Pass, RoomView, ServerMessage } from "../../src/shared/protocol";
 import { DEFAULT_SETTINGS, GRACE_MS } from "../../src/shared/rules";
 import type { Settings } from "../../src/shared/rules";
+import { captureConsole } from "../fakes";
 
 // 型（cloudflare.config.ts の入口の型）では default が無いこともある形になる。テストの入口（entry.ts）は default を出す
 const worker = workerExports.default!;
@@ -109,15 +110,18 @@ async function meterStorage(code: string) {
   return meter;
 }
 
+/** サーバー関数のリクエスト ID（本番では cf-ray）の代わり。 */
+const requestId = "ray-test";
+
 /** 部屋番号 `code` のルームを作る。 */
 async function createRoom(code: string, settings: Settings) {
-  const room = await roomOf(code);
-  await room.create(settings);
+  const room = await roomOf(code, requestId);
+  await room.create(settings, requestId);
 }
 
 async function join(code: string, nickname: string, teamId: string) {
-  const room = await roomOf(code);
-  const result = await room.join({ nickname, teamId });
+  const room = await roomOf(code, requestId);
+  const result = await room.join({ nickname, teamId }, requestId);
   if ("error" in result) throw new Error(result.error);
   return result.pass;
 }
@@ -251,7 +255,7 @@ describe("ルーム", () => {
 
   it("ないルームはのぞけない", async () => {
     // Arrange
-    const room = await roomOf("0010");
+    const room = await roomOf("0010", requestId);
 
     // Act
     const peeked = await room.peek();
@@ -262,10 +266,10 @@ describe("ルーム", () => {
 
   it("ないルームには参加できない", async () => {
     // Arrange
-    const room = await roomOf("0013");
+    const room = await roomOf("0013", requestId);
 
     // Act
-    const joined = await room.join({ nickname: "たろう", teamId: "t1" });
+    const joined = await room.join({ nickname: "たろう", teamId: "t1" }, requestId);
 
     // Assert
     expect(joined).toEqual({ error: "notFound" });
@@ -273,10 +277,10 @@ describe("ルーム", () => {
 
   it("空いている部屋番号ではルームを作れ、作ったルームはのぞける", async () => {
     // Arrange
-    const room = await roomOf("0014");
+    const room = await roomOf("0014", requestId);
 
     // Act
-    const created = await room.create(DEFAULT_SETTINGS);
+    const created = await room.create(DEFAULT_SETTINGS, requestId);
 
     // Assert
     expect(created).toBe(true);
@@ -288,11 +292,11 @@ describe("ルーム", () => {
 
   it("使われている部屋番号では作れない", async () => {
     // Arrange
-    const room = await roomOf("0015");
-    await room.create(DEFAULT_SETTINGS);
+    const room = await roomOf("0015", requestId);
+    await room.create(DEFAULT_SETTINGS, requestId);
 
     // Act
-    const created = await room.create(DEFAULT_SETTINGS);
+    const created = await room.create(DEFAULT_SETTINGS, requestId);
 
     // Assert
     expect(created).toBe(false);
@@ -391,6 +395,50 @@ describe("ルーム", () => {
 
     // Assert
     expect(alarm).toBe(view.deadline! + GRACE_MS);
+  });
+});
+
+describe("保存の後始末", () => {
+  it("作ったルームには、誰も入らないままなら10分後に保存を消すアラームを入れる", async () => {
+    // Arrange
+    const code = "0071";
+    const room = await roomOf(code, requestId);
+    const before = Date.now();
+    const minutes = 10 * 60 * 1000;
+
+    // Act
+    await room.create(DEFAULT_SETTINGS, requestId);
+    const alarm = await runInDurableObject(env.ROOM.get(env.ROOM.idFromName(code)), async (_, state) =>
+      state.storage.getAlarm(),
+    );
+
+    // Assert
+    expect(alarm).toBeGreaterThanOrEqual(before + minutes);
+    expect(alarm).toBeLessThanOrEqual(Date.now() + minutes);
+  });
+
+  it("戻せない保存は、起きたときに保存先ごと消す（アラームも消える）", async () => {
+    // Arrange: 形の合わない保存とアラームが残っている
+    const code = "0072";
+    const stub = env.ROOM.get(env.ROOM.idFromName(code));
+    await runInDurableObject(stub, async (_, state) => {
+      state.storage.kv.put("room", { saved: "broken" });
+      state.storage.kv.put("data", { version: "old", datasets: [] });
+      await state.storage.setAlarm(Date.now() + 60 * 60 * 1000);
+    });
+
+    // Act
+    const room = await roomOf(code, requestId);
+    const peeked = await room.peek();
+    const left = await runInDurableObject(stub, async (_, state) => ({
+      room: state.storage.kv.get("room"),
+      data: state.storage.kv.get("data"),
+      alarm: await state.storage.getAlarm(),
+    }));
+
+    // Assert
+    expect(peeked).toBeNull();
+    expect(left).toEqual({ room: undefined, data: undefined, alarm: null });
   });
 });
 
@@ -540,5 +588,155 @@ describe("送り続ける接続", () => {
     const { view } = await calm.next("room.snapshot");
 
     expect(view.members[0]!.nickname).toBe("じろう");
+  });
+});
+
+describe("ルームのログ", () => {
+  /** 出した行のうち、確かめる項目（重さ、見出し、何が書かせたか、局面）だけ。 */
+  type Entry = { level: string; message: string; room: string; requestId?: string; trigger?: string };
+  const entries = (lines: Awaited<ReturnType<typeof captureConsole>>) =>
+    lines.map(({ level, entry }) => ({ console: level, ...(entry as Entry) }));
+
+  it("司会者の操作で局面が移ると info で1行ずつ書き、リクエスト ID の代わりにきっかけ（message）を付ける", async () => {
+    // Arrange
+    const code = "0040";
+    const room = await lobby(code, { ...DEFAULT_SETTINGS, betSeconds: 15 });
+
+    // Act
+    const lines = await captureConsole(async () => {
+      for (const action of [
+        { kind: "startGame" },
+        { kind: "changeArtist", artistId: artist.artist.id },
+        { kind: "showTitle", songId: song.id },
+        { kind: "betStart" },
+        { kind: "abort" },
+      ] satisfies AdminAction[]) {
+        await hostGo(room, action);
+      }
+    });
+
+    // Assert
+    const base = { console: "log", level: "info", room: code, trigger: "message", environment: "production" };
+
+    expect(entries(lines)).toEqual([
+      expect.objectContaining({
+        ...base,
+        message: "game started",
+        phase: "waiting",
+        from: "lobby",
+        round: 0,
+        teams: 3,
+        members: 2,
+        songs: DEFAULT_SETTINGS.songCount,
+        betSeconds: 15,
+        initialCoins: DEFAULT_SETTINGS.initialCoins,
+      }),
+      expect.objectContaining({ ...base, message: "song title shown", phase: "titleShown", from: "waiting", round: 1 }),
+      expect.objectContaining({ ...base, message: "betting opened", phase: "betting", round: 1, betSeconds: 15 }),
+      expect.objectContaining({ ...base, message: "betting aborted", phase: "titleShown", from: "betting", round: 1 }),
+    ]);
+    expect(entries(lines).filter((entry) => "requestId" in entry)).toEqual([]);
+  });
+
+  it("終わったルームを同じ部屋番号で作り直すと、作り直させたリクエストの ID を付けて info で書く", async () => {
+    // Arrange
+    const code = "0041";
+    const room = await lobby(code);
+    for (const action of [{ kind: "startGame" }, { kind: "end" }, { kind: "close" }] satisfies AdminAction[]) {
+      await hostGo(room, action);
+    }
+    const stub = await roomOf(code, "ray-create");
+
+    // Act
+    const lines = await captureConsole(async () => stub.create(DEFAULT_SETTINGS, "ray-create"));
+
+    // Assert
+    expect(entries(lines)).toEqual([
+      expect.objectContaining({
+        console: "log",
+        level: "info",
+        message: "room replaced",
+        room: code,
+        requestId: "ray-create",
+        phase: "closed",
+      }),
+    ]);
+  });
+
+  it("参加を保存できなければ、呼んだリクエストの ID と例外（スタック）を付けて error で書く", async () => {
+    // Arrange
+    const code = "0042";
+    await createRoom(code, DEFAULT_SETTINGS);
+    const meter = await meterStorage(code);
+    meter.fail = true;
+    const stub = await roomOf(code, "ray-join");
+    let failed = false;
+
+    // Act
+    const lines = await captureConsole(async () => {
+      failed = await stub
+        .join({ nickname: "たろう", teamId: "t1" }, "ray-join")
+        .then(() => false)
+        .catch(() => true);
+    });
+
+    // Assert
+    expect(failed).toBe(true);
+    expect(entries(lines)).toEqual([
+      expect.objectContaining({
+        console: "error",
+        level: "error",
+        message: "room save failed",
+        room: code,
+        requestId: "ray-join",
+        error: expect.objectContaining({ message: "rows written limit", stack: expect.stringContaining("Error") }),
+      }),
+    ]);
+  });
+
+  it("賭けと、断ったメッセージは、本番（info）では書かない", async () => {
+    // Arrange
+    const { taro } = await betting("0043");
+
+    // Act
+    const lines = await captureConsole(async () => {
+      taro.send({ type: "bet.place", opId: "op1", wordId: word, amount: 10 });
+      await taro.next("bet.applied");
+      taro.socket.send("not json");
+      taro.send({ type: "bet.place", opId: "bad", wordId: "nope", amount: 10 });
+      await taro.next("bet.rejected");
+    });
+
+    // Assert
+    expect(lines).toEqual([]);
+  });
+
+  it("参加証とニックネームは、断った接続の行にも局面の行にも入らない", async () => {
+    // Arrange
+    const code = "0044";
+    const secrets = ["ひみつのなまえ", "ないしょのなまえ", "wrong-token"];
+
+    // Act
+    const lines = await captureConsole(async () => {
+      await createRoom(code, DEFAULT_SETTINGS);
+      const taroPass = await join(code, "ひみつのなまえ", "t1");
+      const hanakoPass = await join(code, "ないしょのなまえ", "t2");
+      secrets.push(taroPass.token, hanakoPass.token);
+      const refused = await connect({ ...taroPass, token: "wrong-token" });
+      await refused.closed;
+      const taro = await connect(taroPass);
+      const { view } = await taro.next("room.snapshot");
+      taro.send({ type: "member.update", nickname: "かくれた名前" });
+      await taro.next("room.snapshot");
+      taro.send({ type: "admin", expectedVersion: view.version, action: { kind: "startGame" } });
+      await taro.next("admin.accepted");
+    });
+    secrets.push("かくれた名前");
+
+    // Assert
+    const text = JSON.stringify(lines);
+
+    expect(entries(lines).map((entry) => entry.message)).toEqual(["room connection refused", "game started"]);
+    expect(secrets.filter((secret) => text.includes(secret))).toEqual([]);
   });
 });

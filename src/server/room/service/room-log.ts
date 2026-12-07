@@ -1,0 +1,100 @@
+/**
+ * ルームの出来事のログ。ユースケースと RoomCore は I/O を持たないので、ログはサービス（room-service.ts）が書く。
+ * ここは、RoomCore が返したもの（全員に配る局面、送った人への却下）から、何を書くかを決めるだけ。
+ *
+ * 本番（info）では局面が移ったときだけ 1 行書く。賭けごとには書かない（20 人のゲームで 2,000 通を超えるため）。
+ * 却下したメッセージは、検証（debug）でだけ理由を 1 行書く。どの行にも、ニックネーム、参加証、メンバーの ID は入れない。
+ */
+import * as v from "valibot";
+import { PhaseSchema } from "../../../shared/protocol";
+import type { ClientMessage, Phase, RoomView } from "../../../shared/protocol";
+import type { Log } from "../../log.server";
+import type { Outgoing } from "../usecase/commands";
+
+/** 最後に書いた局面の要約。保存した局面と一緒に置き、休止から起きたあとの移り変わりも書けるようにする。 */
+export const RoomMarkSchema = v.object({ phase: PhaseSchema, demo: v.boolean() });
+export type RoomMark = v.InferOutput<typeof RoomMarkSchema>;
+
+export const markOf = (view: RoomView): RoomMark => ({ phase: view.phase, demo: view.demo !== null });
+
+/** 全員に配る局面のうち、最後のもの（いちばん新しい局面）。配らないなら undefined。 */
+export const sharedView = (out: readonly Outgoing[]): RoomView | undefined =>
+  out.flatMap(({ to, message }) => (to === "all" && message.type === "room.snapshot" ? [message.view] : [])).at(-1);
+
+/** 曲名を出してから開示の前まで。この間の回は、まだ開示していない次の曲。 */
+const IN_ROUND: ReadonlySet<Phase> = new Set(["titleShown", "betting", "locked"]);
+
+/** 移った先の局面と前の局面から、行の見出し。取り消し（undo）と、開示のあとの歌手の変更は `room phase changed`。 */
+function messageOf(from: Phase, to: Phase): string {
+  switch (to) {
+    case "waiting":
+      return from === "lobby" ? "game started" : "room phase changed";
+    case "titleShown":
+      return from === "betting" || from === "locked" ? "betting aborted" : "song title shown";
+    case "betting":
+      return "betting opened";
+    case "locked":
+      return from === "betting" ? "betting locked" : "room phase changed";
+    case "revealed":
+      return "round revealed";
+    case "finished":
+      return "game finished";
+    case "lobby":
+      return "game play again";
+    case "closed":
+      return "room closed";
+  }
+}
+
+/** 見出しごとに足す数。設定と人数、賭けの数だけで、名前や ID は入れない。 */
+function countersOf(message: string, view: RoomView): Record<string, number> {
+  switch (message) {
+    case "game started":
+      return {
+        teams: view.teams.length,
+        members: view.members.length,
+        songs: view.settings.songCount,
+        betSeconds: view.settings.betSeconds,
+        initialCoins: view.settings.initialCoins,
+      };
+    case "betting opened":
+      return { betSeconds: view.settings.betSeconds };
+    case "betting locked":
+    case "round revealed":
+      return { bets: view.bets.length };
+    default:
+      return {};
+  }
+}
+
+/**
+ * `before` から全員に配る局面 `view` へ移ったことを info で書く。局面が変わったら 1 行、デモを開いたか閉じたら 1 行。
+ * 項目は `phase`（移った先）、`from`（前の局面）、`round`（何曲目か）と、見出しごとの数だけ。
+ */
+export function logTransitions(log: Log, before: RoomMark, view: RoomView): void {
+  const round = view.played + (IN_ROUND.has(view.phase) ? 1 : 0);
+  const at = { phase: view.phase, round };
+  const demoMoved = before.demo !== (view.demo !== null);
+  // デモを閉じた行は局面が移った行の前に、開いた行は後に書く（デモからの開始は、デモを閉じてから局面が移る）
+  if (demoMoved && before.demo) log.info("demo ended", at);
+  if (view.phase !== before.phase) {
+    const message = messageOf(before.phase, view.phase);
+    log.info(message, { ...at, from: before.phase, ...countersOf(message, view) });
+  }
+  if (demoMoved && view.demo !== null) log.info("demo started", at);
+}
+
+/**
+ * `memberId` が送った `message` を断ったなら、その理由を debug で書く（検証だけで出る）。断ったかは、送った人だけへの返事で分かる:
+ * 賭けの却下、司会者の操作の却下、今の局面（送った人にだけ局面を返すのは、名前とチームの変更を断って表示を戻させるときだけ）。
+ */
+export function logRejection(log: Log, memberId: string, message: ClientMessage, out: readonly Outgoing[]): void {
+  const reply = out.find(({ to }) => to !== "all" && to.memberId === memberId)?.message;
+  if (reply?.type === "bet.rejected") {
+    log.debug("room message rejected", { type: message.type, reason: reply.reason });
+  } else if (reply?.type === "admin.rejected" && message.type === "admin") {
+    log.debug("room message rejected", { type: message.type, action: message.action.kind, reason: reply.reason });
+  } else if (reply?.type === "room.snapshot") {
+    log.debug("room message rejected", { type: message.type, reason: "invalid" });
+  }
+}

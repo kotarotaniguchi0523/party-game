@@ -5,12 +5,14 @@
  * 要件の数（チームの上限、猶予の3秒、救済の100枚、チップの額）は実装から読み込まず、ここに書く。
  */
 import { assertTestCoverage, testPaths } from "@xstate/test";
+import * as v from "valibot";
 import type { TestSut } from "@xstate/test";
 import { describe, expect, it } from "vite-plus/test";
 import { createMachine, types } from "xstate";
 import type { SnapshotFrom, StateValue } from "xstate";
-import { RoomCore } from "../../src/server/room-core";
-import type { Outgoing } from "../../src/server/room-core";
+import { restoreRoomCore } from "../../src/server/room/service/room-core";
+import { SavedRoomSchema } from "../../src/server/room/usecase/saved";
+import type { Outgoing } from "../../src/server/room/usecase/commands";
 import { datasetOf } from "../../src/shared/dataset";
 import type { Dataset } from "../../src/shared/dataset";
 import type { AdminAction, ClientMessage } from "../../src/shared/protocol";
@@ -497,6 +499,8 @@ function project(snapshot: ModelSnapshot) {
     coins: phase === "lobby" ? null : context.coins,
     bets: context.chips.map((chip) => chip.amount),
     reply: context.reply,
+    // どの状態も、保存して読み直すときの検査（SavedRoomSchema）を通る
+    savable: true,
   };
 }
 
@@ -622,7 +626,7 @@ const sut: TestSut<ModelSnapshot, ModelEvent> = {
             return;
           }
           case "RESTORE":
-            room.core = RoomCore.restore(room.deps, JSON.parse(JSON.stringify(room.core.save())))!;
+            room.core = restoreRoomCore(room.deps, JSON.parse(JSON.stringify(room.core.save())))!;
         }
       },
       read: () => {
@@ -637,6 +641,7 @@ const sut: TestSut<ModelSnapshot, ModelEvent> = {
           coins: view.phase === "lobby" ? null : view.teams.map((t) => t.coins),
           bets: view.bets.map((b) => b.amount),
           reply,
+          savable: v.safeParse(SavedRoomSchema, JSON.parse(JSON.stringify(room.core.save()))).success,
         };
       },
     };
@@ -716,7 +721,7 @@ const sometimes = (id: string, predicate: (step: Step) => boolean) => ({ type: "
 const eventIs =
   <T extends ModelEvent["type"]>(type: T, payload: Partial<Extract<ModelEvent, { type: T }>> = {}) =>
   (step: { event?: ModelEvent }) =>
-    step.event?.type === type && Object.entries(payload).every(([key, v]) => (step.event as any)[key] === v);
+    step.event?.type === type && Object.entries(payload).every(([key, value]) => (step.event as any)[key] === value);
 
 /** 局面の分かれ道と、モデルに遷移のない（受け付けない）操作を、要件の番号で数える。 */
 const temporal = [

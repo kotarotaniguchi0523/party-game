@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from "vite-plus/test";
 import * as atoms from "../src/client/atoms";
+import type { Problem } from "../src/client/report";
 import { linkRoom } from "../src/client/room-link";
 import type { StageChange } from "../src/client/transition";
 import { CLOSE_REFUSED } from "../src/shared/protocol";
@@ -18,6 +19,7 @@ function link(memberId = "m1") {
   const socket = new FakeSocket();
   const timers = new FakeTimers();
   const changes: (StageChange | null)[] = [];
+  const problems: Problem[] = [];
   const room = linkRoom(memberId, {
     socket,
     after: timers.after,
@@ -25,9 +27,12 @@ function link(memberId = "m1") {
       changes.push(change);
       update();
     },
+    report: (problem) => {
+      problems.push(problem);
+    },
   });
   const deliver = (message: ServerMessage) => room.received(JSON.stringify(message));
-  return { ...room, socket, timers, changes, deliver };
+  return { ...room, socket, timers, changes, problems, deliver };
 }
 
 /** つないで、ルームのデータセットと局面が届いた端末。 */
@@ -170,6 +175,95 @@ describe("端末とルームのつながり", () => {
       // Assert
       expect(terminal.store.get(atoms.connection)).toBe(expected);
       expect(terminal.socket.closes).toBe(closes);
+    });
+  });
+
+  describe("サーバーへ知らせるつながりの問題", () => {
+    it("スリープや電波の切り替えで切れてつなぎ直すだけなら、知らせない", () => {
+      // Arrange
+      const terminal = synced(lobbyRoom());
+
+      // Act
+      for (const code of [1000, 1001, 1005, 1006, 1012, 1013, 1014, 1015]) {
+        terminal.closed(code);
+        terminal.opened();
+      }
+
+      // Assert
+      expect(terminal.problems).toEqual([]);
+    });
+
+    it("断られた（4001）ことは知らせない（ルームが room connection refused に書く）", () => {
+      // Arrange
+      const terminal = link();
+
+      // Act
+      terminal.closed(CLOSE_REFUSED);
+
+      // Assert
+      expect(terminal.problems).toEqual([]);
+    });
+
+    it.for([1002, 1003, 1007, 1008, 1009, 1010, 1011])(
+      "ふつうでない close の番号 %i は、番号を添えて知らせる",
+      (code) => {
+        // Arrange
+        const terminal = synced(lobbyRoom());
+
+        // Act
+        terminal.closed(code);
+
+        // Assert
+        expect(terminal.problems).toEqual([{ kind: "socket", error: `socket closed (${code})`, detail: { code } }]);
+        expect(terminal.store.get(atoms.connection)).toBe("reconnecting");
+      },
+    );
+
+    it("一度もつながらないまま 3 回切れたら、あきらめたことを、試した回数を添えて知らせる", () => {
+      // Arrange
+      const terminal = link();
+      terminal.closed(RECONNECT_CODE);
+      terminal.closed(RECONNECT_CODE);
+      const before = [...terminal.problems];
+
+      // Act
+      terminal.closed(RECONNECT_CODE);
+
+      // Assert
+      expect(before).toEqual([]);
+      expect(terminal.problems).toEqual([
+        { kind: "socket", error: "socket unreachable (1006)", detail: { code: 1006, tries: 3 } },
+      ]);
+    });
+
+    it("つながっていた端末が、つながらないまま 5 回続けて切れたら、1 回だけ知らせる", () => {
+      // Arrange
+      const terminal = synced(lobbyRoom());
+      for (let i = 0; i < 4; i += 1) terminal.closed(RECONNECT_CODE);
+      const before = [...terminal.problems];
+
+      // Act
+      terminal.closed(RECONNECT_CODE);
+      terminal.closed(RECONNECT_CODE);
+
+      // Assert
+      expect(before).toEqual([]);
+      expect(terminal.problems).toEqual([
+        { kind: "socket", error: "socket reconnect failing (1006)", detail: { code: 1006, tries: 5 } },
+      ]);
+    });
+
+    it("つながり直したら、続けて切れた回数を数え直す", () => {
+      // Arrange
+      const terminal = synced(lobbyRoom());
+      for (let i = 0; i < 4; i += 1) terminal.closed(RECONNECT_CODE);
+
+      // Act
+      terminal.opened();
+      for (let i = 0; i < 4; i += 1) terminal.closed(RECONNECT_CODE);
+
+      // Assert
+      expect(terminal.problems).toEqual([]);
     });
   });
 

@@ -1,7 +1,7 @@
 /**
  * ルームの核（RoomCore）の、保存と復元、保存の要否、断り、入口のオラクル。履歴を2つの本物の RoomCore に同じように流し、
  * 片方だけ途中で「置いてある保存から戻す」。そのあとの返事が同じか、変わっていない操作で保存を書かないか、保存できなかった
- * 操作の断り方、参加の入口、合言葉、部屋番号の再利用、戻せない保存を確かめる。持ち主は `src/server/room-core.ts`。
+ * 操作の断り方、参加の入口、合言葉、部屋番号の再利用、戻せない保存を確かめる。持ち主は `src/server/room/service/room-core.ts` と、それが呼ぶ usecase/ と domain/room.ts。
  *
  * ```ts
  * RoomCore.restore(deps, JSON.parse(JSON.stringify(core.save()))) // → そのあとどの操作にも、もとの core と同じ返事
@@ -18,7 +18,7 @@
  * 動く部分は3つある。置いてある保存（DO と同じく、操作とアラームのたびに変わっていれば書く）、そこから戻したルーム、
  * 偽の時計（締切を過ぎてから戻すと、戻したときに締める）。
  *
- * 法則（docs/design-doc.md 9章の保存と復元、dirty、refuse、版番号、要件定義書の例外7、18、19、34、40、46 から）:
+ * 法則（要件定義書の例外7、18、19、34、40、46 から）:
  * - 戻しても同じ: どこで保存から戻しても、そのあとのどの操作にも、戻さなかったルームと同じ知らせ（serverNow を除く）と戻り値を
  *   返す。操作とアラームのあとは、view、peek、alarmAt、保存の要否、書いた保存の中身も同じ。
  * - 変わったときだけ書く: 保存が要らない（dirty でない）ときに作った保存は、置いてある保存と同じ。モデルで何も変えない操作
@@ -39,7 +39,7 @@ import { guarded } from "./crash";
 import { differs, oracleProperty, pass } from "@tanstack/oracles";
 import type { Observation } from "@tanstack/oracles";
 import * as fc from "fast-check";
-import type { Outgoing } from "../../src/server/room-core";
+import type { Outgoing } from "../../src/server/room/usecase/commands";
 import type { RoomView, ServerMessage } from "../../src/shared/protocol";
 import {
   BETS,
@@ -187,12 +187,12 @@ function runStep(room: Room, action: Plan["steps"][number]): Seen {
 }
 
 /** 本物の RoomCore。読み込みで投げた例外も観察にするため、駆動の中で読み込む。 */
-const production = async () => import("../../src/server/room-core");
+const production = async () => import("../../src/server/room/service/room-core");
 
 async function driver({ plan, at }: CorePlan, observe: (checkpoint: string, value: unknown) => void) {
-  const { RoomCore } = await production();
-  const kept = new Room(RoomCore, plan.settings);
-  const restored = new Room(RoomCore, plan.settings);
+  const room = await production();
+  const kept = new Room(room, plan.settings);
+  const restored = new Room(room, plan.settings);
   observe("data", kept.core.data());
   for (const [i, action] of plan.steps.entries()) {
     if (i === at) restored.restore();
@@ -271,8 +271,7 @@ function reachedOf({ plan, at }: CorePlan, trace: readonly Observation[]): strin
 
 const law = (statement: string, limits: string) => ({
   statement,
-  authority:
-    "docs/design-doc.md 9章（保存と復元、dirty、refuse、版番号）、docs/requirements.md（例外7、18、19、34、40、46）",
+  authority: "docs/requirements.md（例外7、18、19、34、40、46）",
   limits,
 });
 const common = {
@@ -297,23 +296,36 @@ const corruptAt =
     });
   };
 
+/** 知らせの宛先と種類だけ。 */
+const addressed = (raw: Outgoing[]) => raw.map(({ to, message }) => ({ to, type: message.type }));
+
 oracleProperty(
   guarded({
     ...common,
-    owns: ["src/server/room-core.ts"],
+    owns: [
+      "src/server/room/service/room-core.ts",
+      "src/server/room/domain/room.ts",
+      "src/server/room/usecase/commands.ts",
+      "src/server/room/usecase/saved.ts",
+      "src/server/room/usecase/view.ts",
+    ],
     id: "room-core: 戻しても同じ",
     law: law(
       "どこで置いてある保存から戻しても、そのあとのどの操作にも、戻さなかったルームと同じ知らせ（serverNow を除く）と戻り値を返す。操作とアラームのあとは、view、peek、alarmAt、保存の要否、書いた保存の中身も同じ。",
-      "戻した直後から次の操作かアラームまでの view、peek、alarmAt は比べない（締切を過ぎていれば、戻したほうはもう受付終了に見える）。serverNow は比べない。",
+      "戻した直後から次の操作かアラームまでの view、peek、alarmAt は比べない（締切を過ぎていれば、戻したほうはもう受付終了に見える）。名前とチームの変更を断る知らせ（refuse）が運ぶ局面も同じ理由で比べず、宛先と種類だけを比べる。serverNow は比べない。",
     ),
     check: ({ plan }, trace) => {
       const kept = seenOf(trace, "kept");
       const restored = seenOf(trace, "restored");
       for (const [i, a] of kept.entries()) {
         const b = restored[i]!;
-        const where = `${i} 歩目（${JSON.stringify(plan.steps[i])}）`;
+        const taken = plan.steps[i]!;
+        const where = `${i} 歩目（${JSON.stringify(taken)}）`;
+        // 名前とチームの変更を断る知らせは今の局面（view）を運ぶ。戻した直後の view は比べないので、宛先と種類だけを比べる
+        const told =
+          taken.t === "refuse" && taken.message.type === "member.update" ? addressed : (raw: Outgoing[]) => raw;
         const verdict =
-          differs("restored", "同じ知らせ", b.raw, a.raw, where) ??
+          differs("restored", "同じ知らせ", told(b.raw), told(a.raw), where) ??
           differs("restored", "同じ戻り値", b.result, a.result, where) ??
           differs("restored", "同じ保存の要否", b.commits, a.commits, where) ??
           differs("restored", "同じ局面と保存", b.after, a.after === null ? null : { ...a.after }, where);
@@ -349,7 +361,13 @@ oracleProperty(
 oracleProperty(
   guarded({
     ...common,
-    owns: ["src/server/room-core.ts"],
+    owns: [
+      "src/server/room/service/room-core.ts",
+      "src/server/room/domain/room.ts",
+      "src/server/room/usecase/commands.ts",
+      "src/server/room/usecase/saved.ts",
+      "src/server/room/usecase/view.ts",
+    ],
     id: "room-core: 変わったときだけ書く",
     law: law(
       "保存が要らない（dirty でない）ときに作った保存は、置いてある保存と同じ。参加、操作、アラームのうち、モデルで何も変えないもの（却下、送り直し、同じ名前とチームを選び直す、締めるものがないアラーム）のあとは、保存が要らない。",
@@ -409,7 +427,13 @@ const GATES = new Set(["refuse", "inUse", "auth", "crowd", "restoreBad", "join"]
 oracleProperty(
   guarded({
     ...common,
-    owns: ["src/server/room-core.ts"],
+    owns: [
+      "src/server/room/service/room-core.ts",
+      "src/server/room/domain/room.ts",
+      "src/server/room/usecase/commands.ts",
+      "src/server/room/usecase/saved.ts",
+      "src/server/room/usecase/view.ts",
+    ],
     id: "room-core: 断りと入口",
     law: law(
       "refuse は送った人にだけ、賭けなら bet.rejected（同じ opId、invalid）、名前とチームなら今の局面（serverNow はいまの時刻）、司会者の操作なら admin.rejected（いまの版番号、invalid）を返し、局面も残高も変えない。参加はロビーでなければ started、100人で full、ないチームは invalid。合言葉は参加のときに渡したものだけ通す。部屋番号は、閉じたか、誰もいないまま10分、ほかは12時間操作がなければ使っていない。機械の版が違う保存、終わった局面の保存、機械の印のない保存は戻さない。端末に渡すデータセットの知らせ（room.data）は、答えを空にしたほかはルームを作ったときのデータセットと同じ。ルームは、戻したあとも作ったときのデータセットを返す。",
