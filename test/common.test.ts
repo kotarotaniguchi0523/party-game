@@ -1,8 +1,10 @@
+import { notFound, redirect } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
 import { createLogger } from "../src/server/log.server";
 import {
   decorate,
   isSameOrigin,
+  loggingFailures,
   logResponse,
   SERVER_FN_MAX_BYTES,
   serverFnRejection,
@@ -87,7 +89,12 @@ describe("サーバー関数の手前の制限", () => {
 
     // Assert
     expect(rejected).toBeUndefined();
-    expect(lines).toEqual([{ level: "warn", entry: expect.objectContaining({ message: "rate limiter unavailable" }) }]);
+    expect(lines).toEqual([
+      {
+        level: "warn",
+        entry: expect.objectContaining({ message: "rate limiter unavailable", error: "Error: rate limiter is down" }),
+      },
+    ]);
   });
 });
 
@@ -109,6 +116,7 @@ describe("応答", () => {
 
   it.for([
     { status: 200, level: "log", message: "request" },
+    { status: 400, level: "warn", message: "request rejected" },
     { status: 403, level: "warn", message: "request rejected" },
     { status: 500, level: "error", message: "request failed" },
   ])("ログの重さは状態の番号で決める（$status は $level）", async ({ status, level, message }) => {
@@ -120,6 +128,72 @@ describe("応答", () => {
 
     // Assert
     expect(lines).toEqual([{ level, entry: expect.objectContaining({ message, status }) }]);
+  });
+});
+
+describe("サーバー関数の中の例外（loggingFailures）", () => {
+  it("投げた例外は、スタックごと error で書いてから投げ直す（Start が 500 に変えて、例外が消えるため）", async () => {
+    // Arrange
+    const log = createLogger("info", { requestId: "ray-1" });
+    const failure = new Error("no free room code");
+    let thrown: unknown;
+
+    // Act
+    const lines = await captureConsole(async () => {
+      thrown = await loggingFailures(log, async () => {
+        throw failure;
+      }).catch((error: unknown) => error);
+    });
+
+    // Assert
+    expect(thrown).toBe(failure);
+    expect(lines).toEqual([
+      {
+        level: "error",
+        entry: {
+          level: "error",
+          message: "server function failed",
+          requestId: "ray-1",
+          error: { name: "Error", message: "no free room code", stack: failure.stack },
+        },
+      },
+    ]);
+  });
+
+  it.for([
+    { name: "見つかりません（notFound）", make: () => notFound() },
+    { name: "移動（redirect）", make: () => redirect({ to: "/" }) },
+  ])("$name は流れの一部なので書かずに投げ直す", async ({ make }) => {
+    // Arrange
+    const control = make();
+    let thrown: unknown;
+
+    // Act
+    const lines = await captureConsole(async () => {
+      thrown = await loggingFailures(createLogger("info"), async () => {
+        // 経路の notFound と redirect は Error でないものを投げて知らせる（Start の約束）
+        // oxlint-disable-next-line typescript/only-throw-error
+        throw control;
+      }).catch((error: unknown) => error);
+    });
+
+    // Assert
+    expect(thrown).toBe(control);
+    expect(lines).toEqual([]);
+  });
+
+  it("投げなければ結果をそのまま返し、何も書かない", async () => {
+    // Arrange
+    let result: unknown;
+
+    // Act
+    const lines = await captureConsole(async () => {
+      result = await loggingFailures(createLogger("info"), async () => ({ code: "0421" }));
+    });
+
+    // Assert
+    expect(result).toEqual({ code: "0421" });
+    expect(lines).toEqual([]);
   });
 });
 

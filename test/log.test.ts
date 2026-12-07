@@ -163,7 +163,7 @@ describe("リクエストごとのロガー", () => {
   it("どの行にも、リクエスト ID、環境、デプロイした版を付け、LOG_LEVEL 未満は出さない", async () => {
     // Arrange
     const env = { LOG_LEVEL: "warn", ENVIRONMENT: "staging", CF_VERSION_METADATA: { id: "v42" } } as unknown as Env;
-    const log = makeLog(env, "req-1");
+    const log = makeLog(env, { requestId: "req-1" });
 
     // Act
     const lines = await captureConsole(() => {
@@ -178,5 +178,31 @@ describe("リクエストごとのロガー", () => {
         entry: { level: "warn", message: "shown", requestId: "req-1", environment: "staging", version: "v42" },
       },
     ]);
+  });
+
+  it("リクエストのない行（アラームなど）にはリクエスト ID を作らず、きっかけを付ける。足した項目もどの行にも付く", async () => {
+    // Arrange
+    const env = { LOG_LEVEL: "info", ENVIRONMENT: "production", CF_VERSION_METADATA: { id: "v42" } } as unknown as Env;
+    const log = makeLog(env, { trigger: "alarm" }, { room: "0421" });
+
+    // Act
+    const lines = await captureConsole(() => log.info("betting locked", { round: 1 }));
+
+    // Assert
+    expect(lines).toEqual([
+      {
+        level: "log",
+        entry: {
+          level: "info",
+          message: "betting locked",
+          trigger: "alarm",
+          room: "0421",
+          environment: "production",
+          version: "v42",
+          round: 1,
+        },
+      },
+    ]);
+    expect(lines[0]!.entry).not.toHaveProperty("requestId");
   });
 });

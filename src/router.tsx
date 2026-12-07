@@ -1,5 +1,7 @@
 import { createRouter, useRouter } from "@tanstack/react-router";
+import type { ErrorComponentProps } from "@tanstack/react-router";
 import { prefersReducedMotion } from "./client/dom";
+import { useReportedError } from "./client/reporter";
 import { HomeLink, Retry, Stop } from "./components/JoinForm";
 import { routeTree } from "./routeTree.gen";
 
@@ -29,8 +31,9 @@ export function getRouter() {
   });
 }
 
-/** 経路の読み込みか描画で投げられた例外。もう一度は loader から流し直す */
-function ErrorPage() {
+/** 経路の読み込みか描画で投げられた例外。サーバーへ知らせる。もう一度は loader から流し直す */
+function ErrorPage({ error }: ErrorComponentProps) {
+  useReportedError(error);
   const router = useRouter();
   return (
     <main className="page">

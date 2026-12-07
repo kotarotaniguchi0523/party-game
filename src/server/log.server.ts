@@ -9,6 +9,8 @@ type LogLevel = "debug" | "info" | "warn" | "error";
 type LogFields = Record<string, unknown>;
 
 const ORDER: Record<LogLevel, number> = { debug: 10, info: 20, warn: 30, error: 40 };
+/** 重さごとに書く console の口。warn と error は Workers Issues とログのレベル絞り込みに拾わせる。 */
+const CONSOLE: Record<LogLevel, "log" | "warn" | "error"> = { debug: "log", info: "log", warn: "warn", error: "error" };
 
 /** Error を JSON にできる形へ。cause も 3 段までたどる。 */
 export function serializeError(error: unknown, depth = 0): LogFields {
@@ -42,10 +44,7 @@ export function createLogger(minLevel: string | undefined, base: LogFields = {})
   const threshold = ORDER[minLevel && minLevel in ORDER ? (minLevel as LogLevel) : "info"];
   const emit = (level: LogLevel, message: string, fields?: LogFields) => {
     if (ORDER[level] < threshold) return;
-    const entry = { level, message, ...base, ...fields };
-    if (level === "error") console.error(entry);
-    else if (level === "warn") console.warn(entry);
-    else console.log(entry);
+    console[CONSOLE[level]]({ level, message, ...base, ...fields });
   };
   return {
     debug: (message: string, fields?: LogFields) => emit("debug", message, fields),
@@ -62,10 +61,18 @@ export function createLogger(minLevel: string | undefined, base: LogFields = {})
  */
 export const requestIdOf = (request: Request): string => request.headers.get("cf-ray") ?? crypto.randomUUID();
 
-/** 共通のミドルウェア、サーバー関数、ルームで同じ項目のロガーを作る */
-export const makeLog = (env: Env, requestId: string): Log =>
+/**
+ * その行を書かせたもの。リクエスト（画面、サーバー関数、WebSocket の接続、ルームの RPC）から来た行には、そのリクエストの ID を付ける。
+ * リクエストのない行（ルームのアラーム、WebSocket のメッセージ、休止から起きたとき）には、リクエスト ID に見える値を作らず、
+ * きっかけ（`trigger`）を付ける。
+ */
+export type LogOrigin = { requestId: string } | { trigger: "alarm" | "message" | "wake" };
+
+/** 共通のミドルウェア、サーバー関数、ルームで同じ項目のロガーを作る。`fields` はどの行にも付ける項目（ルームの `room` など）。 */
+export const makeLog = (env: Env, origin: LogOrigin, fields: LogFields = {}): Log =>
   createLogger(env.LOG_LEVEL, {
-    requestId,
+    ...origin,
+    ...fields,
     environment: env.ENVIRONMENT,
     version: env.CF_VERSION_METADATA.id,
   });

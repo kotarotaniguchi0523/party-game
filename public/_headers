@@ -5,6 +5,7 @@
   X-Content-Type-Options: nosniff
   X-Frame-Options: SAMEORIGIN
   Referrer-Policy: strict-origin-when-cross-origin
+  Reporting-Endpoints: default="/reports"
 
 # ビルドが名前にハッシュを付けるファイルは中身が変われば名前も変わるので、1 年キャッシュさせる。HTML は既定のまま
 /assets/*
