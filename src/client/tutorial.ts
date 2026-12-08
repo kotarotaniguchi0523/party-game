@@ -26,7 +26,8 @@ type Hold = "user" | "hover";
 
 /**
  * 再生の状態。`played` は、いまのコマを `since`（最後に動き出した時刻）より前に再生し終えた長さ（ms）。
- * `holds` が1つでもあれば止まっていて、`since` は使わない。
+ * `holds` が1つでもあれば止まっていて、`since` は使わない。最後のコマを見せ終えたあと（`played` がそのコマの長さに達したあと）は、
+ * 終わったか（isEnded）と残り時間（remainingMs）は `since` によらない。
  * `run` はコマを頭から見せるたびに増える番号。同じコマへ飛び直したときも、画面はこれで作り物の動きを頭から見せ直す。
  */
 export type Playback = { step: number; holds: readonly Hold[]; played: number; since: number; run: number };
@@ -98,7 +99,7 @@ export function reducePlayback(playback: Playback, action: PlaybackAction): Play
       return withHolds(playback, isPaused(playback) ? [] : ["user"], action.now);
     case "elapse":
       if (action.step !== playback.step || isPaused(playback)) return playback;
-      if (isLastStep(playback)) return { ...playback, played: TUTORIAL_STEPS[LAST]!.ms, since: action.now };
+      if (isLastStep(playback)) return { ...playback, played: TUTORIAL_STEPS[LAST]!.ms };
       return reducePlayback(playback, { type: "go", step: playback.step + 1, now: action.now });
   }
 }

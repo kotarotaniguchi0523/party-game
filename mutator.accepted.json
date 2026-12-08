@@ -99,10 +99,6 @@
     "reason": "流れ込ませる時刻を決めたあと、次のコマでもう一度決め直しても、決めた時刻は新しい窓の終わりより前なので選ばれず、何も変わらない（同じ動き）",
     "where": "src/client/effects/hit.ts:244:17 true -> false"
   },
-  "1rmyx75qmzz": {
-    "reason": "頭から見せ直す番号は、変わることだけに意味がある（画面の key）。減っていっても前の番号と重ならないので同じ動き",
-    "where": "src/client/tutorial.ts:87:14 playback.run + 1 -> playback.run - 1"
-  },
   "1szabyt76z6": {
     "reason": "曲ごとの盤面の作り置きを置かなくても、盤面は曲とデータセットだけで決まるので、賭けのたびに作り直すだけで受け付けるかは同じ（同じ動き）",
     "where": "src/server/room/workflow/room-machine.ts:70:5 boards.set(song, board); -> ;"

@@ -10,6 +10,8 @@
  */
 import * as fc from "fast-check";
 import type { createRoomCore, restoreRoomCore, RoomCore, RoomDeps } from "../../src/server/room/service/room-core";
+import type { DatasetSource } from "../../src/server/room/service/ports";
+import type { datasetsOf, parseStored } from "../../src/server/room/service/stored";
 import type { Outgoing } from "../../src/server/room/usecase/commands";
 import type { Dataset } from "../../src/shared/dataset";
 import { DEMO_DATASET } from "../../src/shared/demo";
@@ -79,8 +81,16 @@ export type Step =
   | { t: "inUse"; idleMs: number }
   | { t: "auth"; member: number; good: boolean }
   | { t: "restoreBad"; corrupt: Corruption };
-/** 戻せない保存: 機械の版が違う、局面が動いていない（終わった）、機械の印がない。 */
-const CORRUPTIONS = ["roomVersion", "demoVersion", "roomStatus", "demoStatus", "noMachine"] as const;
+/** 壊し方。保存の局面（版、終わった局面、機械の印）と、ルームと一緒に置くデータ（形の合わないもの、検査に通らない前の版）。 */
+const CORRUPTIONS = [
+  "roomVersion",
+  "demoVersion",
+  "roomStatus",
+  "demoStatus",
+  "noMachine",
+  "noData",
+  "brokenData",
+] as const;
 export type Corruption = (typeof CORRUPTIONS)[number];
 export type Plan = { settings: Settings; steps: Step[] };
 
@@ -154,6 +164,10 @@ export type Msg =
   | { to: "all" | number; type: "admin.rejected"; version: number; reason: string }
   | { to: "all" | number; type: "host.busy"; hostId: number }
   | { to: "all" | number; type: "other"; raw: unknown };
+
+/** 局面そのものの見え方（ViewProjection から、局面から求めるアラームの時刻と部屋の一覧を除いたもの）。 */
+export type SceneProjection = Omit<ViewProjection, "alarmAt" | "peek">;
+const sceneOf = ({ alarmAt: _alarmAt, peek: _peek, ...scene }: ViewProjection): SceneProjection => scene;
 
 export type ViewProjection = {
   phase: Phase;
@@ -403,6 +417,22 @@ function admin(model: State, action: AdminAction): State | null {
 const STRANGER = -1;
 const snap = (model: State, to: "all" | number = "all"): Msg => ({ to, type: "room.snapshot", phase: model.phase });
 
+/** 保存できなかった操作を断る知らせ。種類を足したら、ここで断り方を決める（型の検査で止まる）。 */
+function refusal(model: State, to: number, message: ClientMessage): Msg {
+  switch (message.type) {
+    case "bet.place":
+    case "bet.undo":
+      return { to, type: "bet.rejected", opId: message.opId, reason: "invalid" };
+    case "admin":
+      return { to, type: "admin.rejected", version: model.version, reason: "invalid" };
+    // 名前とチーム、司会者のオン・オフは、今の局面で戻させる
+    case "member.update":
+    case "host.claim":
+    case "host.release":
+      return snap(model, to);
+  }
+}
+
 /** 操作の前に締める。締めたなら全員への局面（戻したときに締めた分も、ここで知らせる）。 */
 function closeFirst(model: State): { model: State; out: Msg[] } {
   if (model.pendingClose) {
@@ -604,22 +634,20 @@ export function step(model: State, action: Step): StepResult {
       const { model: s1, out } = closeFirst(model);
       return { state: s1, out: [...out, snap(s1, STRANGER)], result: null, accepted: s1 !== model };
     }
-    case "refuse": {
+    case "refuse":
       // 保存できなかった操作は、送った人にだけ今ある却下の知らせで断る（デザインドック9章 dirty）
-      const { message } = action;
-      const to = action.member;
-      if (message.type === "bet.place" || message.type === "bet.undo") {
-        return none([{ to, type: "bet.rejected", opId: message.opId, reason: "invalid" }]);
-      }
-      if (message.type === "member.update") return none([snap(model, to)]);
-      return none([{ to, type: "admin.rejected", version: model.version, reason: "invalid" }]);
-    }
+      return none([refusal(model, action.member, action.message)]);
     case "inUse": {
       const limit = model.members.length === 0 ? EMPTY_MS : STALE_MS;
-      return none([], model.phase !== "closed" && action.idleMs < limit);
+      return none([], {
+        inUse: model.phase !== "closed" && action.idleMs < limit,
+        idleLimit: limit,
+        phase: model.phase,
+      });
     }
     case "auth":
-      return none([], action.good);
+      // 合言葉が通った端末にだけ、今の局面を送る
+      return none([], { ok: action.good, snapshot: action.good ? sceneOf(project(model)) : null });
     case "restoreBad":
       // 機械の版が違う保存や、局面にならない保存は戻さない。デモの分は、デモを開いているときだけ保存に入る
       return none([], action.corrupt.startsWith("demo") && !model.demo ? "ok" : null);
@@ -700,6 +728,13 @@ export function expectedOf(plan: Plan): Expected[] {
 /** 1歩の意図。kind で操作を選び、a〜c で相手、ワード、額などを選ぶ。具体的な操作は resolve がモデルの局面から決める。 */
 export type Intent = { kind: string; a: number; b: number; c: number; d: boolean };
 export type History = { settings: number; intents: Intent[] };
+
+/**
+ * 司会者を1人に限ること、チームを2〜5つにすること、チームなしで参加できることの出どころ。requirements.md（司会者は
+ * 何人でも同時に）より新しい決定で、ルームのオラクルの法則はこちらに従う。
+ */
+export const DECIDED_12_8 =
+  "docs/screens.md の司会者モード（司会者はルームに1人だけ）と、リポジトリの持ち主（GitHub kotarotaniguchi0523）の 2026-12-08 の決定（PR #5: チームは2〜5つ、チームなしの参加）";
 
 /** 進める操作を多めに引いて、曲の流れの奥まで届くようにする。 */
 export const KINDS = [
@@ -978,6 +1013,8 @@ export function resolve(history: History): Plan {
             { type: "bet.undo", opId: `r${n}`, target: pick([...opIds, "nope"], i.c) },
             { type: "member.update", nickname: pick(NICKNAMES, i.c) },
             { type: "admin", expectedVersion: model.version, action: adminAction(model, pick(ADMIN_KINDS, i.c), i) },
+            { type: "host.claim", takeover: i.d },
+            { type: "host.release" },
           ];
           action = { t: "refuse", member, message: pick(messages, i.b) };
         }
@@ -993,8 +1030,9 @@ export function resolve(history: History): Plan {
         break;
     }
     // 進める操作は、送る人が司会者になってから送る（司会者はルームに1人だけ）。司会者でない人の操作が断られるのを
-    // 見るため、「admin」の意図で d が立っていれば、代わらずにそのまま送る
-    const asIs = i.kind === "admin" && i.d;
+    // 見るため、「admin」の意図で d が立っていれば、代わらずにそのまま送る。「stale」の意図の d は先の版番号に使うので、
+    // c が 16 以上なら代わらずに送る（版番号より先に notHost で断るのを見る。中身には c の小さいほうでも届く）
+    const asIs = i.kind === "admin" ? i.d : i.kind === "stale" && i.c >= 16;
     if (action?.t === "admin" && action.member >= 0 && model.host !== action.member && !asIs) {
       const claim: Step = { t: "host", member: action.member, on: true, takeover: true };
       steps.push(claim);
@@ -1010,8 +1048,36 @@ export function resolve(history: History): Plan {
 
 // ---- 駆動（Act） ----
 
-/** 本物のルームの入口（src/server/room/service/room-core.ts）。オラクルが駆動の中で読み込んで渡す。 */
-type Production = { createRoomCore: typeof createRoomCore; restoreRoomCore: typeof restoreRoomCore };
+/** 本物のルームの入口（src/server/room/service/room-core.ts）と、置いてあるものの検査（service/stored.ts）。オラクルが駆動の中で読み込んで渡す。 */
+type Production = {
+  createRoomCore: typeof createRoomCore;
+  restoreRoomCore: typeof restoreRoomCore;
+  parseStored: typeof parseStored;
+  datasetsOf: typeof datasetsOf;
+};
+
+/** ルームを作ったときに一緒に置くデータの版と、そのあと上げた版（1つ目のデータセットを外した）。 */
+const DATA_VERSION = "作ったときの版";
+const sourceOf = (loaded: readonly Dataset[], upgraded: boolean): DatasetSource =>
+  upgraded ? { version: "上げた版", datasets: loaded.slice(1) } : { version: DATA_VERSION, datasets: loaded };
+
+/** 本物のルームと、DO が置いてあるものを読むときの検査。読み込みで投げた例外も観察にするため、駆動の中で呼ぶ。 */
+export const loadProduction = async (): Promise<Production> => ({
+  ...(await import("../../src/server/room/service/room-core")),
+  ...(await import("../../src/server/room/service/stored")),
+});
+
+/**
+ * キーの並びをそろえた JSON。DO から読むときの検査（stored.ts）はキーを並べ替えて返すので、保存の中身が同じかは並びによらずに比べる。
+ */
+const canonical = (value: unknown): string =>
+  JSON.stringify(value, (_key, inner: unknown) =>
+    typeof inner === "object" && inner !== null && !Array.isArray(inner)
+      ? Object.fromEntries(
+          Object.entries(inner).toSorted(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)),
+        )
+      : inner,
+  );
 
 /** 戻したものがルームか（undefined などほかの値は、戻せない印としても、戻したルームとしても認めない）。 */
 const isRoomCore = (value: unknown): value is RoomCore =>
@@ -1025,6 +1091,12 @@ export class Room {
   core: RoomCore;
   /** 置いてある保存（最後に書いたもの）。 */
   stored: string;
+  /** ルームを作ったときに一緒に置いたデータ（版とデータセット。DO の create）。 */
+  readonly data: string;
+  /** 戻すたびに、データの版を上げたあとか、読み込み済みのデータセットをそのまま使ったか。 */
+  readonly reloads: { upgraded: boolean; reused: boolean }[] = [];
+  /** データの新しい版を上げたか（上げたあとは、どの戻しも新しい版のもとで起きる）。 */
+  private upgraded = false;
   /** 保存しようとしたときの、保存の要否と、置いてあるものと同じだったか（操作ごとに足していく）。 */
   readonly commits: { dirty: boolean; same: boolean }[] = [];
   /** 直前の1歩で送ったメッセージ（読み替える前のもの）。 */
@@ -1040,7 +1112,8 @@ export class Room {
     this.deps = deps;
     this.core = production.createRoomCore(deps, { code: "1234", settings });
     // 作ったルームはすぐ書く（DO の create）
-    this.stored = JSON.stringify(this.core.save());
+    this.stored = canonical(this.core.save());
+    this.data = canonical({ version: DATA_VERSION, datasets: deps.datasets });
   }
 
   /** メッセージを観察の形にする。メンバーの ID は参加順の番号に読み替える。 */
@@ -1080,7 +1153,11 @@ export class Room {
   }
 
   view(): ViewProjection {
-    const v: RoomView = this.core.view();
+    return { ...this.scene(this.core.view()), alarmAt: this.core.alarmAt(), peek: this.core.peek() };
+  }
+
+  /** 局面を観察の形にする。メンバーの ID は参加順の番号に読み替える。 */
+  private scene(v: RoomView): SceneProjection {
     return {
       phase: v.phase,
       version: v.version,
@@ -1100,8 +1177,6 @@ export class Room {
       bets: v.bets.map((b) => this.bet(b)),
       answers: v.answers,
       demo: v.demo && { phase: v.demo.phase, coins: v.demo.coins, bets: v.demo.bets.map((b) => this.bet(b)) },
-      alarmAt: this.core.alarmAt(),
-      peek: this.core.peek(),
     };
   }
 
@@ -1111,16 +1186,26 @@ export class Room {
    */
   private commit(out: Msg[]): { out: Msg[]; result: null } {
     const { dirty } = this.core;
-    const payload = JSON.stringify(this.core.save());
+    const payload = canonical(this.core.save());
     this.commits.push({ dirty, same: payload === this.stored });
     this.stored = payload;
     return { out, result: null };
   }
 
-  /** 置いてある保存から戻す（DO が起きたとき）。戻したときに締めた分は、次に保存するまで置いてあるものに入らない。 */
-  restore(): void {
-    const restored = this.production.restoreRoomCore(this.deps, JSON.parse(this.stored));
+  /**
+   * 置いてある保存から戻す（DO が起きたとき）。戻したときに締めた分は、次に保存するまで置いてあるものに入らない。
+   * `upgrade` なら、その前にデータの新しい版を上げる（そのあとの戻しも、新しい版のもとで起きる）。
+   */
+  restore(upgrade = false): void {
+    this.upgraded ||= upgrade;
+    const { upgraded } = this;
+    // DO と同じく、置いてあるものは形を確かめ、一緒に置いたデータからこのルームのデータセットを決めてから戻す（service/stored.ts）
+    const stored = this.production.parseStored({ saved: JSON.parse(this.stored), touchedAt: this.clock.now });
+    const current = sourceOf(this.deps.datasets, upgraded);
+    const own = this.production.datasetsOf(JSON.parse(this.data), current);
+    const restored = stored && own && this.production.restoreRoomCore({ ...this.deps, datasets: own }, stored.saved);
     if (!restored) throw new Error("保存したルームを戻せなかった");
+    this.reloads.push({ upgraded, reused: own === current.datasets });
     this.core = restored;
   }
 
@@ -1134,8 +1219,16 @@ export class Room {
     if (layer && (corrupt === "roomVersion" || corrupt === "demoVersion")) layer.machine.version = "0";
     if (layer && (corrupt === "roomStatus" || corrupt === "demoStatus")) layer.status = "done";
     if (corrupt === "noMachine") delete saved.room.machine;
+    const data = corrupt === "noData" ? { version: DATA_VERSION } : JSON.parse(this.data);
+    // 前の版のデータで、オッズが1以下のワードがある（いまの検査に通らない）
+    if (corrupt === "brokenData") {
+      data.version = "前の版";
+      data.datasets[0].words[0].odds = 0.5;
+    }
+    // 戻すときと同じデータの版のもとで確かめる（版を上げたあとなら、一緒に置いたデータを検査し直す）
+    const own = this.production.datasetsOf(data, sourceOf(this.deps.datasets, this.upgraded));
     // 戻せない保存は null（undefined などほかの値は、戻せない印として認めない）
-    const restored = this.production.restoreRoomCore(this.deps, saved);
+    const restored = own && this.production.restoreRoomCore({ ...this.deps, datasets: own }, saved);
     return restored === null ? null : isRoomCore(restored) ? "ok" : String(restored);
   }
 
@@ -1219,12 +1312,18 @@ export class Room {
         return this.commit(this.normalize(core.handle("nobody", message)));
       }
       case "inUse":
-        return { out: [], result: core.inUse(action.idleMs) };
-      case "auth":
         return {
           out: [],
-          result: core.authenticate(by(action.member), action.good ? this.tokens[action.member]! : "wrong"),
+          result: { inUse: core.inUse(action.idleMs), idleLimit: core.idleLimit(), phase: core.phase },
         };
+      case "auth": {
+        // DO の接続と同じく、合言葉が通った端末にだけ今の局面（snapshot）を送る
+        const ok = core.authenticate(by(action.member), action.good ? this.tokens[action.member]! : "wrong");
+        const message = ok ? core.snapshot() : null;
+        // 局面でない知らせが来たら、そのまま見せて食い違いにする
+        const snapshot = message?.type === "room.snapshot" ? this.scene(message.view) : message;
+        return { out: [], result: { ok, snapshot } };
+      }
       case "restoreBad":
         return { out: [], result: this.restoreBroken(action.corrupt) };
     }
