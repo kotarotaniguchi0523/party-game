@@ -16,7 +16,7 @@ import { DEMO_DATASET, DEMO_SONG } from "../shared/demo";
 import { ranking as rank, settleRound } from "../shared/payout";
 import { isDemoStage } from "../shared/protocol";
 import type { AdminAction, Bet, BetOp, ClientMessage, Phase, RoomView, ServerMessage, Stage } from "../shared/protocol";
-import { CHIPS, MIN_TEAMS } from "../shared/rules";
+import { canRemoveLastTeam, CHIPS, hasPlayers } from "../shared/rules";
 import type { Chip } from "../shared/rules";
 
 /** 設計の 6.3。参加証を持ってルームの画面に入ったあとの状態だけを持つ。 */
@@ -168,7 +168,7 @@ export const final = field("final");
 /** 設定の曲数。 */
 export const songCount = atom((get) => get(settings)?.songCount);
 /** チームに入っているメンバーが1人もいない（開始できない。司会だけの人では遊べない）。 */
-export const noMembers = atom((get) => !(get(members) ?? []).some((member) => member.teamId !== null));
+export const noMembers = atom((get) => !hasPlayers(get(members) ?? []));
 /** いま司会者モードをオンにしているメンバー（ルームに1人だけ）。 */
 export const hostId = atom((get) => get(snapshot)?.hostId ?? null);
 /** この端末が司会者モードか。オン・オフはサーバーが持ち、ルームに1人だけ（つなぎ直してもオンのまま）。 */
@@ -282,10 +282,9 @@ export const teamMembers = atomFamily((teamId: string) =>
   atom((get) => (get(members) ?? []).filter((member) => member.teamId === teamId)),
 );
 /** 最後のチームを外せるか。下限より多く、最後のチームにだれもいないとき（サーバーも同じ条件で断る）。 */
-export const canRemoveTeam = atom((get) => {
-  const ids = get(teamIds);
-  return ids.length > MIN_TEAMS && get(teamMembers(ids.at(-1)!)).length === 0;
-});
+export const canRemoveTeam = atom((get) =>
+  canRemoveLastTeam({ teams: get(roomTeams) ?? [], members: get(members) ?? [] }),
+);
 /** どのチームにも入っていないメンバー（参加した順）。ロビーで別の欄に並べる。 */
 export const teamlessMembers = atom((get) => (get(members) ?? []).filter((member) => member.teamId === null));
 
@@ -609,10 +608,12 @@ function receiveSnapshot(get: Getter, set: Setter, message: Extract<ServerMessag
 
 /** 司会者が代わった（`before` から `after`）ときに、司会者モードを待っていた端末の状態を合わせる。 */
 function followHost(get: Getter, set: Setter, before: string | null, after: string | null): void {
-  // 前の司会者の端末で開いていた確認ダイアログを閉じる（代わったあとに押しても断られる）
-  if (before !== after) set(adminRequest, { type: "cancel" });
-  // 代わるかを聞いているあいだに司会者が代わった（オフにした、ほかの人が代わった）ら、聞くのをやめる
-  if (before !== after) set(hostBusy, false);
+  if (before !== after) {
+    // 前の司会者の端末で開いていた確認ダイアログを閉じる（代わったあとに押しても断られる）
+    set(adminRequest, { type: "cancel" });
+    // 代わるかを聞いているあいだに司会者が代わった（オフにした、ほかの人が代わった）ら、聞くのをやめる
+    set(hostBusy, false);
+  }
   if (after === get(myId)) set(claimingHost, false);
 }
 

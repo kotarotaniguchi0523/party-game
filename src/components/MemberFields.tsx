@@ -51,11 +51,10 @@ export function TeamRadio({
 }
 
 /** どのチームにも入らない（司会だけをする）を選ぶ1つ。チームの選択肢の最後に置く。 */
-export function NoTeamRadio({ children }: { children?: ReactNode }): JSX.Element {
+export function NoTeamRadio(): JSX.Element {
   return (
     <Radio value={NO_TEAM} className="pick">
       チームに入らない（司会だけ）
-      {children}
     </Radio>
   );
 }

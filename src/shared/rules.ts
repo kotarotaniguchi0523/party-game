@@ -12,7 +12,7 @@ export const RESCUE_COINS = 100;
 export const DEFAULT_TEAM_COUNT = 3;
 /** ロビーで司会者が増やせる上限と、減らせる下限。 */
 export const MAX_TEAMS = 5;
-export const MIN_TEAMS = 2;
+const MIN_TEAMS = 2;
 export const DEMO_COINS = 1000;
 export const NICKNAME_MAX = 12;
 /** 1つのルームに入れる人数。 */
@@ -35,3 +35,11 @@ export const songsLeft = (played: number, settings: Settings): boolean => played
 
 export const NicknameSchema = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(NICKNAME_MAX));
 export const RoomCodeSchema = v.pipe(v.string(), v.regex(/^\d{4}$/u));
+
+/** チームとメンバーのうち、チームの決まりで見るところ。`teamId` が null のメンバーはどのチームにも入っていない。 */
+type Roster = { teams: readonly { id: string }[]; members: readonly { teamId: string | null }[] };
+/** 最後のチームを外せる。下限より多く、最後のチームにだれもいない（入っている人のチームは勝手に変えない）。 */
+export const canRemoveLastTeam = ({ teams, members }: Roster): boolean =>
+  teams.length > MIN_TEAMS && !members.some((member) => member.teamId === teams.at(-1)!.id);
+/** チームに入っているメンバーがいる。いなければゲームを始めない（司会だけの人では遊べない）。 */
+export const hasPlayers = (members: Roster["members"]): boolean => members.some((member) => member.teamId !== null);

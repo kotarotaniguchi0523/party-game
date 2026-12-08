@@ -10,7 +10,7 @@ import { CenteredDialog } from "./ConfirmDialog";
 import { Hoard } from "./Dressing";
 import { LOBBY_HOARD } from "./hoards";
 import { NicknameField, NoTeamRadio, TeamRadio } from "./MemberFields";
-import { formatCoins, NO_TEAM, teamIdOf } from "./team";
+import { choiceOf, formatCoins, teamIdOf } from "./team";
 
 /** S3 ロビー。部屋番号、チームとメンバー、いまの設定。チームとニックネームはここでだけ変えられる。 */
 export function Lobby(): JSX.Element {
@@ -122,8 +122,7 @@ export function MemberButtons(): JSX.Element {
 
 function ChangeTeam() {
   const teams = useAtomValue(atoms.roomTeams)!;
-  const myTeamId = useAtomValue(atoms.myTeamId);
-  const teamless = useAtomValue(atoms.teamless);
+  const me = useAtomValue(atoms.me);
   const update = useSetAtom(atoms.updateMember);
   const live = useAtomValue(atoms.live);
   return (
@@ -138,7 +137,7 @@ function ChangeTeam() {
             <RadioGroup
               className="picker"
               aria-label="チーム"
-              value={teamless ? NO_TEAM : (myTeamId ?? null)}
+              value={me && choiceOf(me.teamId)}
               isDisabled={!live}
               onChange={(choice) => {
                 update({ teamId: teamIdOf(choice) });
