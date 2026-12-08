@@ -1,4 +1,5 @@
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
+import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import { defineConfig } from "vite-plus";
 import { datasetsPlugin } from "./scripts/datasets-plugin.ts";
 
@@ -7,7 +8,8 @@ export default defineConfig({
   test: {
     projects: [
       {
-        // ゲームのルールや計算、端末の状態、オラクル（test/oracles）。Workers に依存しないので Node だけで速く回す
+        // ゲームのルールや計算、端末の状態、オラクル（test/oracles）。Workers に依存しないので Node だけで速く回す。
+        // Start の API（サーバー関数、経路）を使うモジュールは読まないので、Start のプラグインは要らない
         test: {
           name: "node",
           include: ["test/*.test.ts", "test/model/**/*.test.ts", "test/oracles/**/*.test.ts"],
@@ -18,6 +20,10 @@ export default defineConfig({
         // WebSocket の振り分けとルームの Durable Object。cloudflare.config.ts のバインディングで workerd の中で動かす
         plugins: [
           datasetsPlugin(),
+          // 経路の表（test/worker/router.test.ts）が読む経路とサーバー関数を、アプリのサーバー側と同じに変換する。
+          // Vitest の中では開発サーバーもビルドも動かさない（Start の Testing の手引き。試験段階）。経路の表（routeTree.gen.ts）は
+          // 起動のときに1回だけ作り直し、見張っている間は作り直さないので、経路のファイルを足したり動かしたりしたら Vitest を起動し直す
+          tanstackStart(),
           cloudflareTest({ config: "./cloudflare.config.ts", main: "./test/worker/entry.ts" }),
         ],
         test: { name: "worker", include: ["test/worker/**/*.test.ts"] },
