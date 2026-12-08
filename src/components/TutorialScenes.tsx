@@ -62,17 +62,21 @@ function Tap({ when }: { when: number }) {
   return <i className="tut-tap" style={at(when)} />;
 }
 
-/** `from` 秒に現れ、`to` 秒に消える（`to` がなければ残る）。 */
-function Shown({ from = 0, to, children }: { from?: number; to?: number; children: ReactNode }) {
-  return (
+/** `from` 秒に現れ（なければ初めからある）、`to` 秒に消える（なければ残る）。 */
+function Shown({ from, to, children }: { from?: number; to?: number; children: JSX.Element | string | number }) {
+  const shown =
+    to === undefined ? (
+      children
+    ) : (
+      <span className="tut-out" style={at(to)}>
+        {children}
+      </span>
+    );
+  return from === undefined ? (
+    shown
+  ) : (
     <span className="tut-in" style={at(from)}>
-      {to === undefined ? (
-        children
-      ) : (
-        <span className="tut-out" style={at(to)}>
-          {children}
-        </span>
-      )}
+      {shown}
     </span>
   );
 }
@@ -104,13 +108,14 @@ function Card({ word, children, className = "", style }: CardProps) {
   );
 }
 
-/** カードに載った自チームのチップの山と、賭けの額。`when` 秒に置かれる。 */
-function Stake({ chip, when }: { chip: number; when: number }) {
+/** カードに載った自チームのチップの山と、賭けの額。`when` 秒に置かれる（なければ初めから載っている）。 */
+function Stake({ chip, when }: { chip: number; when?: number }) {
+  const [enter, style] = when === undefined ? ["", undefined] : [" tut-in", at(when)];
   return (
     <>
-      <i className="tut-glow tut-in" style={at(when)} />
-      <i className={`tut-pile chip-face chip-${chip} tut-in`} style={at(when)} />
-      <span className="card-total tut-in" style={at(when)}>
+      <i className={`tut-glow${enter}`} style={style} />
+      <i className={`tut-pile chip-face chip-${chip}${enter}`} style={style} />
+      <span className={`card-total${enter}`} style={style}>
         {formatCoins(chip)}
       </span>
     </>
@@ -359,10 +364,10 @@ function Reveal({ cue }: { cue: (sound: Cue) => void }) {
       <div className="grid tut-grid tut-result">
         <Card word={KIMI} className="tut-hit" style={at(0.6)} />
         <Card word={FRIDGE} className="tut-miss" style={{ ...teamStyle(0), "--miss-at": "2.2s" } as CSSProperties}>
-          <Stake chip={MISS_CHIP} when={0} />
+          <Stake chip={MISS_CHIP} />
         </Card>
         <Card word={PROMISE} className="tut-hit" style={{ ...teamStyle(0), ...at(1.2) }}>
-          <Stake chip={HIT_CHIP} when={0} />
+          <Stake chip={HIT_CHIP} />
         </Card>
         <Card word={SKY} className="tut-hit" style={at(1.8)} />
       </div>

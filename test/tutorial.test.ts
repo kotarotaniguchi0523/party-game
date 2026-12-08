@@ -124,7 +124,7 @@ describe("頭から見せ直す", () => {
     const started = startPlayback(0);
 
     // Act
-    const paused = reducePlayback(started, { type: "toggle", hold: "user", now: 1000 });
+    const paused = reducePlayback(started, { type: "tap", now: 1000 });
     const again = reducePlayback(paused, { type: "go", step: 0, now: 2000 });
 
     // Assert
@@ -295,10 +295,10 @@ describe("止める", () => {
     expect(remainingMs(left, 4000)).toBe(msOf(0) - 2000);
   });
 
-  it("入れ替えは、動いていれば止め、止まっていれば動かす", () => {
+  it("タップをもう一度すると、止めたところから動かす", () => {
     // Act
-    const paused = play({ type: "toggle", hold: "user", now: 1000 });
-    const resumed = reducePlayback(paused, { type: "toggle", hold: "user", now: 5000 });
+    const paused = play({ type: "tap", now: 1000 });
+    const resumed = reducePlayback(paused, { type: "tap", now: 5000 });
 
     // Assert
     expect(paused.holds).toEqual(["user"]);
@@ -309,7 +309,7 @@ describe("止める", () => {
   it("どう止めたり動かしたりしても、再生した時間は経った時間を超えず、残りはコマの長さを超えない", () => {
     // Arrange
     const ActionArb = fc.oneof(
-      fc.record({ type: fc.constantFrom("hold", "release", "toggle"), hold: fc.constantFrom("user", "hover") }),
+      fc.record({ type: fc.constantFrom("hold", "release"), hold: fc.constantFrom("user", "hover") }),
       fc.record({ type: fc.constant("go"), step: fc.integer({ min: -2, max: LAST + 2 }) }),
       fc.record({ type: fc.constant("elapse"), step: fc.integer({ min: 0, max: LAST }) }),
       fc.record({ type: fc.constant("tap") }),

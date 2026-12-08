@@ -4,7 +4,7 @@ import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-compone
 import { unlockAudio } from "../client/effects/sound";
 import { isLastStep, isPaused, reducePlayback, remainingMs, startPlayback, TUTORIAL_STEPS } from "../client/tutorial";
 import { TutorialSceneView } from "./TutorialScenes";
-import type { Hold, TutorialScene } from "../client/tutorial";
+import type { TutorialScene } from "../client/tutorial";
 import tutorialCss from "../styles/tutorial.css?url";
 
 /** コマごとの見出しと一言。読み上げにも出す（作り物の画面は読み上げない）。 */
@@ -82,8 +82,12 @@ export function Tutorial({ onClose, audible: audibleAtOpen }: TutorialProps): JS
     pressed();
     dispatch({ type: "go", step: to, now: performance.now() });
   };
-  const hold = (type: "hold" | "release" | "toggle", reason: Hold) =>
-    dispatch({ type, hold: reason, now: performance.now() });
+  const hover = (type: "hold" | "release") => dispatch({ type, hold: "hover", now: performance.now() });
+  /** 一時停止・再生のボタンと、コマのタップ。止まっていれば（マウスが乗っているからでも）動かし、動いていれば止める。 */
+  const tap = () => {
+    pressed();
+    dispatch({ type: "tap", now: performance.now() });
+  };
   /** 次へ（最後のコマでは、はじめる）。同じボタンのまま文字と働きを替え、キーボードで押し進めても押す場所を見失わない。 */
   const forward = () => {
     if (last) onClose();
@@ -122,11 +126,11 @@ export function Tutorial({ onClose, audible: audibleAtOpen }: TutorialProps): JS
               data-scene={scene}
               aria-hidden
               onPointerEnter={(event) => {
-                if (event.pointerType === "mouse") hold("hold", "hover");
+                if (event.pointerType === "mouse") hover("hold");
               }}
               onPointerLeave={(event) => {
                 pressing.current = false;
-                if (event.pointerType === "mouse") hold("release", "hover");
+                if (event.pointerType === "mouse") hover("release");
               }}
               onPointerDown={(event) => {
                 pressing.current = event.button === 0;
@@ -137,8 +141,7 @@ export function Tutorial({ onClose, audible: audibleAtOpen }: TutorialProps): JS
               onPointerUp={() => {
                 if (!pressing.current) return;
                 pressing.current = false;
-                pressed();
-                dispatch({ type: "tap", now: performance.now() });
+                tap();
               }}
             >
               <TutorialSceneView key={run} scene={scene} audible={audible} paused={paused} />
@@ -155,14 +158,9 @@ export function Tutorial({ onClose, audible: audibleAtOpen }: TutorialProps): JS
               <Button className="button plain" onPress={() => go(step - 1)}>
                 戻る
               </Button>
-              <Button
-                className="button plain"
-                onPress={() => {
-                  pressed();
-                  hold("toggle", "user");
-                }}
-              >
-                {playback.holds.includes("user") ? "再生" : "一時停止"}
+              {/* マウスが乗って止まっているときも「再生」と出す（止まっているのが見て分かる） */}
+              <Button className="button plain" onPress={tap}>
+                {paused ? "再生" : "一時停止"}
               </Button>
               <Button className="button primary" onPress={forward}>
                 {last ? "はじめる" : "次へ"}

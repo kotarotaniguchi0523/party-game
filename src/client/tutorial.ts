@@ -21,8 +21,8 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
   { scene: "final", ms: 6000 },
 ];
 
-/** 再生を止めている理由。止めるボタンかコマのタップ（user）と、マウスが乗っているあいだ（hover）。 */
-export type Hold = "user" | "hover";
+/** 再生を止めている理由。一時停止のボタンかコマのタップ（user）と、マウスが乗っているあいだ（hover）。 */
+type Hold = "user" | "hover";
 
 /**
  * 再生の状態。`played` は、いまのコマを `since`（最後に動き出した時刻）より前に再生し終えた長さ（ms）。
@@ -33,13 +33,14 @@ export type Playback = { step: number; holds: readonly Hold[]; played: number; s
 
 /** 再生の操作。`now` は操作した時刻（ms。performance.now() など、同じ時計で測る）。 */
 export type PlaybackAction =
-  /** コマへ飛ぶ（次へ、戻る）。並びの外は、端のコマに収める。止めるボタンで止めていても、飛んだ先は頭から再生する */
+  /** コマへ飛ぶ（次へ、戻る）。並びの外は、端のコマに収める。一時停止していても、飛んだ先は頭から再生する */
   | { type: "go"; step: number; now: number }
-  /** 止める理由を足す、外す、入れ替える */
-  | { type: "hold" | "release" | "toggle"; hold: Hold; now: number }
+  /** 止める理由を足す、外す */
+  | { type: "hold" | "release"; hold: Hold; now: number }
   /**
-   * コマのタップ。止まっていれば（マウスが乗っているからでも）どの理由も外して動かし、動いていれば止めるボタンと同じに止める。
-   * 理由ごとに入れ替えると、マウスが乗って止まっているところで押しても何も変わらず、離れても止まったままになる
+   * 一時停止・再生のボタンか、コマのタップ。止まっていれば（マウスが乗っているからでも）どの理由も外して動かし、
+   * 動いていれば `user` で止める。理由ごとに入れ替えると、マウスが乗って止まっているところで押しても何も変わらず、
+   * 離れても止まったままになる
    */
   | { type: "tap"; now: number }
   /**
@@ -89,8 +90,6 @@ export function reducePlayback(playback: Playback, action: PlaybackAction): Play
         holds.filter((each) => each !== action.hold),
         action.now,
       );
-    case "toggle":
-      return reducePlayback(playback, { ...action, type: holds.includes(action.hold) ? "release" : "hold" });
     case "tap":
       return isPaused(playback) ? withHolds(playback, [], action.now) : withHolds(playback, ["user"], action.now);
     case "elapse":
