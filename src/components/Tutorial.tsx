@@ -1,0 +1,163 @@
+import { useEffect, useReducer, useState } from "react";
+import type { CSSProperties, JSX } from "react";
+import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
+import { unlockAudio } from "../client/effects/sound";
+import { isLastStep, isPaused, reducePlayback, remainingMs, startPlayback, TUTORIAL_STEPS } from "../client/tutorial";
+import { TutorialSceneView } from "./TutorialScenes";
+import type { Hold, TutorialScene } from "../client/tutorial";
+import tutorialCss from "../styles/tutorial.css?url";
+
+/** コマごとの見出しと一言。読み上げにも出す（作り物の画面は読み上げない）。 */
+const CAPTIONS: Record<TutorialScene, { title: string; caption: string }> = {
+  lobby: {
+    title: "ルームを作って、チームを選ぶ",
+    caption: "誰かが「ルームを作成」して、部屋番号をみんなに伝えます。参加する人は、ニックネームとチームを選びます。",
+  },
+  title: {
+    title: "司会者が曲名を出して、BETスタート",
+    caption: "カラオケで曲を流して、みんなで聞きます。司会者が曲名を出して「BETスタート」を押すと、賭けが始まります。",
+  },
+  bet: {
+    title: "チップを選んで、カードに賭ける",
+    caption:
+      "制限時間のうちに、チップを選んでワードのカードをタップします。オッズが高いワードほど、当たったときの戻りが大きくなります。",
+  },
+  reveal: {
+    title: "答えの開示で、当たりが戻る",
+    caption: "サビに出てきたワードが当たりです。当たりに賭けたコインはオッズの倍率で戻り、外れたコインはなくなります。",
+  },
+  final: {
+    title: "コインがいちばん多いチームの優勝",
+    caption: "決めた曲数を終えたら、コインがいちばん多いチームの優勝です。コインはゲームの点数で、お金は扱いません。",
+  },
+};
+
+type Props = {
+  /** 閉じた（スキップ、最後の「はじめる」、Esc）。 */
+  onClose: () => void;
+  /** 開いたときから音を鳴らす（遊び方のボタンで開いたとき）。自動で開いたときは、どれかのボタンを押すまで鳴らさない。 */
+  audible: boolean;
+};
+
+/**
+ * 遊び方のアニメ。アプリを入れて最初に出る説明のように、本物の画面の作り物（TutorialScenes.tsx）をコマごとに自動で動かし、
+ * 一言の説明を添える。コマの時間が来たら次へ進み、最後のコマで止まる。
+ * 止めるボタンかコマのタップで止め、マウスが乗っているあいだも止める（作り物の動きも、進み具合の帯も止まる）。
+ * 進み方は src/client/tutorial.ts の reducePlayback、時間を測るのはここのタイマー。
+ */
+export function Tutorial({ onClose, audible: audibleAtOpen }: Props): JSX.Element {
+  const [playback, dispatch] = useReducer(reducePlayback, undefined, () => startPlayback(performance.now()));
+  const [audible, setAudible] = useState(audibleAtOpen);
+  const paused = isPaused(playback);
+  const last = isLastStep(playback);
+  const { step } = playback;
+  const { scene } = TUTORIAL_STEPS[step]!;
+  const { title, caption } = CAPTIONS[scene];
+
+  // いまのコマの残り時間が来たら次へ。止めたり、コマを移ったりしたら測り直す
+  useEffect(() => {
+    if (paused) return;
+    const ms = remainingMs(playback, performance.now());
+    if (ms === 0) return;
+    const timer = setTimeout(() => dispatch({ type: "elapse", now: performance.now() }), ms);
+    return () => clearTimeout(timer);
+  }, [playback, paused]);
+
+  /** ボタンを押したら、そこから音を鳴らせる（iPhone は押した中でしか音を出せない）。 */
+  const pressed = () => {
+    unlockAudio();
+    setAudible(true);
+  };
+  const go = (to: number) => {
+    pressed();
+    dispatch({ type: "go", step: to, now: performance.now() });
+  };
+  const hold = (type: "hold" | "release" | "toggle", reason: Hold) =>
+    dispatch({ type, hold: reason, now: performance.now() });
+
+  return (
+    <>
+      {/* 見た目はトップで読む app.css に入れず、開くときに読む（React が head に移し、読み終えるまで出さない） */}
+      <link rel="stylesheet" href={tutorialCss} precedence="tutorial" />
+      <ModalOverlay
+        className="tut-overlay"
+        isOpen
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
+      >
+        <Modal className="tut-modal">
+          <Dialog className="tut-dialog" data-paused={paused || undefined}>
+            <header className="tut-head">
+              <Heading slot="title">遊び方</Heading>
+              <Button className="tut-skip" slot="close">
+                スキップ
+              </Button>
+            </header>
+            <ol className="tut-progress" aria-hidden>
+              {TUTORIAL_STEPS.map((each, i) => (
+                <li key={each.scene} data-state={progressOf(i, step)}>
+                  {i === step && <i key={step} style={{ "--ms": `${each.ms}ms` } as CSSProperties} />}
+                </li>
+              ))}
+            </ol>
+            {/* 作り物の画面は読み上げない（説明は下の文）。タップで止める・動かす。マウスが乗っているあいだは止める */}
+            <div
+              className="tut-stage"
+              data-scene={scene}
+              aria-hidden
+              onPointerEnter={(event) => {
+                if (event.pointerType === "mouse") hold("hold", "hover");
+              }}
+              onPointerLeave={(event) => {
+                if (event.pointerType === "mouse") hold("release", "hover");
+              }}
+              onPointerUp={() => {
+                pressed();
+                hold("toggle", "user");
+              }}
+            >
+              <TutorialSceneView key={step} scene={scene} audible={audible} />
+            </div>
+            <div className="tut-caption" aria-live="polite" aria-atomic>
+              <p className="tut-count">
+                {step + 1} / {TUTORIAL_STEPS.length}
+              </p>
+              <h3>{title}</h3>
+              <p>{caption}</p>
+            </div>
+            <div className="tut-controls">
+              <Button className="button plain" isDisabled={step === 0} onPress={() => go(step - 1)}>
+                戻る
+              </Button>
+              <Button
+                className="button plain"
+                onPress={() => {
+                  pressed();
+                  hold("toggle", "user");
+                }}
+              >
+                {playback.holds.includes("user") ? "再生" : "一時停止"}
+              </Button>
+              {last ? (
+                <Button className="button primary" slot="close">
+                  はじめる
+                </Button>
+              ) : (
+                <Button className="button primary" onPress={() => go(step + 1)}>
+                  次へ
+                </Button>
+              )}
+            </div>
+          </Dialog>
+        </Modal>
+      </ModalOverlay>
+    </>
+  );
+}
+
+/** 進み具合の帯の1区切り。見終えたコマは満たし、いまのコマは時間に合わせて満たしていく。 */
+function progressOf(index: number, step: number): "done" | "now" | "next" {
+  if (index < step) return "done";
+  return index === step ? "now" : "next";
+}

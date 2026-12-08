@@ -1,12 +1,19 @@
 import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
-import { useState, useTransition } from "react";
+import { lazy, Suspense, useState, useSyncExternalStore, useTransition } from "react";
 import { Button, Disclosure, DisclosurePanel, Form, Heading, Input, Label, TextField } from "react-aria-components";
 import * as v from "valibot";
+import { unlockAudio } from "../client/effects/sound";
 import { RoomCodeParamSchema, typeRoomCode } from "../client/room-url";
+import { tutorialSeen } from "../client/tutorial";
 import { ButtonLink } from "../components/ButtonLink";
 import { Hoard, Sparkles, StageDressing } from "../components/Dressing";
 import { EDGE_HOARD, TOP_HOARD } from "../components/hoards";
 import { CHIPS } from "../shared/rules";
+
+// 遊び方のアニメは、開くときに読み込む（見たことのある端末では、トップで読む JS を増やさない）
+const Tutorial = lazy(async () =>
+  import("../components/Tutorial").then(({ Tutorial: component }) => ({ default: component })),
+);
 
 // ビルド時に事前生成する（tanstackStart の prerender）
 export const Route = createFileRoute("/")({
@@ -21,6 +28,13 @@ function Home() {
   // 部屋番号のルームをのぞいて（/room/$code の loader）画面が出るまで、参加するボタンを待たせる
   const [entering, startEntering] = useTransition();
   const room = v.safeParse(RoomCodeParamSchema, code);
+  // 遊び方のアニメは、初めての訪問で自動で開き、遊び方の「アニメで見る」で開き直せる。事前生成した HTML には出さない
+  const firstVisit = useSyncExternalStore(
+    tutorialSeen.subscribe,
+    () => !tutorialSeen.hasSeen(),
+    () => false,
+  );
+  const [replay, setReplay] = useState(false);
   return (
     <main className="page">
       <header className="hero">
@@ -81,6 +95,15 @@ function Home() {
           </Button>
         </Heading>
         <DisclosurePanel className="rules-panel">
+          <Button
+            className="button small plain rules-anime"
+            onPress={() => {
+              unlockAudio();
+              setReplay(true);
+            }}
+          >
+            アニメで見る
+          </Button>
           <ol>
             <li>カラオケで曲を流して、みんなで聞きます（歌いません）。</li>
             <li>司会者が曲名を出すと、ワードのカードとオッズ（×3.5 など）が出ます。</li>
@@ -97,6 +120,17 @@ function Home() {
           </p>
         </DisclosurePanel>
       </Disclosure>
+      {(firstVisit || replay) && (
+        <Suspense>
+          <Tutorial
+            audible={replay}
+            onClose={() => {
+              tutorialSeen.markSeen();
+              setReplay(false);
+            }}
+          />
+        </Suspense>
+      )}
     </main>
   );
 }

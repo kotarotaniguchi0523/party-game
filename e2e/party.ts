@@ -2,6 +2,7 @@ import type { Browser, BrowserContext } from "@playwright/test";
 import { Line } from "./line";
 import type { Choice } from "./pages/new-room-page";
 import { Phone } from "./pages/phone";
+import { markTutorialSeen } from "./tutorial-seen";
 
 /** 作ったルームの部屋番号と、作った端末（`host` で作ったときは、司会者モードをオンにして参加した端末）。 */
 export type Host = { code: string; host: Phone };
@@ -18,10 +19,11 @@ export class Party {
     this.browser = browser;
   }
 
-  /** 新しい端末（参加証も履歴もない、別のコンテキスト）。 */
+  /** 新しい端末（参加証も履歴もない、別のコンテキスト）。遊び方のアニメは見たことにしておく。 */
   async phone(): Promise<Phone> {
     const context = await this.browser.newContext();
     this.contexts.push(context);
+    await markTutorialSeen(context);
     return new Phone(await context.newPage());
   }
 
