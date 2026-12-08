@@ -107,8 +107,9 @@ export function reducePlayback(playback: Playback, action: PlaybackAction): Play
 export const TUTORIAL_SEEN_KEY = "party-game:tutorial-seen:v1";
 
 /**
- * 見たことの印。トップが useSyncExternalStore で読む。Jotai の store はルームごとに作る（src/client/atoms.ts）ので
- * トップにはなく、端末に置く参加証（src/client/pass.ts）と同じく、localStorage を読み書きする関数で持つ。
+ * 見たことの印。トップが useSyncExternalStore で読む。atom は src/client/atoms.ts で作り、ルームごとの store（Room の
+ * Provider）で使う決まりで、トップはその外にある。Jotai の既定の store を使うと store が2つになるので、atom にはせず、
+ * localStorage を読み書きする関数（src/client/pass.ts の参加証と同じ）に、読んでいる画面への知らせを足して持つ。
  */
 export type SeenFlag = {
   /** 見た（閉じた）ことがあるか、この画面では出さないと決めた。最初の訪問では false で、トップが自動で開く。 */

@@ -54,9 +54,9 @@ export function lazyTutorial(): LazyTutorial {
   };
 }
 
-/** 読めなかったときに `View` の代わりに出す。出たときに一度だけ `onUnavailable` を呼び、何も描かない。 */
+/** 読めなかったときに `View` の代わりに出す。出たときに `onUnavailable` を呼び、何も描かない。 */
 function Unavailable({ onUnavailable }: LazyTutorialProps): null {
-  // 親が描き直して `onUnavailable` が作り直されても、もう一度は呼ばない
+  // 親が描き直して `onUnavailable` が作り直されても、呼び直さない（開発の StrictMode では、出し直すので2回呼ぶ）
   const unavailable = useEffectEvent(onUnavailable);
   useEffect(() => {
     unavailable();
