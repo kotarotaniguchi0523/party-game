@@ -21,7 +21,7 @@
  *
  * 法則（spill-layout.ts の冒頭の説明 1〜4 と、docs/screens.md の金貨の受け皿、styles の .spill の大きさから）:
  * - 空と収まる: level が 0 以下なら何も置かない。どの level でも、どの物も |x| + 0.5 が 5.6 以下、高さは 4 以下で、
- *   いちばん高い柱の上の端と同じ。注ぎ終わりは 4 秒以下で、いちばん早い注ぎ始めは 0 秒。
+ *   いちばん高い柱の上の端と同じ。注ぎ終わりは 4 秒以下で、いちばん早い柱の注ぎ始めは 0 秒。
  * - 大きいほど: level が 1〜HOARD_MAX - 1 なら、level + 1 の受け皿は物も柱の金貨の合計も多く、山が高く、注ぎ終わりが遅い。
  *   HOARD_MAX を超える level は HOARD_MAX と同じ。同じ入力ならいつも同じ。
  * - 列と数: 柱の場所と数、枚数の幅、寝た金貨の数と場所と傾きの幅、描く順が説明 1、2、4 のとおり。名前は重ならない。
@@ -194,7 +194,7 @@ oracleProperty(
   guarded({
     id: "spill-layout: 空と収まる",
     law: law(
-      "level が 0 以下なら何も置かず、高さも注ぎ終わりも 0。どの level でも、どの物も |x| + 0.5 が 5.6 以下、高さは 4 以下でいちばん高い柱の上の端（y + 柱の高さ）を小数3桁に丸めたもの、注ぎ終わりは 4 秒以下で、いちばん早い注ぎ始めは 0 秒。",
+      "level が 0 以下なら何も置かず、高さも注ぎ終わりも 0。どの level でも、どの物も |x| + 0.5 が 5.6 以下、高さは 4 以下でいちばん高い柱の上の端（y + 柱の高さ）を小数3桁に丸めたもの、注ぎ終わりは 4 秒以下で、いちばん早い柱の注ぎ始めは 0 秒。",
     ),
     owns: ["src/client/spill-layout.ts"],
     work: WORK,
@@ -212,7 +212,7 @@ oracleProperty(
         differs("spill", "収まる", spill.height <= HEIGHT, true, `高さ ${spill.height}`) ??
         differs("spill", "収まる", spill.height, top, "山の高さがいちばん高い柱の上の端でない") ??
         differs("spill", "収まる", spill.seconds <= SECONDS, true, `注ぎ終わり ${spill.seconds}`) ??
-        differs("spill", "収まる", Math.min(...spill.items.map((item) => item.at)), 0, "0 秒に注ぎ始めない") ??
+        differs("spill", "収まる", Math.min(...pillarsOf(spill).map((item) => item.at)), 0, "0 秒に注ぎ始めない") ??
         pass
       );
     },
@@ -222,6 +222,26 @@ oracleProperty(
         law: "収まる",
         history: { constructed: "いちばん大きい受け皿" },
         corrupt: corrupt("spill", (spill) => ({ ...spill, height: round3(spill.height - 10 / 96) })),
+      },
+      {
+        name: "端の柱を受け皿の外へ出す",
+        law: "収まる",
+        history: { constructed: "いちばん大きい受け皿" },
+        corrupt: corrupt("spill", (spill) => ({
+          ...spill,
+          items: spill.items.map((item) =>
+            item.kind === "pillar" && item.x > 4.5 ? { ...item, x: item.x + 1 } : item,
+          ),
+        })),
+      },
+      {
+        name: "柱を 0.14 秒遅れて注ぎ始める",
+        law: "収まる",
+        history: { constructed: "いちばん小さい受け皿" },
+        corrupt: corrupt("spill", (spill) => ({
+          ...spill,
+          items: spill.items.map((item) => (item.kind === "pillar" ? { ...item, at: round3(item.at + 0.14) } : item)),
+        })),
       },
       {
         name: "大きさ 0 で寝た金貨を1枚置く",

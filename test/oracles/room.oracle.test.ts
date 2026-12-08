@@ -1018,6 +1018,29 @@ oracleProperty(
     },
     calibrations: [
       {
+        name: "メンバーにいない人を司会者にする",
+        law: "司会者は1人",
+        history: { constructed: "司会者を代わる" },
+        corrupt: corruptStep(
+          (obs) => obs.view.hostId !== null,
+          (obs) => ({ ...obs, view: { ...obs.view, hostId: obs.view.members.length } }),
+        ),
+      },
+      {
+        name: "いまの司会者の知らせが、代わった人を指す",
+        law: "司会者は1人",
+        history: { constructed: "司会者を代わる" },
+        corrupt: corruptStep(
+          (obs) => obs.out.some((message) => message.type === "host.busy"),
+          (obs) => ({
+            ...obs,
+            out: obs.out.map((message) =>
+              message.type === "host.busy" ? { ...message, hostId: message.hostId + 1 } : message,
+            ),
+          }),
+        ),
+      },
+      {
         name: "代わられた司会者の操作を受け付ける",
         law: "司会者は1人",
         history: { constructed: "司会者を代わる" },
@@ -1069,7 +1092,8 @@ oracleProperty(
         const where = `${i} 歩目（${JSON.stringify(action)}）`;
         const teams = obs.view.teams.map((t) => t.id);
         const chips = [...obs.view.bets, ...(obs.view.demo?.bets ?? [])];
-        const teamless = action.t === "place" && before?.members[action.member]?.teamId === null;
+        const teamless =
+          action.t === "place" && before?.members.find((member) => member.id === action.member)?.teamId === null;
         const chipsBefore = new Set([...(before?.bets ?? []), ...(before?.demo?.bets ?? [])].map((chip) => chip.opId));
         const verdict =
           differs(
@@ -1111,6 +1135,15 @@ oracleProperty(
       return pass;
     },
     calibrations: [
+      {
+        name: "部屋の一覧からチームを1つ落とす",
+        law: "チームの数",
+        history: { constructed: "チームを下限まで減らす" },
+        corrupt: corruptStep(
+          (obs) => obs.view.peek.teams.length > 0,
+          (obs) => ({ ...obs, view: { ...obs.view, peek: { ...obs.view.peek, teams: obs.view.peek.teams.slice(1) } } }),
+        ),
+      },
       {
         name: "下限より少なく減らす",
         law: "チームの数",
