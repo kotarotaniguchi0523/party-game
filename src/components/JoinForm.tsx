@@ -8,7 +8,8 @@ import type { JoinRoomResult, Pass, RoomPeek } from "../shared/protocol";
 import { NicknameSchema } from "../shared/rules";
 import { joinRoom } from "../server/rooms.functions";
 import { ButtonLink } from "./ButtonLink";
-import { NicknameField, TeamRadio } from "./MemberFields";
+import { NicknameField, NoTeamRadio, TeamRadio } from "./MemberFields";
+import { teamIdOf } from "./team";
 
 /** 参加できなかった理由ごとの文言。 */
 const JOIN_ERROR: Record<Extract<JoinRoomResult, { error: string }>["error"], string> = {
@@ -70,16 +71,18 @@ export function Retry({ onRetry, children }: { onRetry: () => Promise<void>; chi
 function Fields({ code, room, onJoined, onRefresh }: Props) {
   const join = useServerFn(joinRoom);
   const [nickname, setNickname] = useState("");
-  const [teamId, setTeamId] = useState<string | null>(null);
+  // 選んだチームの ID か NO_TEAM（どのチームにも入らない）。まだ選んでいなければ null
+  const [choice, setChoice] = useState<string | null>(null);
   const [joining, startJoining] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const ready = v.is(NicknameSchema, nickname) && teamId !== null;
+  const ready = v.is(NicknameSchema, nickname) && choice !== null;
   return (
     <Form
       className="join-form"
       onSubmit={(event) => {
         event.preventDefault();
         if (!ready || joining) return;
+        const teamId = teamIdOf(choice);
         // iPhone は最初のタップまで音が出ないので、参加のタップで音を有効にする
         unlockAudio();
         // ルームの画面に切り替わるまで（断られたら、のぞき直すまで）ボタンを待たせる
@@ -101,13 +104,14 @@ function Fields({ code, room, onJoined, onRefresh }: Props) {
       }}
     >
       <NicknameField value={nickname} onChange={setNickname} placeholder="例: たろう" />
-      <RadioGroup className="picker" value={teamId} onChange={setTeamId} isRequired>
+      <RadioGroup className="picker" value={choice} onChange={setChoice} isRequired>
         <Label>チームを選ぶ</Label>
         {room.teams.map((team, index) => (
           <TeamRadio key={team.id} team={team} color={index}>
             <small>{team.memberCount}人</small>
           </TeamRadio>
         ))}
+        <NoTeamRadio />
       </RadioGroup>
       {error && (
         <p className="form-error" role="alert">

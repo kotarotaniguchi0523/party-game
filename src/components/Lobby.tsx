@@ -9,14 +9,13 @@ import { NicknameSchema } from "../shared/rules";
 import { CenteredDialog } from "./ConfirmDialog";
 import { Hoard } from "./Dressing";
 import { LOBBY_HOARD } from "./hoards";
-import { NicknameField, TeamRadio } from "./MemberFields";
-import { formatCoins } from "./team";
+import { NicknameField, NoTeamRadio, TeamRadio } from "./MemberFields";
+import { formatCoins, NO_TEAM, teamIdOf } from "./team";
 
 /** S3 ロビー。部屋番号、チームとメンバー、いまの設定。チームとニックネームはここでだけ変えられる。 */
 export function Lobby(): JSX.Element {
   const code = useAtomValue(atoms.code);
   const teams = useAtomValue(atoms.roomTeams)!;
-  const hostMode = useAtomValue(atoms.hostMode);
   const { initialCoins, songCount, betSeconds } = useAtomValue(atoms.settings)!;
   return (
     <>
@@ -26,12 +25,13 @@ export function Lobby(): JSX.Element {
           <strong className="gold-text">{code}</strong>
           <p>この番号で、各自のスマホから入ってもらいます</p>
         </section>
-        {!hostMode && <p className="hint">司会者モードをオンにすると進行できます（右上のメニュー）</p>}
+        <LobbyHost />
         <section className="lobby-teams" aria-label="チーム">
           {teams.map((team, index) => (
             <LobbyTeam key={team.id} team={team} color={index} />
           ))}
         </section>
+        <Teamless />
         <section className="lobby-settings">
           <h2 className="ribbon">いまの設定</h2>
           <dl>
@@ -74,6 +74,39 @@ function LobbyTeam({ team, color }: { team: Team; color: number }) {
   );
 }
 
+/** いまの司会者。まだだれもいなければ、司会者モードのオンのしかた。 */
+function LobbyHost() {
+  const host = useAtomValue(atoms.host);
+  const myId = useAtomValue(atoms.myId);
+  if (!host) return <p className="hint">司会者モードをオンにすると進行できます（右上のメニュー）</p>;
+  return (
+    <p className="lobby-host">
+      司会者: {host.nickname}
+      {host.id === myId && <span className="you">あなた</span>}
+    </p>
+  );
+}
+
+/** どのチームにも入っていないメンバー（司会だけをする人）。いなければ出さない。 */
+function Teamless() {
+  const members = useAtomValue(atoms.teamlessMembers);
+  const myId = useAtomValue(atoms.myId);
+  if (members.length === 0) return null;
+  return (
+    <section className="lobby-teamless">
+      <h2>チームなし（司会だけ）</h2>
+      <ul>
+        {members.map((member) => (
+          <li key={member.id}>
+            {member.nickname}
+            {member.id === myId && <span className="you">あなた</span>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** チームとニックネームの変更。ロビーと、ロビーから開いたデモで出す。切れているあいだの変更は届かないので押せない。 */
 export function MemberButtons(): JSX.Element {
   return (
@@ -87,6 +120,7 @@ export function MemberButtons(): JSX.Element {
 function ChangeTeam() {
   const teams = useAtomValue(atoms.roomTeams)!;
   const myTeamId = useAtomValue(atoms.myTeamId);
+  const teamless = useAtomValue(atoms.teamless);
   const update = useSetAtom(atoms.updateMember);
   const live = useAtomValue(atoms.live);
   return (
@@ -101,16 +135,17 @@ function ChangeTeam() {
             <RadioGroup
               className="picker"
               aria-label="チーム"
-              value={myTeamId ?? null}
+              value={teamless ? NO_TEAM : (myTeamId ?? null)}
               isDisabled={!live}
-              onChange={(teamId) => {
-                update({ teamId });
+              onChange={(choice) => {
+                update({ teamId: teamIdOf(choice) });
                 close();
               }}
             >
               {teams.map((team, index) => (
                 <TeamRadio key={team.id} team={team} color={index} />
               ))}
+              <NoTeamRadio />
             </RadioGroup>
             <Button className="button plain" slot="close">
               やめる

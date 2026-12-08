@@ -66,7 +66,7 @@ function perRowOf(plates: number): number {
 
 /**
  * チームごとの結果の札。順位の順に、この曲の増減を大きく、いまの残高をその下に出す（残高は開示の前の額から数え上げる）。
- * 札の数で1行の数を決め（2〜4）、8チームでも2行に収める。自チームの札は金の縁で目立たせる。
+ * 札の数で1行の数を決め（2〜4）、上限の5チームでも2行に収める。自チームの札は金の縁で目立たせる。
  */
 function ResultPlates({ deltas }: { deltas: Record<string, number> }) {
   const ranking = useAtomValue(atoms.ranking);

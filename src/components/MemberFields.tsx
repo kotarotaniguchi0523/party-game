@@ -1,7 +1,7 @@
 import type { JSX, ReactNode } from "react";
 import { Input, Label, Radio, TextField } from "react-aria-components";
 import { NICKNAME_MAX } from "../shared/rules";
-import { teamStyle } from "./team";
+import { NO_TEAM, teamStyle } from "./team";
 
 /** ニックネームの入力欄。参加するときとロビーで変えるときに使う。前後の空白はサーバーの検査で落とす。 */
 export function NicknameField({
@@ -45,6 +45,16 @@ export function TeamRadio({
   return (
     <Radio value={team.id} className="pick team-pick" style={teamStyle(color)}>
       {team.name}
+      {children}
+    </Radio>
+  );
+}
+
+/** どのチームにも入らない（司会だけをする）を選ぶ1つ。チームの選択肢の最後に置く。 */
+export function NoTeamRadio({ children }: { children?: ReactNode }): JSX.Element {
+  return (
+    <Radio value={NO_TEAM} className="pick">
+      チームに入らない（司会だけ）
       {children}
     </Radio>
   );
