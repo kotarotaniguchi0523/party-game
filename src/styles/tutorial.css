@@ -196,6 +196,10 @@
 }
 
 .tut-swap > *,
+.tut-bar-center > * {
+  grid-area: 1 / 1;
+}
+
 /* ---- 上の帯と、盤面の部品の大きさ ---- */
 
 .tut-bar {
@@ -214,10 +218,6 @@
   display: grid;
   flex: 1;
   justify-items: center;
-}
-
-.tut-bar-center > * {
-  grid-area: 1 / 1;
 }
 
 .tut-stage .tut-bar .timer {
@@ -271,7 +271,6 @@
 }
 
 /* カードの縁の光 */
-
 .tut-glow {
   position: absolute;
   inset: -2px;

@@ -35,19 +35,25 @@ const preloadStyle = async (href: string) =>
 /**
  * 遊び方のアニメを、開くときに読み込む部品（`View`）を作る（見たことのある端末では、トップで読む JS と CSS を増やさない）。
  * 読めなかった（電波が切れた、版が変わった）ときは知らせて何も出さず、トップはそのまま使える。
- * React は読んだ結果を部品ごとに覚えるので、もう一度読むときは部品を作り直す。
+ * React は読んだ結果を部品ごとに覚えるので、もう一度読むときは部品を作り直す。`failed()` は読めなかったか
+ * （自動で開くのをやめたあとに読み終えて、`View` を出さないまま読めなかったと分かることがある）。
  */
-const lazyTutorial = () => ({
-  View: lazy(async (): Promise<{ default: ComponentType<LazyTutorialProps> }> => {
-    try {
-      const [{ Tutorial }] = await Promise.all([import("../components/Tutorial"), preloadStyle(tutorialCss)]);
-      return { default: Tutorial };
-    } catch (error) {
-      reportProblem({ kind: "chunk", error });
-      return { default: Unavailable };
-    }
-  }),
-});
+function lazyTutorial() {
+  let failed = false;
+  return {
+    View: lazy(async (): Promise<{ default: ComponentType<LazyTutorialProps> }> => {
+      try {
+        const [{ Tutorial }] = await Promise.all([import("../components/Tutorial"), preloadStyle(tutorialCss)]);
+        return { default: Tutorial };
+      } catch (error) {
+        failed = true;
+        reportProblem({ kind: "chunk", error });
+        return { default: Unavailable };
+      }
+    }),
+    failed: () => failed,
+  };
+}
 
 function Unavailable({ onUnavailable }: LazyTutorialProps): null {
   useEffect(onUnavailable, [onUnavailable]);
@@ -78,7 +84,7 @@ function Home() {
   // 読めなかったときも、この訪問では自動で開かない。どれも次の訪問でまた出す
   const [busy, setBusy] = useState(false);
   const [tutorial, setTutorial] = useState(lazyTutorial);
-  // 遊び方のアニメを読めなかった。「アニメで見る」の下に知らせ、押し直したら消す
+  // 「アニメで見る」で開こうとして、遊び方のアニメを読めなかった。ボタンの下に知らせ、押し直したら消す
   const [unavailable, setUnavailable] = useState(false);
   const { View: Tutorial } = tutorial;
   return (
@@ -147,6 +153,8 @@ function Home() {
             onPress={() => {
               unlockAudio();
               setUnavailable(false);
+              // 裏で読めなかった部品は、出すと読めなかったと知らせるだけなので、押したここで読み直す
+              if (tutorial.failed()) setTutorial(lazyTutorial());
               setReplay(true);
             }}
           >
@@ -183,7 +191,8 @@ function Home() {
             }}
             onUnavailable={() => {
               setBusy(true);
-              setUnavailable(true);
+              // 知らせるのは「アニメで見る」を押したときだけ（自動で開けなかったのは、黙ってやめる）
+              setUnavailable(replay);
               setReplay(false);
               setTutorial(lazyTutorial());
             }}
