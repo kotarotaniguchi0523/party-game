@@ -52,7 +52,18 @@ import { guarded } from "./crash";
 import { differs, oracleProperty, pass } from "@tanstack/oracles";
 import type { Observation } from "@tanstack/oracles";
 import type { RoomView } from "../../src/shared/protocol";
-import { BETS, DECIDED_12_8, expectedOf, historyArb, intent, KINDS, OPENING, resolve, Room } from "./room-model";
+import {
+  BETS,
+  DECIDED_12_8,
+  expectedOf,
+  historyArb,
+  intent,
+  KINDS,
+  loadProduction,
+  OPENING,
+  resolve,
+  Room,
+} from "./room-model";
 import type { Expected, History, Intent, Msg, Plan, Step, ViewProjection } from "./room-model";
 
 const MAX_INTENTS = 40;
@@ -357,14 +368,8 @@ export const states = [
 
 export type Observed = { out: Msg[]; result: unknown; view: ViewProjection; final: RoomView["final"] };
 
-/** 本物の RoomCore と、DO が置いてあるものを読むときの検査（stored.ts）。読み込みで投げた例外も観察にするため、駆動の中で読み込む。 */
-const production = async () => ({
-  ...(await import("../../src/server/room/service/room-core")),
-  ...(await import("../../src/server/room/service/stored")),
-});
-
 export async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) => void): Promise<void> {
-  const room = new Room(await production(), plan.settings);
+  const room = new Room(await loadProduction(), plan.settings);
   for (const step of plan.steps) {
     const { out, result } = room.run(step);
     const value: Observed = { out, result, view: room.view(), final: room.core.view().final };
@@ -920,7 +925,6 @@ oracleProperty(
   }),
 );
 
-/** 歩ごとの観察と、その前の view（最初の歩の前は、誰もいない部屋）。 */
 /** 締切 + 猶予を過ぎていて、操作の前に全員へ送る受付終了の局面。 */
 const isLock = (message: Msg) => message.type === "room.snapshot" && message.phase === "locked";
 
@@ -935,6 +939,16 @@ const replyOf = (message: Msg) => ({
         : message.type,
 });
 
+/** 司会者でない人への notHost の断りを、版番号の断り（stale）にすり替える（較正）。 */
+const notHostAsStale = corruptStep(
+  (obs) => obs.out.some((message) => message.type === "admin.rejected" && message.reason === "notHost"),
+  (obs) => ({
+    ...obs,
+    out: obs.out.map((message) => (message.type === "admin.rejected" ? { ...message, reason: "stale" } : message)),
+  }),
+);
+
+/** 歩ごとの観察と、その前の view（最初の歩の前は、誰もいない部屋）。 */
 const withBefore = (trace: readonly Observation[]) => {
   const steps = stepsOf(trace);
   return steps.map((obs, i) => ({ obs, before: steps[i - 1]?.view ?? null }));
@@ -1016,29 +1030,13 @@ oracleProperty(
         name: "司会者でない人の古い版を、版番号で断る",
         law: "司会者でない人の操作",
         history: { constructed: "司会者でない人の古い版" },
-        corrupt: corruptStep(
-          (obs) => obs.out.some((message) => message.type === "admin.rejected" && message.reason === "notHost"),
-          (obs) => ({
-            ...obs,
-            out: obs.out.map((message) =>
-              message.type === "admin.rejected" ? { ...message, reason: "stale" } : message,
-            ),
-          }),
-        ),
+        corrupt: notHostAsStale,
       },
       {
         name: "司会者でない人の操作を stale で断る",
         law: "司会者でない人の操作",
         history: { constructed: "司会者を代わる" },
-        corrupt: corruptStep(
-          (obs) => obs.out.some((message) => message.type === "admin.rejected" && message.reason === "notHost"),
-          (obs) => ({
-            ...obs,
-            out: obs.out.map((message) =>
-              message.type === "admin.rejected" ? { ...message, reason: "stale" } : message,
-            ),
-          }),
-        ),
+        corrupt: notHostAsStale,
       },
     ],
   }),

@@ -51,6 +51,7 @@ import {
   initialState,
   intent,
   KINDS,
+  loadProduction,
   OPENING,
   resolve,
   Room,
@@ -189,14 +190,8 @@ function runStep(room: Room, action: Plan["steps"][number]): Seen {
   };
 }
 
-/** 本物の RoomCore と、DO が置いてあるものを読むときの検査（stored.ts）。読み込みで投げた例外も観察にするため、駆動の中で読み込む。 */
-const production = async () => ({
-  ...(await import("../../src/server/room/service/room-core")),
-  ...(await import("../../src/server/room/service/stored")),
-});
-
 async function driver({ plan, at }: CorePlan, observe: (checkpoint: string, value: unknown) => void) {
-  const room = await production();
+  const room = await loadProduction();
   const kept = new Room(room, plan.settings);
   const restored = new Room(room, plan.settings);
   observe("data", kept.core.data());

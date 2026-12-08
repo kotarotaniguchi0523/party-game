@@ -404,7 +404,6 @@ function admin(model: State, action: AdminAction): State | null {
 const STRANGER = -1;
 const snap = (model: State, to: "all" | number = "all"): Msg => ({ to, type: "room.snapshot", phase: model.phase });
 
-/** 操作の前に締める。締めたなら全員への局面（戻したときに締めた分も、ここで知らせる）。 */
 /** 保存できなかった操作を断る知らせ。種類を足したら、ここで断り方を決める（型の検査で止まる）。 */
 function refusal(model: State, to: number, message: ClientMessage): Msg {
   switch (message.type) {
@@ -421,6 +420,7 @@ function refusal(model: State, to: number, message: ClientMessage): Msg {
   }
 }
 
+/** 操作の前に締める。締めたなら全員への局面（戻したときに締めた分も、ここで知らせる）。 */
 function closeFirst(model: State): { model: State; out: Msg[] } {
   if (model.pendingClose) {
     return { model: { ...model, pendingClose: false }, out: [snap({ ...model, phase: "locked" })] };
@@ -624,7 +624,6 @@ export function step(model: State, action: Step): StepResult {
     case "refuse":
       // 保存できなかった操作は、送った人にだけ今ある却下の知らせで断る（デザインドック9章 dirty）
       return none([refusal(model, action.member, action.message)]);
-
     case "inUse": {
       const limit = model.members.length === 0 ? EMPTY_MS : STALE_MS;
       return none([], model.phase !== "closed" && action.idleMs < limit);
@@ -1037,6 +1036,12 @@ type Production = {
   restoreRoomCore: typeof restoreRoomCore;
   parseStored: typeof parseStored;
 };
+
+/** 本物のルームと、DO が置いてあるものを読むときの検査。読み込みで投げた例外も観察にするため、駆動の中で呼ぶ。 */
+export const loadProduction = async (): Promise<Production> => ({
+  ...(await import("../../src/server/room/service/room-core")),
+  ...(await import("../../src/server/room/service/stored")),
+});
 
 /**
  * キーの並びをそろえた JSON。DO から読むときの検査（stored.ts）はキーを並べ替えて返すので、保存の中身が同じかは並びによらずに比べる。

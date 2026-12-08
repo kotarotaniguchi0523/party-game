@@ -98,9 +98,11 @@ const moveArb: fc.Arbitrary<Move> = fc.oneof(
   { arbitrary: fc.record({ type: fc.constant("elapse" as const), step: fc.constant(null), ...timing }), weight: 3 },
   fc.record({ type: fc.constant("elapse" as const), step: fc.integer({ min: 0, max: LAST }), ...timing }),
 );
+/** 1つの履歴の操作の数の上限（作った履歴も、頭に足した分を含めてここまで）。 */
+const MAX_MOVES = 24;
 const playArb = fc.record({
   start: fc.integer({ min: 0, max: 1_000_000 }),
-  moves: fc.array(moveArb, { maxLength: 24 }),
+  moves: fc.array(moveArb, { maxLength: MAX_MOVES }),
 });
 
 const move = (kind: MoveKind, wait = 1000): Move => ({ ...kind, wait, later: 500 });
@@ -108,7 +110,7 @@ const move = (kind: MoveKind, wait = 1000): Move => ({ ...kind, wait, later: 500
 const THROUGH: Move[] = STEPS.map((step) => move({ type: "elapse", step: null }, step.ms));
 const prefixed =
   (...moves: Move[]) =>
-  (base: PlayHistory): PlayHistory => ({ ...base, moves: [...moves, ...base.moves].slice(0, 24) });
+  (base: PlayHistory): PlayHistory => ({ ...base, moves: [...moves, ...base.moves].slice(0, MAX_MOVES) });
 const playConstructed = [
   { name: "最後まで見せる", enters: ["見せ終えた"], build: prefixed(...THROUGH) },
   {
