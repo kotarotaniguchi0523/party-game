@@ -31,9 +31,18 @@ const preloadStyle = async (href: string) =>
     document.head.appendChild(link);
   });
 
+/** これだけ待っても読み終えなければ、読めなかったことにする（「アニメで見る」を押したまま待たせ続けない）。 */
+const LOAD_MS = 15_000;
+
+/** `ms` たったら null で終わる。 */
+const timeout = async (ms: number) =>
+  new Promise<null>((resolve) => {
+    setTimeout(() => resolve(null), ms);
+  });
+
 /**
  * 遊び方のアニメを、開くときに読み込む部品（`View`）を作る（見たことのある端末では、トップで読む JS と CSS を増やさない）。
- * 読めなかった（電波が切れた、版が変わった）ときは知らせて何も出さず、トップはそのまま使える。
+ * 読めなかった（電波が切れた、版が変わった、LOAD_MS たっても読み終えない）ときは知らせて何も出さず、トップはそのまま使える。
  * React は読んだ結果を部品ごとに覚えるので、もう一度読むときは部品を作り直す。`failed()` は読めなかったか
  * （自動で開くのをやめたあとに読み終えて、`View` を出さないまま読めなかったと分かることがある）。
  */
@@ -42,8 +51,12 @@ export function lazyTutorial(): LazyTutorial {
   return {
     View: lazy(async (): Promise<{ default: ComponentType<LazyTutorialProps> }> => {
       try {
-        const [{ Tutorial }, styled] = await Promise.all([import("./Tutorial"), preloadStyle(tutorialCss)]);
-        if (styled) return { default: Tutorial };
+        // 読み込みが止まったまま終わらないこともある（電波が弱い）ので、待つ長さを決めておく
+        const loaded = await Promise.race([
+          Promise.all([import("./Tutorial"), preloadStyle(tutorialCss)]),
+          timeout(LOAD_MS),
+        ]);
+        if (loaded?.[1]) return { default: loaded[0].Tutorial };
       } catch (error) {
         reportProblem({ kind: "chunk", error });
       }

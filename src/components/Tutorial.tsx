@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import type { CSSProperties, JSX } from "react";
-import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
+import { Button, Dialog, Heading, Modal, ModalOverlay, ProgressBar } from "react-aria-components";
 import { unlockAudio } from "../client/effects/sound";
 import {
   isEnded,
@@ -121,13 +121,21 @@ export function Tutorial({ onClose, audible: audibleAtOpen }: TutorialProps): JS
                 スキップ
               </Button>
             </header>
-            <ol className="tut-progress" aria-hidden>
+            {/* 進み具合（何コマ目か）。区切りの帯は見た目だけで、値は「2 / 5」。コマが進んだときの読み上げは下の説明が出す */}
+            <ProgressBar
+              className="tut-progress"
+              aria-label="進み具合"
+              minValue={0}
+              maxValue={TUTORIAL_STEPS.length}
+              value={step + 1}
+              valueLabel={`${step + 1} / ${TUTORIAL_STEPS.length}`}
+            >
               {TUTORIAL_STEPS.map((each, i) => (
-                <li key={each.scene} data-state={progressOf(i, step)}>
+                <span key={each.scene} data-state={progressOf(i, step)}>
                   {i === step && <i key={run} style={{ "--ms": `${each.ms}ms` } as CSSProperties} />}
-                </li>
+                </span>
               ))}
-            </ol>
+            </ProgressBar>
             {/* 作り物の画面は読み上げない（説明は下の文）。タップで止める・動かす。マウスが乗っているあいだは止める */}
             <div
               className="tut-stage"

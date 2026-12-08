@@ -67,19 +67,16 @@
   grid-auto-columns: 1fr;
   grid-auto-flow: column;
   gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 
-.tut-progress li {
+.tut-progress span {
   overflow: hidden;
   height: 4px;
   border-radius: var(--radius-pill);
   background: rgb(255 255 255 / 0.2);
 }
 
-.tut-progress li[data-state="done"] {
+.tut-progress span[data-state="done"] {
   background: var(--gold);
 }
 
