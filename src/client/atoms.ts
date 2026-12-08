@@ -13,7 +13,7 @@ import { boardOf, datasetOf, songOf } from "../shared/dataset";
 import { layoutPile } from "./chip-layout";
 import { adminFlow, HOST_IDLE, hostFlow, IDLE, trackPending } from "./flows";
 import type { AdminEvent, AdminRequest, HostEvent, HostRequest, PendingEvent, PendingOp, PlaceOp } from "./flows";
-import { applyBet, settlesTeam, withPending } from "./view-update";
+import { applyBet, settleTeams, withPending } from "./view-update";
 import type { TeamRequest } from "./view-update";
 import type { Dataset } from "../shared/dataset";
 import { DEMO_DATASET, DEMO_SONG } from "../shared/demo";
@@ -62,10 +62,10 @@ export const pendingOps = atomWithReducer<readonly PendingOp[], PendingEvent>([]
 /** 司会者モードのオン・オフ（hostFlow で書き換える）。スイッチに見せる値と、代わるかを聞くかはここから出す。 */
 const hostRequest = atomWithReducer<HostRequest, HostEvent>(HOST_IDLE, hostFlow);
 /**
- * この端末で送ったチームの変更（null はどのチームにも入らない）で、まだ局面に届いていないもの。返事を待たずに画面に重ねる。
- * 局面でそのチームに入ったか、そのチームがなくなったか、ロビーを離れたか（どちらもサーバーが断る）、つなぎ直したら下ろす。
+ * この端末で送ったチームの変更（null はどのチームにも入らない）で、まだ局面に届いていないもの（送った順）。
+ * 返事を待たずに、最後の変更を画面に重ねる。先頭から settleTeams で下ろし、つなぎ直したら全部下ろす。
  */
-const teamRequest = atom<TeamRequest | null>(null);
+const teamRequests = atom<readonly TeamRequest[]>([]);
 /** 司会者の操作（adminFlow で書き換える）。確認ダイアログ、返事待ち、送れるかはここから出す。 */
 const adminRequest = atomWithReducer<AdminRequest, AdminEvent>(IDLE, adminFlow);
 /** 画面の上に短く出す知らせ。同じ文でも出し直せるよう番号を付ける。 */
@@ -96,7 +96,7 @@ const displayed = atom((get) => {
   if (!view) return null;
   const request = get(adminRequest);
   const removing = request.status === "sending" ? request.removing : null;
-  return withPending(view, get(myId), get(teamRequest), removing);
+  return withPending(view, get(myId), get(teamRequests).at(-1) ?? null, removing);
 });
 
 /**
@@ -533,12 +533,14 @@ function receiveSnapshot(get: Getter, set: Setter, message: Extract<ServerMessag
     set(adminRequest, { type: "settled" });
     // 司会者モードとチームの変更の返事（host.busy、局面）も失われたかもしれない。つなぎ直した局面で決まるので、待つのをやめる
     set(hostRequest, { type: "lost" });
-    set(teamRequest, null);
+    set(teamRequests, []);
   }
   // 局面が進んだら、開いていた確認ダイアログを閉じる
   if (before?.version !== view.version) set(adminRequest, { type: "cancel" });
-  // 送ったチームの変更は、局面でそうなったか、断られる局面になったら待つのをやめる（ほかの人の局面が先に届いても待つ）
-  set(teamRequest, (request) => (request && settlesTeam(view, get(myId), request) ? null : request));
+  // 送ったチームの変更は、局面でそうなったか、断られる局面になったら待つのをやめる。断られたら、戻した訳を知らせる
+  const settled = settleTeams(view, get(myId), get(teamRequests));
+  set(teamRequests, settled.pending);
+  if (settled.refused) set(notify, "チームを変えられませんでした");
   followHost(get, set, before?.hostId ?? null, view.hostId);
   set(fanfareRound, (current) => nextFanfare(before, view, current));
   set(finale, (shown) => nextFinale(before, view, shown));
@@ -635,7 +637,8 @@ export const undoLast = atom(null, (get, set) => {
  * （ニックネームはサーバーが整え、同じチームの同じ名前に番号を付けるので、届いた局面で出す）。
  */
 export const updateMember = atom(null, (get, set, change: { nickname?: string; teamId?: string | null }) => {
-  if (change.teamId !== undefined) set(teamRequest, { teamId: change.teamId });
+  const { teamId } = change;
+  if (teamId !== undefined) set(teamRequests, (sent) => [...sent, { teamId }]);
   get(outbox).post({ type: "member.update", ...change });
 });
 

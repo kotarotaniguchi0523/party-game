@@ -1493,6 +1493,23 @@ describe("ロビー", () => {
     expect(alice.store.get(atoms.myTeamId)).toBe("t1");
   });
 
+  it("続けて2回変えたチームが両方とも局面に届いたら重ねるのをやめ、ほかのタブで変えたチームを出す", () => {
+    // Arrange
+    const room = lobbyRoom();
+    const network = new FakeNetwork(room);
+    const [alice, otherTab] = [network.connect(room.alice), network.connect(room.alice)];
+    alice.store.set(atoms.updateMember, { teamId: "t2" });
+    alice.store.set(atoms.updateMember, { teamId: "t3" });
+    alice.flush();
+
+    // Act
+    otherTab.store.set(atoms.updateMember, { teamId: "t1" });
+    otherTab.flush();
+
+    // Assert
+    expect(alice.store.get(atoms.myTeamId)).toBe("t1");
+  });
+
   it("続けて2回チームを変えたら、1回目の局面が届いても2回目のチームを重ねたまま", () => {
     // Arrange
     const room = lobbyRoom();
@@ -1507,9 +1524,32 @@ describe("ロビー", () => {
     // Act
     alice.flush();
 
-    // Assert
+    // Assert: 1回目は2回目に替わっただけなので、知らせない
     expect(seen).toEqual([]);
     expect(alice.store.get(atoms.myTeamId)).toBe("t3");
+    expect(alice.store.get(atoms.notice)).toBeNull();
+  });
+
+  it("チームを変えて元のチームへ選び直したら、その返事より先にほかの人の局面が届いても、間のチームを出さない", () => {
+    // Arrange: t1 のアリスが t2 を選んで、すぐ t1 へ戻す
+    const room = lobbyRoom();
+    const network = new FakeNetwork(room);
+    const alice = network.connect(room.alice);
+    alice.store.set(atoms.updateMember, { teamId: "t2" });
+    alice.store.set(atoms.updateMember, { teamId: "t1" });
+    network.send(room.bob, { type: "member.update", nickname: "ぼぶ" });
+    const seen: (string | undefined)[] = [];
+    alice.store.sub(atoms.myTeamId, () => {
+      seen.push(alice.store.get(atoms.myTeamId));
+    });
+
+    // Act: アリスの2つの変更が順に届く
+    alice.flush();
+
+    // Assert
+    expect(seen).toEqual([]);
+    expect(alice.store.get(atoms.myTeamId)).toBe("t1");
+    expect(alice.store.get(atoms.notice)).toBeNull();
   });
 
   it("重ねたチームが局面からなくなったら、重ねるのをやめる（同じ名前のチームがまた増えても重ねない）", () => {
@@ -1524,9 +1564,10 @@ describe("ロビー", () => {
     network.go(room.bob, { kind: "removeTeam" });
     network.go(room.bob, { kind: "addTeam" });
 
-    // Assert
+    // Assert: 戻した訳を知らせる
     expect(alice.store.get(atoms.teamIds)).toEqual(["t1", "t2", "t3"]);
     expect(alice.store.get(atoms.myTeamId)).toBe("t1");
+    expect(alice.store.get(atoms.notice)?.text).toBe("チームを変えられませんでした");
   });
 
   it("チームの変更が届く前にゲームが始まったら、重ねるのをやめる（ロビーに戻っても重ねない）", () => {
@@ -1544,6 +1585,7 @@ describe("ロビー", () => {
     // Assert
     expect(bob.store.get(atoms.phase)).toBe("lobby");
     expect(bob.store.get(atoms.myTeamId)).toBe("t2");
+    expect(bob.store.get(atoms.notice)?.text).toBe("チームを変えられませんでした");
   });
 
   it("つなぎ直したら、重ねていたチームの変更を捨てる（切れているあいだは送れない）", () => {

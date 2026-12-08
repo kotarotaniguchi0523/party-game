@@ -36,11 +36,31 @@ export function withPending(
   return { ...view, members, teams: removes ? view.teams.slice(0, -1) : view.teams };
 }
 
-/** 送ったチームの変更を待ち終えるか。局面でそのチームに入ったか、サーバーが断る局面（そのチームがない、ロビーでない）。 */
-export const settlesTeam = (view: RoomView, me: string | null, { teamId }: TeamRequest): boolean =>
-  view.phase !== "lobby" ||
-  (teamId !== null && !view.teams.some((team) => team.id === teamId)) ||
+/** 局面で、この端末の人がそのチームに入っているか。 */
+const joined = (view: RoomView, me: string | null, { teamId }: TeamRequest): boolean =>
   view.members.some((member) => member.id === me && member.teamId === teamId);
+
+/** 送ったチームの変更を待ち終えるか。局面でそのチームに入ったか、サーバーが断る局面（そのチームがない、ロビーでない）。 */
+const settlesTeam = (view: RoomView, me: string | null, request: TeamRequest): boolean =>
+  view.phase !== "lobby" ||
+  (request.teamId !== null && !view.teams.some((team) => team.id === request.teamId)) ||
+  joined(view, me, request);
+
+/**
+ * 送った順のチームの変更（`requests`）から、届いた局面で待ち終えたものを前から下ろす。サーバーは送った順に受けるので、
+ * 先頭が局面に届くまでは後ろも待つ（A→B→A と選び直したとき、B より前の局面に A が出ていても待ち終えない）。
+ * 下ろした最後の変更がそのとおりにならず、ほかに待つものもなければ断られたので、`refused` を立てる。
+ */
+export function settleTeams(
+  view: RoomView,
+  me: string | null,
+  requests: readonly TeamRequest[],
+): { pending: readonly TeamRequest[]; refused: boolean } {
+  const waiting = requests.findIndex((request) => !settlesTeam(view, me, request));
+  if (waiting !== -1) return { pending: requests.slice(waiting), refused: false };
+  const last = requests.at(-1);
+  return { pending: [], refused: last !== undefined && !joined(view, me, last) };
+}
 
 /**
  * 台帳に、受け付けた操作を入れる。同じ操作の知らせが2回届いても（送り直しの返事）、2枚にはしない。
