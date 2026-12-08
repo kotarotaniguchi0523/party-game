@@ -168,13 +168,14 @@ export default defineConfig({
       nursery: "error",
     },
     rules: {
-      // TanStack Router の ESLint プラグイン（oxlint の JS プラグインとして動かす）
+      // TanStack Router の ESLint プラグイン（oxlint の JS プラグインとして動かす）。型情報の要らない規則は全部入れる。
+      // prefer-structural-sharing は入れない。型情報（typescript-eslint の parserServices）がないと何もせずに終わる規則で、
+      // oxlint の JS プラグインには型情報が渡らない（入れても何も見ない）。
+      // TanStack Start の ESLint プラグイン（@tanstack/eslint-plugin-start）の2つの規則も同じ理由で入れない。こちらは型情報が
+      // ないと、どのファイルでも例外を投げて lint が止まる（どちらも React Server Components の境目を見る規則で、このアプリは使っていない）
       "@tanstack/router/create-route-property-order": "error",
       "@tanstack/router/route-param-names": "error",
-      // 1.163 で増えた no-unselected-router-state と prefer-structural-sharing は、出てから日が浅く
-      // （pnpm の minimumReleaseAge に掛かる）まだ入れていない。上げるときに次のように扱う:
-      // no-unselected-router-state は入れる（oxlint で動くことは確かめた）。prefer-structural-sharing は入れない。
-      // 型情報（typescript-eslint の parserServices）がないと何もせずに終わる規則で、oxlint の JS プラグインには型情報が渡らない
+      "@tanstack/router/no-unselected-router-state": "error",
 
       // ---- 種類ごと有効にしたうえで、念のため名前でも有効にしておくもの ----
       "react/rules-of-hooks": "error",
@@ -498,11 +499,8 @@ export default defineConfig({
         files: ["**/*.d.ts"],
         rules: { "import/unambiguous": "off" },
       },
-      {
-        // 構造化ログの出口。Workers Logs は console に出したオブジェクトを拾う
-        files: ["src/server/log.server.ts"],
-        rules: { "eslint/no-console": "off" },
-      },
+      // 構造化ログの出口。Workers Logs は console に出したオブジェクトを拾う
+      { files: ["src/server/log.server.ts"], rules: { "eslint/no-console": "off" } },
       {
         // Vitest の規則はテストにだけかける（Playwright の e2e/ は Vitest ではない）
         files: ["test/**"],
