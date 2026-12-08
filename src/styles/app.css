@@ -2060,7 +2060,10 @@ button {
   opacity: 0;
 }
 
-/* 注いで落ちていく金貨（柱ごとに1枚を、積むあいだ繰り返す）。払い出し口から柱のいちばん上へ落ちる */
+/*
+ * 注いで落ちていく金貨（柱ごとに1枚を、積むあいだ繰り返す）。払い出し口から柱のいちばん上へ落ちる。
+ * 始めの高さは、伸びていく柱の上の端（top の 100% は柱のいまの高さ）から、受け皿の上の端の払い出し口までを引いて決める
+ */
 .spill-pillar::before {
   content: "";
   position: absolute;
@@ -2070,6 +2073,7 @@ button {
   aspect-ratio: 1;
   background: var(--asset-coin) center / 80% auto no-repeat;
   opacity: 0;
+  translate: 0 -40%;
 }
 
 /*
@@ -2110,21 +2114,21 @@ button {
 
 @keyframes spill-drop-x {
   from {
-    translate: calc(-1 * var(--x) * var(--coin)) 0;
+    translate: calc(-1 * var(--x) * var(--coin)) -40%;
     opacity: 1;
   }
   to {
-    translate: 0 0;
+    translate: 0 -40%;
     opacity: 1;
   }
 }
 
 @keyframes spill-drop-y {
   from {
-    transform: translateY(calc(-1 * (var(--spill-height) + 0.5) * var(--coin)));
+    top: calc(100% - (var(--spill-height) + 0.5 - var(--y)) * var(--coin));
   }
   to {
-    transform: translateY(-40%);
+    top: 0;
   }
 }
 
