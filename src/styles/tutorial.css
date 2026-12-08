@@ -1,0 +1,723 @@
+/*
+ * 遊び方のアニメ（src/components/Tutorial.tsx、TutorialScenes.tsx）。トップから開く全画面のダイアログ。
+ * 作り物の画面は app.css の本物の部品（.card、.chip-face、.standing、.lobby-team など）に、ここの動きを重ねる。
+ * 動きはコマの始まりから `--at` 秒に起きる。動きを外した姿がコマの終わりの形になるよう、
+ * 現れるもの（.tut-in）は見えている姿を、消えるもの（.tut-out）は消えた姿を地の形にして、動きの最初の形を keyframes に書く。
+ * 止めたとき（data-paused）は、作り物の動きと進み具合の帯を同じところで止める。
+ */
+
+/* ---- ダイアログ ---- */
+
+.tut-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 8px;
+  background: rgb(5 12 8 / 0.78);
+}
+
+.tut-overlay[data-entering] {
+  animation: tut-fade 0.2s ease-out;
+}
+
+.tut-modal {
+  width: min(440px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+}
+
+.tut-dialog {
+  display: grid;
+  gap: 10px;
+  padding: 12px 12px 14px;
+  border: 2px solid var(--gold-dark);
+  border-radius: var(--radius-l);
+  background: linear-gradient(#1a1024, #0b0710);
+  box-shadow: var(--shadow-float);
+  outline: none;
+}
+
+.tut-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.tut-head h2 {
+  color: var(--gold);
+  font-size: 18px;
+  font-weight: 900;
+}
+
+.tut-skip {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1.5px solid rgb(255 255 255 / 0.4);
+  border-radius: var(--radius-pill);
+  background: rgb(255 255 255 / 0.08);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+/* 進み具合の帯。コマの数だけ区切り、いまのコマはその長さ（--ms）で左から満たす */
+.tut-progress {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tut-progress li {
+  overflow: hidden;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: rgb(255 255 255 / 0.2);
+}
+
+.tut-progress li[data-state="done"] {
+  background: var(--gold);
+}
+
+.tut-progress i {
+  display: block;
+  height: 100%;
+  background: var(--gold);
+  transform-origin: left;
+  animation: tut-fill var(--ms) linear both;
+}
+
+.tut-dialog[data-paused] .tut-progress i {
+  animation-play-state: paused;
+}
+
+.tut-caption {
+  display: grid;
+  gap: 2px;
+  min-height: 6.2em;
+}
+
+.tut-count {
+  color: var(--gold);
+  font-size: 13px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.tut-caption h3 {
+  font-size: 17px;
+  font-weight: 900;
+}
+
+.tut-caption p:last-child {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.tut-controls {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tut-controls .button {
+  padding: 0 8px;
+}
+
+/* ---- 作り物の画面の台 ---- */
+
+/* 本物の画面の縮図。高さを決めて、コマが変わっても台の大きさを変えない */
+.tut-stage {
+  position: relative;
+  overflow: hidden;
+  height: 372px;
+  border: 2px solid rgb(226 177 63 / 0.75);
+  border-radius: var(--radius-m);
+  background:
+    var(--asset-felt) 0 0 / 192px repeat,
+    radial-gradient(120% 70% at 50% 18%, var(--felt-light) 0%, var(--felt) 45%, var(--felt-dark) 100%);
+  cursor: pointer;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+/* 止めているあいだは、作り物の動きをその場で止める */
+.tut-dialog[data-paused] .tut-stage *,
+.tut-dialog[data-paused] .tut-stage *::before,
+.tut-dialog[data-paused] .tut-stage *::after {
+  animation-play-state: paused;
+}
+
+/* ---- 動きの部品 ---- */
+
+/* `--at` 秒に現れる。地の形は見えている姿 */
+.tut-in {
+  animation: tut-in 0.35s var(--ease-settle) var(--at, 0s) both;
+}
+
+/* `--at` 秒に消える。地の形は消えた姿 */
+.tut-out {
+  opacity: 0;
+  visibility: hidden;
+  animation: tut-out 0.3s ease-out var(--at, 0s) both;
+}
+
+/* `--at` 秒に押される（ボタン、カード） */
+.tut-press {
+  animation: tut-press 0.25s ease-out var(--at, 0s);
+}
+
+/* 指のタップ。親の真ん中で輪が縮んで消える。地の形は消えた姿 */
+.tut-tap {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 3;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.35);
+  opacity: 0;
+  pointer-events: none;
+  animation: tut-tap 0.6s ease-out var(--at, 0s) both;
+}
+
+/* 重ねて入れ替える文字（賭けた額、手持ち）。同じ場所に重ね、見えるのはそのときの1つだけ */
+.tut-swap {
+  display: inline-grid;
+}
+
+.tut-swap > * {
+  grid-area: 1 / 1;
+}
+
+/* ---- 上の帯と、盤面の部品の大きさ ---- */
+
+.tut-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 4px 10px;
+  border-bottom: 3px solid var(--gold-dark);
+  background:
+    linear-gradient(160deg, rgb(170 120 255 / 0.22) 0 8%, transparent 22%),
+    linear-gradient(200deg, rgb(90 170 255 / 0.2) 0 8%, transparent 22%), linear-gradient(#1a1024, #0b0710);
+}
+
+.tut-bar-center {
+  display: grid;
+  flex: 1;
+  justify-items: center;
+}
+
+.tut-bar-center > * {
+  grid-area: 1 / 1;
+}
+
+.tut-stage .tut-bar .timer {
+  font-size: 30px;
+}
+
+/* メニューの3本線 */
+.tut-burger {
+  width: 22px;
+  height: 16px;
+  border-block: 3px solid var(--text);
+  background: linear-gradient(var(--text), var(--text)) center / 100% 3px no-repeat;
+}
+
+.tut-stage .song {
+  padding-top: 8px;
+}
+
+.tut-stage .song-title {
+  font-size: 18px;
+}
+
+.tut-stage .song-artist {
+  font-size: 13px;
+}
+
+/* 盤面は4枚1列。カードの高さを決め、チップの飛ぶ距離を変わらなくする */
+.tut-stage .tut-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding: 12px 10px 16px;
+}
+
+.tut-stage .tut-card {
+  height: 92px;
+  cursor: inherit;
+}
+
+.tut-stage .card-word {
+  font-size: 15px;
+}
+
+/* カードに置かれた自チームのチップ（山の代わりに1枚）と、縁の光 */
+.tut-pile {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  width: 30px;
+  margin-left: -15px;
+}
+
+.tut-glow {
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  box-shadow:
+    0 0 0 2px var(--team),
+    0 0 14px 4px color-mix(in srgb, var(--team) 75%, transparent);
+  pointer-events: none;
+}
+
+/* 帯からカードへ飛ぶチップ。地の形は着いて消えた姿 */
+.tut-fly {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  z-index: 2;
+  width: 30px;
+  margin-left: -15px;
+  opacity: 0;
+  pointer-events: none;
+  animation: tut-fly 0.6s var(--ease-throw) var(--at, 0s) both;
+}
+
+/* ---- コマ: ロビー ---- */
+
+.tut-home {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 28px;
+}
+
+.tut-logo {
+  max-width: 7em;
+  font-size: 34px;
+  font-weight: 900;
+  line-height: 1.15;
+  text-align: center;
+}
+
+.tut-stage .tut-home .button {
+  position: relative;
+}
+
+.tut-stage .tut-lobby .room-code {
+  padding-top: 10px;
+}
+
+.tut-stage .room-code strong {
+  font-size: 46px;
+}
+
+.tut-stage .lobby-team ul {
+  margin-right: 0;
+}
+
+/* ---- コマ: 曲名と BETスタート ---- */
+
+.tut-drop {
+  animation: tut-drop 0.5s var(--ease-settle) var(--at, 0s) both;
+}
+
+/* BETスタートの前の盤面は暗く、押せない */
+.tut-wake {
+  animation: tut-wake 0.5s ease-out var(--at, 0s) both;
+}
+
+/* 司会者のシートの下の端。BETスタートを押すと下へ引っ込む */
+.tut-host {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px 16px;
+  border-top: 2px solid var(--host-accent);
+  border-radius: var(--radius-l) var(--radius-l) 0 0;
+  background: var(--host);
+}
+
+.tut-host-label {
+  color: var(--host-accent);
+  font-weight: 900;
+}
+
+.tut-stage .tut-host .button {
+  position: relative;
+}
+
+/* ---- コマ: 賭ける ---- */
+
+/* 残り時間を --from から --secs 秒、1秒ずつ数え下げる（どちらも TutorialScenes.tsx が渡す） */
+@property --tut-sec {
+  syntax: "<integer>";
+  inherits: false;
+  initial-value: 0;
+}
+
+.tut-countdown {
+  --tut-sec: calc(var(--from) - var(--secs));
+  counter-reset: tut-sec var(--tut-sec);
+  animation: tut-countdown calc(var(--secs) * 1s) linear both;
+}
+
+.tut-countdown::before {
+  content: counter(tut-sec);
+}
+
+.tut-tray {
+  position: absolute;
+  inset: auto 0 0;
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px 10px;
+  border-top: 2px solid var(--gold-dark);
+  background: linear-gradient(#20140c, #0e0805);
+}
+
+.tut-stage .tut-tray .tray-info {
+  font-size: 12px;
+}
+
+/* チップはカードと同じ4列に並べる（選んだチップの真上のカードへ飛ぶ） */
+.tut-chips {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  justify-items: center;
+}
+
+.tut-stage .tut-chips .chip {
+  position: relative;
+  width: 48px;
+  cursor: inherit;
+}
+
+.tut-pick-host {
+  position: absolute;
+  inset: 0;
+}
+
+.tut-pick {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 3px var(--gold),
+    0 0 18px 4px rgb(255 215 90 / 0.7);
+}
+
+/* ---- コマ: 答えの開示 ---- */
+
+.tut-stage .standings.tut-plates {
+  margin: 8px 10px 0;
+}
+
+.tut-win {
+  margin-top: 6px;
+  color: var(--gold);
+  font-size: 18px;
+  font-weight: 900;
+  text-align: center;
+}
+
+.tut-win strong {
+  font-size: 26px;
+}
+
+.tut-stage .tut-result {
+  padding-top: 10px;
+}
+
+/* 当たりは金に光り、外れは暗くなって山が消える。地の形は光った、暗くなった姿 */
+.tut-stage .card.tut-hit {
+  border-color: #fff7c2;
+  box-shadow: 0 0 0 3px var(--gold);
+  animation: tut-hit 0.5s ease-out var(--at, 0s) both;
+}
+
+.tut-stage .card.tut-miss {
+  filter: brightness(0.45) saturate(0.4);
+  animation: tut-miss 0.5s ease-out var(--miss-at) both;
+}
+
+.tut-miss :is(.tut-pile, .tut-glow, .card-total) {
+  opacity: 0;
+  animation: tut-out 0.4s ease-out var(--miss-at) both;
+}
+
+/*
+ * 当たりのカード（約束、3列目）から噴き出したコインが、自チームの残高の札（左の札）へ流れ込む。地の形は着いて消えた姿。
+ * 台の幅を W として、3列目のカードの真ん中は 62.5% - 1.5px、左の札の真ん中は 25% + 3px（盤面と札の余白と間から）
+ */
+.tut-coins {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  animation: tut-cue 0.01s var(--at, 0s) both;
+}
+
+.tut-coin {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  background: var(--asset-coin) center / contain no-repeat;
+  opacity: 0;
+  animation: tut-coin 1s var(--ease-throw) calc(var(--at) + var(--i) * 0.09s) both;
+}
+
+/* ---- コマ: 最終結果 ---- */
+
+.tut-winner {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  padding: 10px 16px 0;
+}
+
+.tut-crown {
+  width: 72px;
+  height: 56px;
+  background: var(--asset-crown) center / contain no-repeat;
+  animation: tut-crown 0.8s var(--ease-settle) var(--at, 0s) both;
+}
+
+.tut-winner-label {
+  font-size: 30px;
+  font-weight: 900;
+  line-height: 1.2;
+}
+
+.tut-plaque {
+  display: grid;
+  justify-items: center;
+  margin-top: 4px;
+  padding: 8px 28px;
+  border: 3px solid transparent;
+  border-radius: 50%;
+  background:
+    linear-gradient(var(--team), var(--team)) padding-box,
+    var(--gold-ring) border-box;
+  color: var(--team-ink);
+  box-shadow: var(--shadow-raised);
+}
+
+.tut-plaque strong {
+  font-size: 22px;
+  font-weight: 900;
+}
+
+.tut-plaque span {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.tut-plaque b {
+  font-size: 18px;
+}
+
+.tut-ranking {
+  display: grid;
+  gap: 6px;
+  margin: 14px 24px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tut-stage .tut-ranking .standing {
+  padding-block: 4px;
+  font-size: 14px;
+}
+
+/* ---- keyframes ---- */
+
+@keyframes tut-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes tut-fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/* 本物の部品が translate で置き場所を決めていることがあるので（.card-total）、動きは transform で重ねる */
+@keyframes tut-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes tut-out {
+  from {
+    opacity: 1;
+    visibility: visible;
+  }
+
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+@keyframes tut-press {
+  50% {
+    scale: 0.92;
+  }
+}
+
+@keyframes tut-tap {
+  from {
+    opacity: 0;
+    scale: 1.6;
+  }
+
+  40% {
+    opacity: 1;
+    scale: 1;
+  }
+
+  70% {
+    opacity: 1;
+    scale: 0.8;
+  }
+
+  to {
+    opacity: 0;
+    scale: 0.8;
+  }
+}
+
+@keyframes tut-drop {
+  from {
+    opacity: 0;
+    translate: 0 -24px;
+  }
+}
+
+@keyframes tut-wake {
+  from {
+    filter: brightness(0.4) saturate(0.5);
+  }
+}
+
+/* 下の帯のチップの高さから、カードの山へ落ちる */
+@keyframes tut-fly {
+  from {
+    opacity: 1;
+    translate: 0 168px;
+    scale: 1.5;
+  }
+
+  85% {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes tut-countdown {
+  from {
+    --tut-sec: var(--from);
+  }
+}
+
+@keyframes tut-hit {
+  from {
+    border-color: var(--ivory-edge);
+    box-shadow:
+      inset 0 0 0 2px rgb(255 255 255 / 0.55),
+      var(--shadow-raised);
+  }
+
+  60% {
+    scale: 1.08;
+  }
+}
+
+@keyframes tut-miss {
+  from {
+    filter: none;
+  }
+}
+
+/* 何も変えない動き。始まった時刻を合図（音）にだけ使う */
+@keyframes tut-cue {
+  to {
+    visibility: visible;
+  }
+}
+
+/* カードの上へ噴き出してから、上の自チームの札へ */
+@keyframes tut-coin {
+  from {
+    top: 200px;
+    left: calc(62.5% - 1.5px);
+    opacity: 1;
+  }
+
+  35% {
+    top: 130px;
+    left: calc(62.5% - 1.5px + var(--spread));
+    opacity: 1;
+  }
+
+  90% {
+    top: 86px;
+    left: calc(25% + 3px);
+    opacity: 1;
+    scale: 0.6;
+  }
+
+  to {
+    top: 86px;
+    left: calc(25% + 3px);
+    opacity: 0;
+    scale: 0.6;
+  }
+}
+
+@keyframes tut-crown {
+  from {
+    opacity: 0;
+    translate: 0 -60px;
+  }
+}
+
+/* ---- 動きを減らす設定 ---- */
+
+/* 作り物の画面は動かさず、コマの終わりの形で見せる。進み具合の帯は満ちていく（時間で次のコマへ進むことを見せる） */
+@media (prefers-reduced-motion: reduce) {
+  .tut-overlay[data-entering],
+  .tut-dialog .tut-stage *,
+  .tut-dialog .tut-stage *::before,
+  .tut-dialog .tut-stage *::after {
+    animation: none;
+  }
+}

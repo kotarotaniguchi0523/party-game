@@ -2,6 +2,7 @@
  * 見た目の回帰テスト。偽のサーバー（e2e/fake-server.ts）が流す決まった局面を、
  * 幅とチーム数ごとに撮り、e2e/__screenshots__ の基準の画像と比べる。
  */
+import { TUTORIAL_STEPS } from "../../src/client/tutorial";
 import { CODE, viewOf } from "../fake-server";
 import { expect, test } from "../fixtures";
 import type { Phone } from "../pages/phone";
@@ -24,6 +25,23 @@ for (const width of WIDTHS) {
 
       // Assert: 基準の画像と同じ
       await shoot(phone, `top-${width}`);
+    });
+
+    test("遊び方のアニメ: 賭けのコマ", async ({ page, phone }) => {
+      // Arrange: 遊び方の「アニメで見る」で開き、賭けのコマ（3コマ目）へ進める
+      await phone.home.open();
+      await page.getByRole("button", { name: "遊び方" }).click();
+      await page.getByRole("button", { name: "アニメで見る" }).click();
+      const tutorial = page.getByRole("dialog", { name: "遊び方" });
+      await tutorial.getByRole("button", { name: "次へ" }).click();
+      await tutorial.getByRole("button", { name: "次へ" }).click();
+
+      // Act: 時間で次のコマへ進まないよう止める（動きを減らす設定なので、コマの終わりの形で止まって見える）
+      await tutorial.getByRole("button", { name: "一時停止" }).click();
+      await expect(tutorial.getByText(`3 / ${TUTORIAL_STEPS.length}`)).toBeVisible();
+
+      // Assert: 基準の画像と同じ
+      await shoot(phone, `tutorial-bet-${width}`);
     });
 
     for (const teams of TEAMS) {

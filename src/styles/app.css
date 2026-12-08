@@ -677,6 +677,11 @@ button {
   font-size: 15px;
 }
 
+/* 遊び方のアニメ（src/components/Tutorial.tsx）を開くボタン。説明の文の上に置く */
+.rules-anime {
+  margin-bottom: 10px;
+}
+
 .rules-panel ol {
   display: grid;
   gap: 6px;

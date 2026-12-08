@@ -8,6 +8,7 @@ import { duration } from "../client/tokens";
 import type { Word } from "../shared/dataset";
 import type { PileLayout } from "../client/chip-layout";
 import { ChipPile } from "./ChipPile";
+import { heatOf } from "./heat";
 import { formatCoins, teamStyle } from "./team";
 
 const SHAKE: Keyframe[] = [
@@ -17,9 +18,6 @@ const SHAKE: Keyframe[] = [
   { transform: "translateX(-4px)" },
   { transform: "translateX(0)" },
 ];
-
-/** オッズが高いほど熱い色（0〜4）。2倍ごとに1段上げる。 */
-const heatOf = (odds: number) => Math.min(4, Math.floor(Math.log2(odds)));
 
 /**
  * カードの縁の光り方。いちばん多く賭けたチームが1つならその色（team）、並べば金（tie）。賭けがなければ光らせない。

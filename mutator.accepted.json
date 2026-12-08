@@ -95,6 +95,10 @@
     "reason": "流れ込ませる時刻を決めたあと、次のコマでもう一度決め直しても、決めた時刻は新しい窓の終わりより前なので選ばれず、何も変わらない（同じ動き）",
     "where": "src/client/effects/hit.ts:244:17 true -> false"
   },
+  "1rmyx75qmzz": {
+    "reason": "頭から見せ直す番号は、変わることだけに意味がある（画面の key）。減っていっても前の番号と重ならないので同じ動き",
+    "where": "src/client/tutorial.ts:87:14 playback.run + 1 -> playback.run - 1"
+  },
   "1szabyt76z6": {
     "reason": "曲ごとの盤面の作り置きを置かなくても、盤面は曲とデータセットだけで決まるので、賭けのたびに作り直すだけで受け付けるかは同じ（同じ動き）",
     "where": "src/server/room/workflow/room-machine.ts:70:5 boards.set(song, board); -> ;"
@@ -262,6 +266,10 @@
   "dcydu1m2p": {
     "reason": "u フラグを外しても、ASCII だけの式（サロゲートペアや \\p{} を使わない）は同じ文字に当たる。u は lint（require-unicode-regexp）で付けている",
     "where": "src/client/report.ts:118:23 /[?#]/u -> /[?#]/"
+  },
+  "g3fbskubk7": {
+    "reason": "見た印は有るか無いかだけを読む（hasSeen は値を見ない）ので、置く値が空の文字でも同じ動き",
+    "where": "src/client/tutorial.ts:138:35 \"1\" -> \"\""
   },
   "gcxmcet1cl": {
     "reason": "決めていない見た目: 決まった形の山に手で置いた金貨の傾きと高さ（立てかけた金貨の傾きの向き、寝た金貨とチップの沈み）。置くものの種類と数、key、足もとの高さ、チップの傾きの順は test/coin-layout.test.ts で確かめる",
