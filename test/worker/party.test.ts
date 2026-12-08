@@ -126,7 +126,7 @@ async function join(code: string, nickname: string, teamId: string) {
   return result.pass;
 }
 
-/** ルームを作り、たろう（t1）とはなこ（t2）が入ってつなぎ、最初の局面まで受け取った。 */
+/** ルームを作り、たろう（t1）とはなこ（t2）が入ってつなぎ、たろうが司会者モードをオンにした局面まで受け取った。 */
 async function lobby(code: string, settings = DEFAULT_SETTINGS) {
   await createRoom(code, settings);
   const taro = await connect(await join(code, "たろう", "t1"));
@@ -134,7 +134,10 @@ async function lobby(code: string, settings = DEFAULT_SETTINGS) {
   const hanako = await connect(await join(code, "はなこ", "t2"));
   await hanako.next("room.snapshot");
   // はなこが入ったことの知らせ
+  await taro.next("room.snapshot");
+  taro.send({ type: "host.claim", takeover: false });
   const { view } = await taro.next("room.snapshot");
+  await hanako.next("room.snapshot");
   return { taro, hanako, view };
 }
 
@@ -417,6 +420,26 @@ describe("ルーム", () => {
     await hanako.roundTrip();
 
     expect(hanako.arrived).not.toContain("admin.accepted");
+  });
+
+  it("司会者がいるときに別の人がオンにすると、その人にだけ今の司会者を知らせ、その人の操作は断る", async () => {
+    // Arrange
+    const room = await lobby("0045");
+    const { taro, hanako } = room;
+
+    // Act
+    hanako.send({ type: "host.claim", takeover: false });
+    const busy = await hanako.next("host.busy");
+    hanako.send({ type: "admin", expectedVersion: room.view.version, action: { kind: "startGame" } });
+    const rejected = await hanako.next("admin.rejected");
+
+    // Assert
+    expect(busy.hostId).toBe(room.view.hostId);
+    expect(rejected.reason).toBe("notHost");
+
+    await taro.roundTrip();
+
+    expect(taro.arrived).not.toContain("host.busy");
   });
 
   it("置いた賭けは全員に配られる", async () => {
@@ -787,6 +810,8 @@ describe("ルームのログ", () => {
       const taro = await connect(taroPass);
       const { view } = await taro.next("room.snapshot");
       taro.send({ type: "member.update", nickname: "かくれた名前" });
+      await taro.next("room.snapshot");
+      taro.send({ type: "host.claim", takeover: false });
       await taro.next("room.snapshot");
       taro.send({ type: "admin", expectedVersion: view.version, action: { kind: "startGame" } });
       await taro.next("admin.accepted");

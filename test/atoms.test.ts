@@ -64,7 +64,8 @@ describe("つないだとき", () => {
     expect(store.get(atoms.screen)).toBe("board");
     expect(store.get(atoms.myTeam)?.id).toBe("t1");
     expect(store.get(atoms.table)).toMatchObject({ demo: false, open: true });
-    expect(store.get(atoms.hostMode)).toBe(false);
+    // アリスはルームの司会者
+    expect(store.get(atoms.hostMode)).toBe(true);
     expect(store.get(atoms.data)).toEqual(datasets.map((each) => withoutAnswers(each)));
   });
 
@@ -1189,18 +1190,25 @@ describe("司会者の操作", () => {
     const { room, network, alice } = lockedTerminal();
     alice.store.set(atoms.requestAdmin, { kind: "abort" });
 
-    // Act
+    // Act: ボブが司会者を代わって進めた
+    network.send(room.bob, { type: "host.claim", takeover: true });
     network.go(room.bob, { kind: "reveal" });
 
     // Assert
     expect(alice.store.get(atoms.adminBusy)).toBe(true);
   });
 
-  /** アリスが送った操作より先に、ボブが局面を進めた。アリスの操作は古い版で断られる。 */
+  /**
+   * アリスが送った操作より先に、ボブが司会者を代わって局面を進め、アリスがまた司会者に戻った。
+   * アリスの操作は古い版で断られる。
+   */
   function overtaken() {
     const terminal = lockedTerminal();
+    const { network, room } = terminal;
     terminal.alice.store.set(atoms.requestAdmin, { kind: "abort" });
-    terminal.network.go(terminal.room.bob, { kind: "reveal" });
+    network.send(room.bob, { type: "host.claim", takeover: true });
+    network.go(room.bob, { kind: "reveal" });
+    network.send(room.alice, { type: "host.claim", takeover: true });
     return terminal;
   }
 
@@ -1263,7 +1271,8 @@ describe("司会者の操作", () => {
     const { room, network, alice } = lockedTerminal();
     alice.store.set(atoms.requestAdmin, { kind: "reveal" });
 
-    // Act
+    // Act: ボブが司会者を代わって進めた
+    network.send(room.bob, { type: "host.claim", takeover: true });
     network.go(room.bob, { kind: "reveal" });
 
     // Assert
@@ -2380,5 +2389,188 @@ describe("カードの山（cardPile）", () => {
     // Assert
     expect(alice.store.get(atoms.cardPile("a-tears")).total).toBe(100);
     expect(alice.store.get(atoms.cardPile("a-summer"))).toBe(before);
+  });
+});
+
+describe("司会者モード", () => {
+  /** アリス（司会者）とボブの端末をつないだロビー。 */
+  function lobbyTerminals() {
+    const room = lobbyRoom();
+    const network = new FakeNetwork(room);
+    return { room, network, alice: network.connect(room.alice), bob: network.connect(room.bob) };
+  }
+
+  it("司会者モードは、ルームの司会者が自分のときだけオンで、司会者の名前を読める", () => {
+    // Arrange
+    const { alice, bob } = lobbyTerminals();
+
+    // Act
+    const modes = [alice.store.get(atoms.hostMode), bob.store.get(atoms.hostMode)];
+
+    // Assert
+    expect(modes).toEqual([true, false]);
+    expect(bob.store.get(atoms.host)?.nickname).toBe("アリス");
+  });
+
+  it("ほかの人がオンのときにオンにすると、代わるかを聞く印が立ち、まだ代わらない", () => {
+    // Arrange
+    const { alice, bob } = lobbyTerminals();
+
+    // Act
+    bob.store.set(atoms.setHostMode, true);
+    bob.flush();
+
+    // Assert
+    expect(bob.sent.at(-1)).toEqual({ type: "host.claim", takeover: false });
+    expect(bob.store.get(atoms.hostBusy)).toEqual({ hostId: alice.memberId });
+    expect(bob.store.get(atoms.hostMode)).toBe(false);
+    expect(alice.store.get(atoms.hostMode)).toBe(true);
+  });
+
+  it("代わると、自分がオンになり、前の司会者の端末ではオフになる", () => {
+    // Arrange
+    const { alice, bob } = lobbyTerminals();
+    bob.store.set(atoms.setHostMode, true);
+    bob.flush();
+
+    // Act
+    bob.store.set(atoms.takeOverHost);
+    bob.flush();
+
+    // Assert
+    expect(bob.sent.at(-1)).toEqual({ type: "host.claim", takeover: true });
+    expect(bob.store.get(atoms.hostBusy)).toBeNull();
+    expect(bob.store.get(atoms.hostMode)).toBe(true);
+    expect(alice.store.get(atoms.hostMode)).toBe(false);
+  });
+
+  it("代わるのをやめると、何も送らずに印を下ろす", () => {
+    // Arrange
+    const { bob } = lobbyTerminals();
+    bob.store.set(atoms.setHostMode, true);
+    bob.flush();
+    const sent = bob.sent.length;
+
+    // Act
+    bob.store.set(atoms.cancelTakeOver);
+
+    // Assert
+    expect(bob.store.get(atoms.hostBusy)).toBeNull();
+    expect(bob.sent).toHaveLength(sent);
+  });
+
+  it("オフにすると、ルームの司会者がいなくなる", () => {
+    // Arrange
+    const { alice, bob } = lobbyTerminals();
+
+    // Act
+    alice.store.set(atoms.setHostMode, false);
+    alice.flush();
+
+    // Assert
+    expect(alice.sent.at(-1)).toEqual({ type: "host.release" });
+    expect(alice.store.get(atoms.hostMode)).toBe(false);
+    expect(bob.store.get(atoms.host)).toBeNull();
+  });
+
+  it("送った操作より先に司会者が代わっていたら、代わったことを知らせて返事待ちを終える", () => {
+    // Arrange
+    const { network, room, alice } = lobbyTerminals();
+    alice.store.set(atoms.requestAdmin, { kind: "addTeam" });
+    network.send(room.bob, { type: "host.claim", takeover: true });
+
+    // Act
+    alice.flush();
+
+    // Assert
+    expect(alice.store.get(atoms.notice)?.text).toBe("司会者モードがほかの人に代わりました");
+    expect(alice.store.get(atoms.adminBusy)).toBe(false);
+  });
+
+  it("チームに入っていない人は、自分のチームがない", () => {
+    // Arrange
+    const { room, network } = lobbyTerminals();
+    const mc = joinAs(room.core, "司会", null);
+
+    // Act
+    const terminal = network.connect(mc);
+
+    // Assert
+    expect(terminal.store.get(atoms.myTeam)).toBeNull();
+    expect(terminal.store.get(atoms.myTeamId)).toBeUndefined();
+  });
+
+  it("チームに入っていない人は、ロビーでチームとは別の欄に並ぶ", () => {
+    // Arrange
+    const room = lobbyRoom();
+    const mc = joinAs(room.core, "司会", null);
+
+    // Act
+    const alice = new FakeNetwork(room).connect(room.alice);
+
+    // Assert
+    expect(alice.store.get(atoms.teamlessMembers).map((member) => member.id)).toEqual([mc]);
+    expect(alice.store.get(atoms.teamless)).toBe(false);
+  });
+
+  it("チームに入っていない人は、受付中でも賭けられない", () => {
+    // Arrange
+    const room = lobbyRoom();
+    const mc = joinAs(room.core, "司会", null);
+    room.go({ kind: "startGame" });
+    room.go({ kind: "changeArtist", artistId: "artist-a" });
+    room.go({ kind: "showTitle", songId: "a1" });
+    room.go({ kind: "betStart" });
+    const network = new FakeNetwork(room);
+
+    // Act
+    const [terminal, alice] = [network.connect(mc), network.connect(room.alice)];
+
+    // Assert
+    expect(terminal.store.get(atoms.teamless)).toBe(true);
+    expect(terminal.store.get(atoms.canBet)).toBe(false);
+    expect(alice.store.get(atoms.canBet)).toBe(true);
+  });
+});
+
+describe("チームを減らす", () => {
+  it("下限より多く、最後のチームにだれもいなければ減らせる", () => {
+    // Arrange
+    const room = lobbyRoom();
+    const alice = new FakeNetwork(room).connect(room.alice);
+
+    // Act
+    const removable = alice.store.get(atoms.canRemoveTeam);
+
+    // Assert
+    expect(alice.store.get(atoms.teamIds)).toEqual(["t1", "t2", "t3"]);
+    expect(removable).toBe(true);
+  });
+
+  it("下限（2チーム）では減らせない", () => {
+    // Arrange
+    const room = lobbyRoom();
+    room.go({ kind: "removeTeam" });
+    const alice = new FakeNetwork(room).connect(room.alice);
+
+    // Act
+    const removable = alice.store.get(atoms.canRemoveTeam);
+
+    // Assert
+    expect(alice.store.get(atoms.teamIds)).toEqual(["t1", "t2"]);
+    expect(removable).toBe(false);
+  });
+
+  it("最後のチームにだれかいれば減らせない", () => {
+    // Arrange
+    const room = lobbyRoom();
+    joinAs(room.core, "キャロル", "t3");
+    const alice = new FakeNetwork(room).connect(room.alice);
+
+    // Act
+    const removable = alice.store.get(atoms.canRemoveTeam);
+
+    // Assert
+    expect(removable).toBe(false);
   });
 });

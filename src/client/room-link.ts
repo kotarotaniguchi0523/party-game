@@ -204,6 +204,7 @@ const SERVER_TYPES: Record<ServerMessage["type"], true> = {
   "bet.rejected": true,
   "admin.accepted": true,
   "admin.rejected": true,
+  "host.busy": true,
 };
 
 /**

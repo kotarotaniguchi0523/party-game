@@ -33,6 +33,8 @@ export type RoomState = {
   tokens: Readonly<Record<string, string>>;
   /** 司会者の操作の版番号（RoomView.version）。 */
   version: number;
+  /** いま司会者モードをオンにしているメンバー（ルームに1人だけ）。誰もいなければ null。 */
+  host: string | null;
 };
 
 /**
@@ -68,6 +70,7 @@ export const createRoom = (datasets: readonly Dataset[], init: { code: string; s
   demo: null,
   tokens: {},
   version: 0,
+  host: null,
 });
 
 /** 最後に書いた状態 `written` から変わったか。変わっていなければ書かなくてよい（書き込みは無料枠で数える）。 */
@@ -76,7 +79,8 @@ export const isDirty = (written: RoomState | null, state: RoomState): boolean =>
   state.room !== written.room ||
   state.demo !== written.demo ||
   state.tokens !== written.tokens ||
-  state.version !== written.version;
+  state.version !== written.version ||
+  state.host !== written.host;
 
 /**
  * 締切時刻 + 猶予を過ぎていれば締める（過ぎたかは機械が `now` で決める）。アラームからも呼び、操作はすべてこれを通ってから処理する。
@@ -114,13 +118,17 @@ function handle(state: RoomState, memberId: string, message: ClientMessage, ctx:
       return memberUpdate(state, memberId, message, ctx);
     case "admin":
       return admin(state, memberId, message.expectedVersion, message.action, ctx);
+    case "host.claim":
+      return claimHost(state, memberId, message.takeover, ctx);
+    case "host.release":
+      return releaseHost(state, memberId, ctx);
   }
 }
 
 /** 参加する。ニックネームは入口（サーバー関数の検査）で整えてある。 */
 export function join(
   state: RoomState,
-  input: { nickname: string; teamId: string },
+  input: { nickname: string; teamId: string | null },
   ctx: Ctx,
 ): (Decision & { pass: Pass }) | { error: "started" | "full" | "invalid" } {
   // 受け付けるかは ID によらない。断るときに ID を使わないよう、ID を作る前に確かめる
@@ -151,6 +159,10 @@ export function refuse(state: RoomState, memberId: string, message: ClientMessag
       return [{ to, message: snapshotOf(state, ctx) }];
     case "admin":
       return [{ to, message: adminRejected(state.version, "invalid") }];
+    // 司会者のオン・オフは、今の状態で戻させる
+    case "host.claim":
+    case "host.release":
+      return [{ to, message: snapshotOf(state, ctx) }];
   }
 }
 
@@ -170,6 +182,8 @@ function bet(
   const inDemo = demo !== null;
   const before = (demo ?? room).context;
   const { teamId } = room.context.members.find((member) => member.id === memberId)!;
+  // どのチームにも入っていない人（司会だけの人）は賭けられない
+  if (teamId === null) return reply(rejected(message.opId, "invalid"));
   // 同じ操作番号の操作（置いたチップか取り消し）をもう受け付けていたら、やり直さずに同じ結果を送った端末にだけ返す。
   // ほかの端末の操作と同じ番号は断る
   const done = doneOp(before, message.opId);
@@ -218,11 +232,34 @@ function admin(state: RoomState, memberId: string, expectedVersion: number, acti
     state,
     out: [{ to: { memberId }, message: adminRejected(state.version, reason) }],
   });
+  // 司会者はルームに1人だけ。いまの司会者でない人の操作は、版番号より先に断る
+  if (state.host !== memberId) return reject("notHost");
   if (expectedVersion !== state.version) return reject("stale");
   const next = adminStep(state, action, ctx);
   if (next === null) return reject("invalid");
   // 送った人が次の操作を送れるよう、結果の局面のあとに受け付けたことを返す
   return { state: next, out: [...broadcast(next, ctx), { to: { memberId }, message: { type: "admin.accepted" } }] };
+}
+
+/**
+ * 司会者モードをオンにする。誰もオンにしていないか、もう自分なら受け付ける。ほかの人がオンにしていれば、
+ * `takeover`（代わると確かめた）のときだけ代わり、そうでなければ送った人にだけ、いまの司会者を知らせる。
+ */
+function claimHost(state: RoomState, memberId: string, takeover: boolean, ctx: Ctx): Step {
+  const member = state.room.context.members.some((each) => each.id === memberId);
+  if (!member || state.host === memberId) return { state, out: [] };
+  if (state.host !== null && !takeover) {
+    return { state, out: [{ to: { memberId }, message: { type: "host.busy", hostId: state.host } }] };
+  }
+  const next = { ...state, host: memberId };
+  return { state: next, out: broadcast(next, ctx) };
+}
+
+/** 司会者モードをオフにする。自分がオンにしているときだけ。 */
+function releaseHost(state: RoomState, memberId: string, ctx: Ctx): Step {
+  if (state.host !== memberId) return { state, out: [] };
+  const next = { ...state, host: null };
+  return { state: next, out: broadcast(next, ctx) };
 }
 
 /** 司会者の操作を通した次の状態。受け付けなければ null。 */

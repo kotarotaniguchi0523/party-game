@@ -96,6 +96,7 @@ export function viewOf(teamCount: number, phase: "lobby" | "betting" | "locked" 
     settings: { initialCoins: 1500, songCount: 10, betSeconds: 30 },
     teams,
     members: membersOf(teams),
+    hostId: null,
     artistId: null,
     songId: null,
     played: 0,
@@ -145,6 +146,7 @@ export type FakeRoom = { push: (next: RoomView) => Promise<void> };
  */
 export async function serveRoom(page: Page, view: RoomView): Promise<FakeRoom> {
   const connected = Promise.withResolvers<(message: ServerMessage) => void>();
+  let current = view;
   await page.addInitScript(
     ([key, pass]) => localStorage.setItem(key!, pass!),
     [`party-game:pass:${CODE}`, JSON.stringify(PASS)],
@@ -152,14 +154,25 @@ export async function serveRoom(page: Page, view: RoomView): Promise<FakeRoom> {
   await page.routeWebSocket(/\/parties\/room\//u, (socket) => {
     const send = (message: ServerMessage) => socket.send(JSON.stringify(message));
     socket.onMessage((message) => {
-      if (message === "ping") socket.send("pong");
+      if (message === "ping") {
+        socket.send("pong");
+        return;
+      }
+      // 司会者モードのオンとオフだけは受け、いまの局面の司会者を変えて送り直す
+      const sent = JSON.parse(String(message)) as { type?: string };
+      if (sent.type === "host.claim" || sent.type === "host.release") {
+        current = { ...current, hostId: sent.type === "host.claim" ? PASS.memberId : null };
+        send({ type: "room.snapshot", serverNow: Date.now(), view: current });
+      }
     });
     send({ type: "room.data", datasets: [DATASET] });
     send({ type: "room.snapshot", serverNow: Date.now(), view });
     connected.resolve(send);
   });
   return {
-    push: async (next: RoomView) =>
-      (await connected.promise)({ type: "room.snapshot", serverNow: Date.now(), view: next }),
+    push: async (next: RoomView) => {
+      current = next;
+      (await connected.promise)({ type: "room.snapshot", serverNow: Date.now(), view: next });
+    },
   };
 }

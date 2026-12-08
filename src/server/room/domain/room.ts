@@ -32,14 +32,15 @@ export type BeforeReveal = v.InferOutput<typeof BeforeRevealSchema>;
  * 引数の型は、スキーマの型が自分を参照しないよう、見る項目だけを書く。
  */
 export function keepsRoomRules(
-  context: Ledger & { teams: readonly { id: string }[]; members: readonly { teamId: string }[] },
+  context: Ledger & { teams: readonly { id: string }[]; members: readonly { teamId: string | null }[] },
 ): boolean {
   return (
-    keepsLedgerRules(context) && context.members.every((member) => context.teams.some((t) => t.id === member.teamId))
+    keepsLedgerRules(context) &&
+    context.members.every((member) => member.teamId === null || context.teams.some((t) => t.id === member.teamId))
   );
 }
 
-/** ルームの context。決まり: 台帳の決まり（ledger.ts）と、メンバーはあるチームにいること。 */
+/** ルームの context。決まり: 台帳の決まり（ledger.ts）と、メンバーはあるチームにいるか、どのチームにもいないこと。 */
 export const RoomContextSchema = v.pipe(
   v.object({
     ...LedgerEntries,
@@ -69,7 +70,7 @@ export const team = (index: number): { id: string; name: string } => ({
 });
 
 /** 同じチームに同じ名前があれば後ろに番号を付ける（たろう2）。 */
-export function uniqueName(members: readonly Member[], teamId: string, nickname: string): string {
+export function uniqueName(members: readonly Member[], teamId: string | null, nickname: string): string {
   const taken = new Set(members.filter((member) => member.teamId === teamId).map((member) => member.nickname));
   let name = nickname;
   // 文字（コードポイント）ごとに分けることを Array.from ではっきり書く（文字列の ... は no-misused-spread が止める）

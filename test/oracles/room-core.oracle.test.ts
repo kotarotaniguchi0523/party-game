@@ -78,16 +78,16 @@ const build =
   });
 
 const constructed = [
-  // 締切 + 猶予を過ぎるまで時計を進めてから（9つ目の操作のあと）戻し、チップを置く
+  // 締切 + 猶予を過ぎるまで時計を進めてから（10個目の操作のあと。開始の前に司会者モードをオンにする1つを含む）戻し、チップを置く
   {
     name: "締切を過ぎてから戻す",
     enters: ["締切を過ぎて戻す"],
-    build: build(1, 9, OPENING, BETS, [intent("tick", 0, 4), intent("place", 0, 0, 0), intent("alarm")]),
+    build: build(1, 10, OPENING, BETS, [intent("tick", 0, 4), intent("place", 0, 0, 0), intent("alarm")]),
   },
   {
     name: "受付中に戻して続ける",
     enters: ["保存して戻す", "書かない操作"],
-    build: build(1, 7, OPENING, BETS, [intent("resend", 0, 0, 1), intent("undo", 0, 0, 0, true)]),
+    build: build(1, 8, OPENING, BETS, [intent("resend", 0, 0, 1), intent("undo", 0, 0, 0, true)]),
   },
   {
     name: "ロビーで戻して参加",

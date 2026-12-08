@@ -46,7 +46,7 @@ import { differs, oracleProperty, pass } from "@tanstack/oracles";
 import type { Observation } from "@tanstack/oracles";
 import type { RoomView } from "../../src/shared/protocol";
 import { BETS, expectedOf, historyArb, intent, KINDS, OPENING, resolve, Room } from "./room-model";
-import type { Expected, History, Intent, Msg, Plan, ViewProjection } from "./room-model";
+import type { Expected, History, Intent, Msg, Plan, Step, ViewProjection } from "./room-model";
 
 const MAX_INTENTS = 40;
 
@@ -226,10 +226,10 @@ export const constructed = [
     ]),
   },
   {
-    // チームは8つまで。足し続けても8つで止まる
+    // チームは5つまで。足し続けても5つで止まる
     name: "チームを上限まで足す",
     enters: ["チームの上限"],
-    build: build(1, [intent("go"), ...Array.from({ length: 7 }, () => intent("admin", 0, 1))]),
+    build: build(1, [intent("go"), ...Array.from({ length: 3 }, () => intent("admin", 0, 1))]),
   },
   {
     // 歌手C の2曲で、同じオッズのワードに同じ額を当てる（同じ値なら先の曲）
@@ -273,6 +273,32 @@ export const constructed = [
     enters: ["戻して締める"],
     build: build(1, OPENING, BETS, [intent("tick", 0, 4), intent("restore"), intent("place", 0, 0, 0)]),
   },
+  {
+    // チームは2つまで減らせる。減らし続けても2つで止まる（12/8 決定）
+    name: "チームを下限まで減らす",
+    enters: ["チームを減らす", "チームの下限"],
+    build: build(1, [intent("go"), ...Array.from({ length: 3 }, () => intent("admin", 0, 18))]),
+  },
+  {
+    // 司会者はルームに1人だけ。2人目がオンにすると今の司会者を知らされ、代わると前の司会者の操作は断る（12/8 決定）
+    name: "司会者を代わる",
+    enters: ["司会者がいる", "司会者を代わる", "司会者でない人の操作"],
+    build: build(1, [
+      intent("go"),
+      intent("join", 0, 1, 1),
+      intent("host", 0, 0),
+      intent("host", 1, 0),
+      intent("host", 1, 1),
+      intent("admin", 0, 1, 0, true),
+      intent("host", 1, 2),
+    ]),
+  },
+  {
+    // チームに入らずに参加した人（司会だけ）は賭けられず、その人だけでは始められない
+    name: "チームなしで参加",
+    enters: ["チームなしで参加", "チームなしは賭けない"],
+    build: build(1, [intent("join", 0, 0, 9), intent("go", 1), intent("join", 0, 1, 1), ...OPENING.slice(2), BETS[0]!]),
+  },
 ];
 export const states = [
   "置いた",
@@ -304,6 +330,13 @@ export const states = [
   "知らない人",
   "設定を変える",
   "知らない歌手と流せない曲",
+  "チームを減らす",
+  "チームの下限",
+  "司会者がいる",
+  "司会者を代わる",
+  "司会者でない人の操作",
+  "チームなしで参加",
+  "チームなしは賭けない",
 ];
 
 // ---- Act: 本物の RoomCore に流す ----
@@ -327,6 +360,38 @@ const stepsOf = (trace: readonly Observation[]) =>
 type BetKind = "place" | "undo";
 /** 送った端末にだけ返した受付の知らせ（送り直し）の、操作ごとの局面の名前。 */
 const RESENT: Record<BetKind, string> = { place: "送り直し", undo: "取り消しの送り直し" };
+
+/** チームの増減、司会者、チームなしの人（12/8 決定）で入った局面を `reached` に足す。 */
+function reachedHostAndTeams(
+  action: Step,
+  prev: ViewProjection | undefined,
+  obs: Observed,
+  reached: Set<string>,
+): void {
+  if (action.t === "admin" && action.action.kind === "removeTeam" && prev) {
+    if (obs.view.teams.length < prev.teams.length) reached.add("チームを減らす");
+    if (prev.teams.length === 2 && obs.view.teams.length === 2) reached.add("チームの下限");
+  }
+  if (obs.out.some((msg) => msg.type === "host.busy")) reached.add("司会者がいる");
+  // ほかの人が司会者だったのを、この人が代わった
+  const before = prev?.hostId ?? null;
+  if (action.t === "host" && before !== null && before !== action.member && obs.view.hostId === action.member) {
+    reached.add("司会者を代わる");
+  }
+  if (obs.out.some((msg) => msg.type === "admin.rejected" && msg.reason === "notHost")) {
+    reached.add("司会者でない人の操作");
+  }
+  if (action.t === "join" && action.team === null && obs.view.members.at(-1)?.teamId === null) {
+    reached.add("チームなしで参加");
+  }
+  if (
+    action.t === "place" &&
+    obs.view.members[action.member]?.teamId === null &&
+    obs.out.some((msg) => msg.type === "bet.rejected")
+  ) {
+    reached.add("チームなしは賭けない");
+  }
+}
 
 /** 履歴が入った局面。本物の出力（trace）から決める。 */
 export function reachedOf(plan: Plan, trace: readonly Observation[]): string[] {
@@ -420,11 +485,12 @@ export function reachedOf(plan: Plan, trace: readonly Observation[]): string[] {
     if (
       action.t === "admin" &&
       action.action.kind === "addTeam" &&
-      prev?.teams.length === 8 &&
-      obs.view.teams.length === 8
+      prev?.teams.length === 5 &&
+      obs.view.teams.length === 5
     ) {
       reached.add("チームの上限");
     }
+    reachedHostAndTeams(action, prev, obs, reached);
     if (
       action.t === "admin" &&
       action.action.kind === "updateSettings" &&

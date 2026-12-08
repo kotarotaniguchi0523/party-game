@@ -16,7 +16,7 @@ import { DEMO_DATASET, DEMO_SONG } from "../shared/demo";
 import { ranking as rank, settleRound } from "../shared/payout";
 import { isDemoStage } from "../shared/protocol";
 import type { AdminAction, Bet, BetOp, ClientMessage, Phase, RoomView, ServerMessage, Stage } from "../shared/protocol";
-import { CHIPS } from "../shared/rules";
+import { CHIPS, MIN_TEAMS } from "../shared/rules";
 import type { Chip } from "../shared/rules";
 
 /** 設計の 6.3。参加証を持ってルームの画面に入ったあとの状態だけを持つ。 */
@@ -111,8 +111,10 @@ export const connection = atom<Connection>("connecting");
 export const selectedChip = atom<Chip>(CHIPS[0]);
 /** 送ったが、まだ返事が来ていない操作（trackPending で書き換える）。 */
 export const pendingOps = atomWithReducer<readonly PendingOp[], PendingEvent>([], trackPending);
-/** 司会者モード。この端末だけのもので、サーバーには伝えない。 */
-export const hostMode = atom(false);
+/**
+ * 司会者モードをオンにしようとしたら、ほかの人（`hostId`）がオンにしていた。代わるかを聞いているあいだだけある。
+ */
+export const hostBusy = atom<{ hostId: string } | null>(null);
 /** 司会者の操作（adminFlow で書き換える）。確認ダイアログ、返事待ち、送れるかはここから出す。 */
 const adminRequest = atomWithReducer<AdminRequest, AdminEvent>(IDLE, adminFlow);
 /** 画面の上に短く出す知らせ。同じ文でも出し直せるよう番号を付ける。 */
@@ -159,8 +161,14 @@ export const deadline = field("deadline");
 export const final = field("final");
 /** 設定の曲数。 */
 export const songCount = atom((get) => get(settings)?.songCount);
-/** メンバーが1人もいない（開始できない）。 */
-export const noMembers = atom((get) => (get(members)?.length ?? 0) === 0);
+/** チームに入っているメンバーが1人もいない（開始できない。司会だけの人では遊べない）。 */
+export const noMembers = atom((get) => !(get(members) ?? []).some((member) => member.teamId !== null));
+/** いま司会者モードをオンにしているメンバー（ルームに1人だけ）。 */
+export const hostId = atom((get) => get(snapshot)?.hostId ?? null);
+/** この端末が司会者モードか。オン・オフはサーバーが持ち、ルームに1人だけ（つなぎ直してもオンのまま）。 */
+export const hostMode = atom((get) => get(hostId) !== null && get(hostId) === get(myId));
+/** いまの司会者（自分のほかに司会者がいれば、その人）。 */
+export const host = atom((get) => get(members)?.find((member) => member.id === get(hostId)) ?? null);
 /** 開示した曲の正解ワード。revealed のときだけ。 */
 const answers = field("answers");
 /** いまの局面。デモを開いているあいだはデモの局面（practicing、practiceRevealed）。 */
@@ -241,8 +249,8 @@ export const teamIds = selectAtom(
 );
 
 export const me = atom((get) => get(members)?.find((member) => member.id === get(myId)) ?? null);
-/** 自分のチームの ID。メンバーでなければ undefined。ニックネームが変わっても変わらない。 */
-export const myTeamId = atom((get) => get(me)?.teamId);
+/** 自分のチームの ID。メンバーでないか、どのチームにも入っていなければ undefined。ニックネームが変わっても変わらない。 */
+export const myTeamId = atom((get) => get(me)?.teamId ?? undefined);
 export const myTeam = atom((get) => get(teams).find((team) => team.id === get(myTeamId)) ?? null);
 /**
  * 順位表。メンバーのいないチームは載せない。`color` はチームの色の番号（全チームの並び順）、`mine` は自チームの行。
@@ -267,6 +275,13 @@ export const winners = atom((get) => get(ranking).filter((entry) => entry.rank =
 export const teamMembers = atomFamily((teamId: string) =>
   atom((get) => (get(members) ?? []).filter((member) => member.teamId === teamId)),
 );
+/** 最後のチームを外せるか。下限より多く、最後のチームにだれもいないとき（サーバーも同じ条件で断る）。 */
+export const canRemoveTeam = atom((get) => {
+  const ids = get(teamIds);
+  return ids.length > MIN_TEAMS && get(teamMembers(ids.at(-1)!)).length === 0;
+});
+/** どのチームにも入っていないメンバー（参加した順）。ロビーで別の欄に並べる。 */
+export const teamlessMembers = atom((get) => (get(members) ?? []).filter((member) => member.teamId === null));
 
 /**
  * 最終結果の最高配当を、ワードごとにまとめたもの。同点のチームはみな、サーバーが送った並び（ワードはデータセットの並び、
@@ -309,7 +324,9 @@ export const spendable = atom((get) => {
 
 /** つながっていて、操作を送れる。 */
 export const live = atom((get) => get(connection) === "live");
-export const canBet = atom((get) => get(live) && get(table).open && get(me) !== null);
+/** どのチームにも入っていないメンバー（司会だけをする人）。賭けはできない。 */
+export const teamless = atom((get) => get(me)?.teamId === null);
+export const canBet = atom((get) => get(live) && get(table).open && get(myTeamId) !== undefined);
 /** 確認ダイアログで聞いている操作。 */
 export const confirm = atom((get) => {
   const request = get(adminRequest);
@@ -525,6 +542,7 @@ const BET_REJECTED = {
 const ADMIN_REJECTED = {
   stale: "ほかの人が先に進めました",
   invalid: "いまはその操作ができません",
+  notHost: "司会者モードがほかの人に代わりました",
 } as const;
 
 /**
@@ -611,6 +629,9 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
         set(notify, ADMIN_REJECTED[message.reason]);
       }
       break;
+    case "host.busy":
+      set(hostBusy, { hostId: message.hostId });
+      break;
   }
 });
 
@@ -639,10 +660,26 @@ export const undoLast = atom(null, (get, set) => {
   return target;
 });
 
-/** ロビーでニックネームやチームを変える。 */
-export const updateMember = atom(null, (get, _set, change: { nickname?: string; teamId?: string }) =>
+/** ロビーでニックネームやチームを変える。チームの null は、どのチームにも入らない。 */
+export const updateMember = atom(null, (get, _set, change: { nickname?: string; teamId?: string | null }) =>
   get(outbox).post({ type: "member.update", ...change }),
 );
+
+/**
+ * 司会者モードをオン・オフする。オンにしたとき、ほかの人がオンにしていれば、サーバーが `host.busy` で知らせてくる
+ * （`hostBusy` が立つ）。`takeover` で送り直すと、その人から代わる。
+ */
+export const setHostMode = atom(null, (get, set, on: boolean) => {
+  set(hostBusy, null);
+  get(outbox).post(on ? { type: "host.claim", takeover: false } : { type: "host.release" });
+});
+/** 司会者を代わる（`hostBusy` で聞いたあと）。 */
+export const takeOverHost = atom(null, (get, set) => {
+  set(hostBusy, null);
+  get(outbox).post({ type: "host.claim", takeover: true });
+});
+/** 代わるのをやめる。 */
+export const cancelTakeOver = atom(null, (_get, set) => set(hostBusy, null));
 
 /**
  * 司会者の操作を送る。版番号を付けるので、2人が同時に押しても片方だけが通る。

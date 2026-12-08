@@ -25,8 +25,15 @@ export type Phase = v.InferOutput<typeof PhaseSchema>;
 export const TeamSchema = v.object({ id: IdSchema, name: v.string() });
 /** `coins` はいま使える残高（賭けた分はもう引いてある）。 */
 export type Team = v.InferOutput<typeof TeamSchema> & { coins: number };
-/** メンバー1人が端末1台。ニックネームの文字数は入口（NicknameSchema）で確かめてあるので、ここでは空でないことだけ。 */
-export const MemberSchema = v.object({ id: IdSchema, nickname: v.pipe(v.string(), v.minLength(1)), teamId: IdSchema });
+/**
+ * メンバー1人が端末1台。ニックネームの文字数は入口（NicknameSchema）で確かめてあるので、ここでは空でないことだけ。
+ * `teamId` が null のメンバーはどのチームにも入らない（司会だけをする人）。賭けはできない。
+ */
+export const MemberSchema = v.object({
+  id: IdSchema,
+  nickname: v.pipe(v.string(), v.minLength(1)),
+  teamId: v.nullable(IdSchema),
+});
 export type Member = v.InferOutput<typeof MemberSchema>;
 /** チップ1枚。 */
 export const BetSchema = v.object({
@@ -90,6 +97,8 @@ export type RoomView = {
   final: FinalStats | null;
   /** デモを開いているあいだだけ。下にある本番の局面は変わらない。 */
   demo: DemoView | null;
+  /** いま司会者モードをオンにしているメンバー。ルームに1人だけ。誰もいなければ null。 */
+  hostId: string | null;
 };
 
 /** 参加証が合わない、またはルームがなくなったときの WebSocket の close コード。端末はつなぎ直さない。 */
@@ -98,7 +107,8 @@ export const CLOSE_REFUSED = 4001;
 /** 受け付けた賭けの操作: チップを置いた（置いたチップ）か、外した（取り消しの操作番号と、外したチップの操作番号）。 */
 export type BetOp = { kind: "place"; bet: Bet } | { kind: "undo"; opId: string; target: string };
 export type BetRejectReason = "insufficient" | "closed" | "notYours" | "invalid";
-export type AdminRejectReason = "stale" | "invalid";
+/** `notHost` は、送った人がいまの司会者でない（司会者はルームに1人だけ）。 */
+export type AdminRejectReason = "stale" | "invalid" | "notHost";
 
 export type ServerMessage =
   /** ルームが使うデータセット（答えは抜いてある）。つないだときに、最初の局面より先に送る。 */
@@ -108,7 +118,9 @@ export type ServerMessage =
   | { type: "bet.rejected"; opId: string; reason: BetRejectReason }
   /** 司会者の操作を受け付けた。結果は全員への局面で届くので、送った人にだけ「待たなくてよい」と知らせる。 */
   | { type: "admin.accepted" }
-  | { type: "admin.rejected"; version: number; reason: AdminRejectReason };
+  | { type: "admin.rejected"; version: number; reason: AdminRejectReason }
+  /** 司会者モードをオンにしようとしたが、ほかの人（`hostId`）がオンにしている。代わるなら takeover を付けて送り直す。 */
+  | { type: "host.busy"; hostId: string };
 
 /** 参加証。端末の localStorage に置き、つなぎ直しに使う。 */
 export const PassSchema = v.object({ code: RoomCodeSchema, memberId: IdSchema, token: IdSchema });
@@ -120,6 +132,7 @@ const kind = <const K extends string, E extends v.ObjectEntries = {}>(name: K, e
 const AdminActionSchema = v.variant("kind", [
   kind("updateSettings", { settings: v.partial(SettingsSchema) }),
   kind("addTeam"),
+  kind("removeTeam"),
   kind("startGame"),
   kind("changeArtist", { artistId: IdSchema }),
   kind("showTitle", { songId: IdSchema }),
@@ -145,13 +158,23 @@ export const ClientMessageSchema = v.variant("type", [
   v.object({
     type: v.literal("member.update"),
     nickname: v.optional(NicknameSchema),
-    teamId: v.optional(IdSchema),
+    /** null はどのチームにも入らない。 */
+    teamId: v.optional(v.nullable(IdSchema)),
   }),
   v.object({ type: v.literal("admin"), expectedVersion: v.number(), action: AdminActionSchema }),
+  /** 司会者モードをオンにする。ほかの人がオンなら、`takeover` のときだけ代わる。 */
+  v.object({ type: v.literal("host.claim"), takeover: v.boolean() }),
+  /** 司会者モードをオフにする。 */
+  v.object({ type: v.literal("host.release") }),
 ]);
 export type ClientMessage = v.InferOutput<typeof ClientMessageSchema>;
 
-export const JoinRoomInputSchema = v.object({ code: RoomCodeSchema, nickname: NicknameSchema, teamId: IdSchema });
+/** `teamId` が null なら、どのチームにも入らずに参加する（司会だけをする人）。 */
+export const JoinRoomInputSchema = v.object({
+  code: RoomCodeSchema,
+  nickname: NicknameSchema,
+  teamId: v.nullable(IdSchema),
+});
 
 export type RoomPeek = { phase: Phase; teams: { id: string; name: string; memberCount: number }[] };
 export type JoinRoomResult = { pass: Pass } | { error: "notFound" | "started" | "full" | "invalid" };

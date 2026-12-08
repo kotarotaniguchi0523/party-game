@@ -38,10 +38,22 @@ export function createRoom(settings: Settings = DEFAULT_SETTINGS, sets: readonly
   return { core, deps, clock };
 }
 
-export function joinAs(core: RoomCore, nickname: string, teamId: string): string {
+export function joinAs(core: RoomCore, nickname: string, teamId: string | null): string {
   const joined = core.join({ nickname, teamId });
   if ("error" in joined) throw new Error(`join failed: ${joined.error}`);
   return joined.pass.memberId;
+}
+
+/** `memberId` が司会者モードをオンにする（ほかの人がオンなら代わる）。司会者の操作はこのあとに送る。 */
+export function claimHost(core: RoomCore, memberId: string): Outgoing[] {
+  return core.handle(memberId, { type: "host.claim", takeover: true });
+}
+
+/** ルームに入って司会者モードをオンにする。返すのはメンバー ID。 */
+export function joinAsHost(core: RoomCore, nickname: string, teamId: string | null): string {
+  const id = joinAs(core, nickname, teamId);
+  claimHost(core, id);
+  return id;
 }
 
 /** いまの版番号を付けた司会者の操作。 */
@@ -91,7 +103,7 @@ export function lock(room: Room): Outgoing[] {
 /** アリス（t1、司会者）とボブ（t2）が入ったロビー。`go` は司会者の操作。 */
 export function lobbyRoom(settings = DEFAULT_SETTINGS, sets: readonly Dataset[] = datasets): SeatedRoom {
   const room = createRoom(settings, sets);
-  const alice = joinAs(room.core, "アリス", "t1");
+  const alice = joinAsHost(room.core, "アリス", "t1");
   const bob = joinAs(room.core, "ボブ", "t2");
   return { ...room, alice, bob, host: alice, go: hostGo(room.core, alice) };
 }

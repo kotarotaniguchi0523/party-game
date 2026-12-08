@@ -1,10 +1,11 @@
-import { useAtom, useAtomValue } from "jotai/react";
+import { useAtomValue, useSetAtom } from "jotai/react";
 import { ViewTransition } from "react";
 import type { CSSProperties, JSX } from "react";
-import { Button, Dialog, DialogTrigger, Popover, Switch } from "react-aria-components";
+import { Button, Dialog, DialogTrigger, Heading, Popover, Switch } from "react-aria-components";
 import * as atoms from "../client/atoms";
 import { isDemoStage } from "../shared/protocol";
 import type { Phase, Stage } from "../shared/protocol";
+import { CenteredDialog } from "./ConfirmDialog";
 import { HostSheet } from "./HostSheet";
 import { formatCoins, teamStyle } from "./team";
 
@@ -102,32 +103,69 @@ function Standings({ demo }: { demo: boolean }) {
 }
 
 function Menu() {
-  const [hostMode, setHostMode] = useAtom(atoms.hostMode);
+  const hostMode = useAtomValue(atoms.hostMode);
+  const setHostMode = useSetAtom(atoms.setHostMode);
+  const host = useAtomValue(atoms.host);
   const me = useAtomValue(atoms.me);
   const myTeam = useAtomValue(atoms.myTeam);
   return (
-    <DialogTrigger>
-      <Button className="menu-button" aria-label="メニュー">
-        <span className="burger" aria-hidden />
-      </Button>
-      <Popover className="menu" placement="bottom end">
-        <Dialog className="menu-dialog" aria-label="メニュー">
-          {me && (
-            <p className="menu-me">
-              {me.nickname}（{myTeam?.name}）
+    <>
+      <DialogTrigger>
+        <Button className="menu-button" aria-label="メニュー">
+          <span className="burger" aria-hidden />
+        </Button>
+        <Popover className="menu" placement="bottom end">
+          <Dialog className="menu-dialog" aria-label="メニュー">
+            {me && (
+              <p className="menu-me">
+                {me.nickname}（{myTeam?.name ?? "チームなし"}）
+              </p>
+            )}
+            <Switch className="switch" isSelected={hostMode} onChange={setHostMode}>
+              <span className="switch-track" aria-hidden>
+                <span className="switch-thumb" />
+              </span>
+              司会者モード
+            </Switch>
+            <p className="menu-note">
+              オンにすると、ゲームを進める操作が「司会」ボタンから出せます。賭けはそのまま続けられます。司会者はルームに1人だけです。
             </p>
-          )}
-          <Switch className="switch" isSelected={hostMode} onChange={setHostMode}>
-            <span className="switch-track" aria-hidden>
-              <span className="switch-thumb" />
-            </span>
-            司会者モード
-          </Switch>
-          <p className="menu-note">
-            オンにすると、ゲームを進める操作が「司会」ボタンから出せます。賭けはそのまま続けられます。
-          </p>
-        </Dialog>
-      </Popover>
-    </DialogTrigger>
+            {host && !hostMode && <p className="menu-note">いまの司会者: {host.nickname}</p>}
+          </Dialog>
+        </Popover>
+      </DialogTrigger>
+      <TakeOverDialog />
+    </>
+  );
+}
+
+/** ほかの人が司会者モードのときにオンにしようとしたら、代わるかを確かめる。 */
+function TakeOverDialog() {
+  const busy = useAtomValue(atoms.hostBusy);
+  const members = useAtomValue(atoms.members);
+  const takeOver = useSetAtom(atoms.takeOverHost);
+  const cancel = useSetAtom(atoms.cancelTakeOver);
+  const name = members?.find((member) => member.id === busy?.hostId)?.nickname ?? "ほかの人";
+  return (
+    <CenteredDialog
+      role="alertdialog"
+      isOpen={busy !== null}
+      onOpenChange={(open) => {
+        if (!open) cancel();
+      }}
+    >
+      <Heading slot="title">司会者を代わりますか？</Heading>
+      <p>
+        いまは{name}さんが司会者モードです。代わると、{name}さんの司会者モードはオフになります。
+      </p>
+      <div className="confirm-buttons">
+        <Button className="button plain" onPress={() => cancel()}>
+          やめる
+        </Button>
+        <Button className="button primary" onPress={() => takeOver()}>
+          代わる
+        </Button>
+      </div>
+    </CenteredDialog>
   );
 }

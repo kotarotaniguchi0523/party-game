@@ -31,6 +31,7 @@ export function viewOf(state: RoomState, datasets: readonly Dataset[]): RoomView
     answers: room.matches("revealed") ? songOf(datasetOf(datasets, context.artistId), context.songId)!.answers : null,
     final: phase === "finished" || phase === "closed" ? finalStats(context.rounds) : null,
     demo: demo && { phase: demo.value, coins: demo.context.coins, bets: demo.context.bets },
+    hostId: state.host,
   };
 }
 
