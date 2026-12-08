@@ -102,7 +102,7 @@ function AddTeam() {
   );
 }
 
-/** 最後のチームを外す。だれもいないチームだけ（入っている人がいれば、先にチームを変えてもらう）。 */
+/** 最後のチームを外す。誰もいないチームだけ（入っている人がいれば、先にチームを変えてもらう）。 */
 function RemoveTeam() {
   const removable = useAtomValue(atoms.canRemoveTeam);
   return (

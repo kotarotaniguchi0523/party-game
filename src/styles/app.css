@@ -2869,24 +2869,22 @@ button {
   text-align: center;
 }
 
-/* いまの司会者。進行のしかたの知らせと同じ場所に、目立たせずに出す */
-.lobby-host {
-  margin: 10px 12px 0;
+/* いまの司会者（進行のしかたの知らせと同じ場所）と、チームなしの欄の見出し。目立たせずに出す */
+.lobby-host,
+.lobby-teamless h2 {
   color: var(--muted);
   font-size: 14px;
   font-weight: 700;
+}
+
+.lobby-host {
+  margin: 10px 12px 0;
   text-align: center;
 }
 
 /* どのチームにも入っていない人（司会だけ）。チームの札とは分けて、地の上に象牙の小札で並べる */
 .lobby-teamless {
   margin: 0 12px 12px;
-}
-
-.lobby-teamless h2 {
-  color: var(--muted);
-  font-size: 14px;
-  font-weight: 700;
 }
 
 .lobby-teamless ul {

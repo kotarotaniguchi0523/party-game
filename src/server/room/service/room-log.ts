@@ -86,7 +86,8 @@ export function logTransitions(log: Log, before: RoomMark, view: RoomView): void
 
 /**
  * `memberId` が送った `message` を断ったなら、その理由を debug で書く（検証だけで出る）。断ったかは、送った人だけへの返事で分かる:
- * 賭けの却下、司会者の操作の却下、今の局面（送った人にだけ局面を返すのは、名前とチームの変更を断って表示を戻させるときだけ）。
+ * 賭けの却下、司会者の操作の却下、ほかの人が司会者のときの `host.busy`、今の局面（送った人にだけ局面を返すのは、
+ * 名前とチームの変更か司会者のオン・オフを、保存できずに断って表示を戻させるときだけ）。
  */
 export function logRejection(log: Log, memberId: string, message: ClientMessage, out: readonly Outgoing[]): void {
   const reply = out.find(({ to }) => to !== "all" && to.memberId === memberId)?.message;
@@ -94,6 +95,8 @@ export function logRejection(log: Log, memberId: string, message: ClientMessage,
     log.debug("room message rejected", { type: message.type, reason: reply.reason });
   } else if (reply?.type === "admin.rejected" && message.type === "admin") {
     log.debug("room message rejected", { type: message.type, action: message.action.kind, reason: reply.reason });
+  } else if (reply?.type === "host.busy") {
+    log.debug("room message rejected", { type: message.type, reason: "busy" });
   } else if (reply?.type === "room.snapshot") {
     log.debug("room message rejected", { type: message.type, reason: "invalid" });
   }

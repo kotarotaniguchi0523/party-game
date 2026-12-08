@@ -386,6 +386,12 @@ describe("断ったメッセージのログ（検証の debug だけ）", () => 
       fields: { type: "admin", action: "addTeam", reason: "notHost" },
     },
     {
+      name: "ほかの人が司会者のときに司会者モードをオンにする",
+      arrange: () => lobbyRoom(),
+      message: () => ({ type: "host.claim", takeover: false }),
+      fields: { type: "host.claim", reason: "busy" },
+    },
+    {
       name: "ないチームへの移動",
       arrange: () => lobbyRoom(),
       message: () => ({ type: "member.update", teamId: "t9" }),

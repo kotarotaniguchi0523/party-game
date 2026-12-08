@@ -4,12 +4,13 @@ import { boardOf, datasetOf, songOf } from "../../../shared/dataset";
 import type { Dataset, Song, Word } from "../../../shared/dataset";
 import { settleRound } from "../../../shared/payout";
 import {
+  canRemoveLastTeam,
   CHIPS,
   DEFAULT_TEAM_COUNT,
   GRACE_MS,
+  hasPlayers,
   MAX_MEMBERS,
   MAX_TEAMS,
-  MIN_TEAMS,
   RESCUE_COINS,
   RoomCodeSchema,
   SettingsSchema,
@@ -176,15 +177,12 @@ export function createRoomMachine(datasets: readonly Dataset[]) {
           },
           // 減らすのは最後のチームだけで、誰も入っていないときだけ（入っている人のチームを勝手に変えない）
           removeTeam: ({ context }) => {
-            const last = context.teams.at(-1)!;
-            if (context.teams.length <= MIN_TEAMS || context.members.some((member) => member.teamId === last.id)) {
-              return;
-            }
+            if (!canRemoveLastTeam(context)) return;
             return { context: { teams: context.teams.slice(0, -1) } };
           },
           // チームに入っている人が1人もいなければ始めない（司会だけの人では遊べない）
           startGame: ({ context }) => {
-            if (!context.members.some((member) => member.teamId !== null)) return;
+            if (!hasPlayers(context.members)) return;
             return {
               target: "waiting",
               context: {
