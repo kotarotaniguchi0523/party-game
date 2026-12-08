@@ -72,7 +72,7 @@ describe("自動で進む", () => {
 
   it("コマの時間が来ると次のコマへ進み、その時刻から測り直す", () => {
     // Act
-    const playback = play({ type: "elapse", now: 6000 });
+    const playback = play({ type: "elapse", step: 0, now: 6000 });
 
     // Assert
     expect(playback.step).toBe(1);
@@ -84,7 +84,7 @@ describe("自動で進む", () => {
     const last = play({ type: "go", step: LAST, now: 0 });
 
     // Act
-    const ended = reducePlayback(last, { type: "elapse", now: 9000 });
+    const ended = reducePlayback(last, { type: "elapse", step: LAST, now: 9000 });
 
     // Assert
     expect(ended.step).toBe(LAST);
@@ -104,7 +104,13 @@ describe("自動で進む", () => {
   it("時間が来るたびに進めると、全部のコマを順に見せて最後のコマで止まる", () => {
     // Act
     const steps = TUTORIAL_STEPS.map(
-      (_, i) => play(...Array.from({ length: i + 1 }, () => ({ type: "elapse", now: 0 }) as const)).step,
+      (_, i) =>
+        play(
+          ...Array.from(
+            { length: i + 1 },
+            (__, done) => ({ type: "elapse", step: Math.min(done, LAST), now: 0 }) as const,
+          ),
+        ).step,
     );
 
     // Assert
@@ -112,10 +118,35 @@ describe("自動で進む", () => {
   });
 });
 
+describe("古いタイマー", () => {
+  it("次へで先に進んでいたら、前のコマのために測っていた時間が来ても、もう1コマ進まない", () => {
+    // Arrange: 2コマ目の時間が来るのと同じときに、次へで3コマ目へ進んだ
+    const next = play({ type: "elapse", step: 0, now: 6000 }, { type: "go", step: 2, now: 11_999 });
+
+    // Act
+    const stale = reducePlayback(next, { type: "elapse", step: 1, now: 12_000 });
+
+    // Assert
+    expect(stale).toBe(next);
+  });
+
+  it("止めたあとに時間が来ても進まず、残りは止めたときのまま", () => {
+    // Arrange: 時間が来る直前に、マウスが乗った
+    const paused = play({ type: "hold", hold: "hover", now: 5999 });
+
+    // Act
+    const stale = reducePlayback(paused, { type: "elapse", step: 0, now: 6000 });
+
+    // Assert
+    expect(stale).toBe(paused);
+    expect(remainingMs(stale, 9000)).toBe(1);
+  });
+});
+
 describe("次へ、戻る", () => {
   it("飛んだコマを頭から見せる", () => {
     // Arrange
-    const playback = play({ type: "elapse", now: 6000 });
+    const playback = play({ type: "elapse", step: 0, now: 6000 });
 
     // Act
     const next = reducePlayback(playback, { type: "go", step: 2, now: 7000 });
@@ -168,7 +199,7 @@ describe("止める", () => {
 
   it("次のコマに進んでから止めても、そのコマで再生した分だけ残りが減る", () => {
     // Arrange: 6秒で次のコマへ進み、1秒再生した
-    const second = play({ type: "elapse", now: 6000 });
+    const second = play({ type: "elapse", step: 0, now: 6000 });
 
     // Act
     const paused = reducePlayback(second, { type: "hold", hold: "user", now: 7000 });
@@ -225,6 +256,29 @@ describe("止める", () => {
     expect(remainingMs(released, 2000)).toBe(msOf(0) - 2000);
   });
 
+  it("コマのタップは、動いていれば止めるボタンと同じに止める", () => {
+    // Act
+    const tapped = play({ type: "tap", now: 1000 });
+
+    // Assert
+    expect(tapped.holds).toEqual(["user"]);
+    expect(remainingMs(tapped, 9000)).toBe(msOf(0) - 1000);
+  });
+
+  it("マウスが乗って止まっているところでタップすると、どの理由も外して動かす", () => {
+    // Arrange
+    const hovered = play({ type: "hold", hold: "hover", now: 1000 });
+
+    // Act
+    const tapped = reducePlayback(hovered, { type: "tap", now: 3000 });
+    const left = reducePlayback(tapped, { type: "release", hold: "hover", now: 4000 });
+
+    // Assert
+    expect(isPaused(tapped)).toBe(false);
+    expect(isPaused(left)).toBe(false);
+    expect(remainingMs(left, 4000)).toBe(msOf(0) - 2000);
+  });
+
   it("入れ替えは、動いていれば止め、止まっていれば動かす", () => {
     // Act
     const paused = play({ type: "toggle", hold: "user", now: 1000 });
@@ -241,7 +295,8 @@ describe("止める", () => {
     const ActionArb = fc.oneof(
       fc.record({ type: fc.constantFrom("hold", "release", "toggle"), hold: fc.constantFrom("user", "hover") }),
       fc.record({ type: fc.constant("go"), step: fc.integer({ min: -2, max: LAST + 2 }) }),
-      fc.record({ type: fc.constant("elapse") }),
+      fc.record({ type: fc.constant("elapse"), step: fc.integer({ min: 0, max: LAST }) }),
+      fc.record({ type: fc.constant("tap") }),
     );
 
     fc.assert(

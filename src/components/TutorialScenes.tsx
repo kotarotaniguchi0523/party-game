@@ -4,6 +4,7 @@ import { playChip, playFanfare, playJingle } from "../client/effects/sound";
 import type { TutorialScene } from "../client/tutorial";
 import { DEMO_DATASET } from "../shared/demo";
 import type { Word } from "../shared/dataset";
+import { payout } from "../shared/payout";
 import { CHIPS, DEFAULT_SETTINGS } from "../shared/rules";
 import { Sparkles } from "./Dressing";
 import { heatOf } from "./heat";
@@ -44,7 +45,7 @@ const HIT_CHIP = 100;
 const MISS_CHIP = 50;
 /** 賭けたあとの残高と、当たりの戻り、開示のあとの残高。 */
 const STAKED = START - HIT_CHIP - MISS_CHIP;
-const PAID = HIT_CHIP * PROMISE.odds;
+const PAID = payout(HIT_CHIP, PROMISE.odds);
 const SETTLED = STAKED + PAID;
 /** 3コマ目のタイマーは、制限時間から数え下ろす（tutorial.css の .tut-countdown。秒はここから渡す）。 */
 const COUNTDOWN = { "--from": LIMIT, "--secs": 7 } as CSSProperties;
@@ -117,8 +118,8 @@ function Stake({ chip, when }: { chip: number; when: number }) {
 const lengthOf = (coins: number) => ({ "--len": formatCoins(coins).length }) as CSSProperties;
 
 /**
- * 4コマ目の自チームとチーム2の札。自チームの残高は、コインが流れ込むあいだ、賭けたあとの額から開示のあとの額へ数え上げる
- * （tutorial.css の .tut-balance。額はここから渡す）。
+ * 4コマ目の自チームとチーム2の札。自チームの残高は、コインが着き始めたら、賭けたあとの額から開示のあとの額に替わる
+ * （額は本物と同じく端末の言葉の区切りで書く）。
  */
 function Plates() {
   return (
@@ -126,10 +127,10 @@ function Plates() {
       <li className="standing" style={teamStyle(0)} data-mine>
         <span className="standing-rank">1</span>
         <span className="standing-name">チーム1</span>
-        <span
-          className="standing-coins tut-balance"
-          style={{ ...lengthOf(SETTLED), "--from": STAKED, "--to": SETTLED } as CSSProperties}
-        />
+        <span className="standing-coins tut-swap" style={lengthOf(SETTLED)}>
+          <Shown to={3.6}>{formatCoins(STAKED)}</Shown>
+          <Shown from={3.6}>{formatCoins(SETTLED)}</Shown>
+        </span>
         <small className="standing-unit">枚</small>
       </li>
       <li className="standing" style={teamStyle(1)}>

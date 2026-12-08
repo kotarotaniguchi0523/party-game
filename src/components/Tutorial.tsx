@@ -66,9 +66,9 @@ export function Tutorial({ onClose, audible: audibleAtOpen }: TutorialProps): JS
     if (paused) return;
     const ms = remainingMs(playback, performance.now());
     if (last && ms === 0) return;
-    const timer = setTimeout(() => dispatch({ type: "elapse", now: performance.now() }), ms);
+    const timer = setTimeout(() => dispatch({ type: "elapse", step, now: performance.now() }), ms);
     return () => clearTimeout(timer);
-  }, [playback, paused, last]);
+  }, [playback, paused, last, step]);
 
   /** ボタンを押したら、そこから音を鳴らせる（iPhone は押した中でしか音を出せない）。 */
   const pressed = () => {
@@ -81,6 +81,11 @@ export function Tutorial({ onClose, audible: audibleAtOpen }: TutorialProps): JS
   };
   const hold = (type: "hold" | "release" | "toggle", reason: Hold) =>
     dispatch({ type, hold: reason, now: performance.now() });
+  /** 次へ（最後のコマでは、はじめる）。同じボタンのまま文字と働きを替え、キーボードで押し進めても押す場所を見失わない。 */
+  const forward = () => {
+    if (last) onClose();
+    else go(step + 1);
+  };
 
   return (
     <>
@@ -117,16 +122,20 @@ export function Tutorial({ onClose, audible: audibleAtOpen }: TutorialProps): JS
                 if (event.pointerType === "mouse") hold("hold", "hover");
               }}
               onPointerLeave={(event) => {
+                pressing.current = false;
                 if (event.pointerType === "mouse") hold("release", "hover");
               }}
               onPointerDown={(event) => {
                 pressing.current = event.button === 0;
               }}
+              onPointerCancel={() => {
+                pressing.current = false;
+              }}
               onPointerUp={() => {
                 if (!pressing.current) return;
                 pressing.current = false;
                 pressed();
-                hold("toggle", "user");
+                dispatch({ type: "tap", now: performance.now() });
               }}
             >
               <TutorialSceneView key={step} scene={scene} audible={audible} paused={paused} />
@@ -139,7 +148,8 @@ export function Tutorial({ onClose, audible: audibleAtOpen }: TutorialProps): JS
               <p>{caption}</p>
             </div>
             <div className="tut-controls">
-              <Button className="button plain" isDisabled={step === 0} onPress={() => go(step - 1)}>
+              {/* 最初のコマでは頭から見せ直す（押せなくすると、押したところでキーボードの居場所がなくなる） */}
+              <Button className="button plain" onPress={() => go(step - 1)}>
                 戻る
               </Button>
               <Button
@@ -151,15 +161,9 @@ export function Tutorial({ onClose, audible: audibleAtOpen }: TutorialProps): JS
               >
                 {playback.holds.includes("user") ? "再生" : "一時停止"}
               </Button>
-              {last ? (
-                <Button className="button primary" slot="close">
-                  はじめる
-                </Button>
-              ) : (
-                <Button className="button primary" onPress={() => go(step + 1)}>
-                  次へ
-                </Button>
-              )}
+              <Button className="button primary" onPress={forward}>
+                {last ? "はじめる" : "次へ"}
+              </Button>
             </div>
           </Dialog>
         </Modal>

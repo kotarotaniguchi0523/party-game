@@ -429,36 +429,6 @@
   margin: 8px 10px 0;
 }
 
-/*
- * 自チームの残高を --from から --to へ数え上げる（コインが流れ込むあいだ。額は TutorialScenes.tsx が渡す）。
- * 千の位と下3桁を別のカウンターにして、1,000 以上のときだけ「1,」のように区切る（9,999 まで）。
- */
-@property --tut-coins {
-  syntax: "<integer>";
-  inherits: false;
-  initial-value: 0;
-}
-
-@counter-style tut-thousands {
-  system: fixed 0;
-  symbols: "" "1," "2," "3," "4," "5," "6," "7," "8," "9,";
-}
-
-@counter-style tut-pad3 {
-  system: extends decimal;
-  pad: 3 "0";
-}
-
-.tut-balance {
-  --tut-coins: var(--to);
-  counter-reset: tut-thousands round(down, var(--tut-coins) / 1000) tut-ones mod(var(--tut-coins), 1000);
-  animation: tut-balance 1.6s ease-out 3s both;
-}
-
-.tut-balance::before {
-  content: counter(tut-thousands, tut-thousands) counter(tut-ones, tut-pad3);
-}
-
 .tut-win {
   margin-top: 6px;
   color: var(--gold);
@@ -675,12 +645,6 @@
 @keyframes tut-countdown {
   from {
     --tut-sec: var(--from);
-  }
-}
-
-@keyframes tut-balance {
-  from {
-    --tut-coins: var(--from);
   }
 }
 

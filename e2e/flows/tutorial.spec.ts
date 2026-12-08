@@ -103,7 +103,6 @@ test.describe("初めての訪問", () => {
     // Assert: 1コマ目のまま止まっていて、再生のボタンに変わっている
     await expect(tutorial.count).toHaveText(`1 / ${STEPS}`);
     await expect(tutorial.resume).toBeVisible();
-    await expect(tutorial.back).toBeDisabled();
   });
 });
 

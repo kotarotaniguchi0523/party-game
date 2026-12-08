@@ -36,8 +36,16 @@ export type PlaybackAction =
   | { type: "go"; step: number; now: number }
   /** 止める理由を足す、外す、入れ替える */
   | { type: "hold" | "release" | "toggle"; hold: Hold; now: number }
-  /** いまのコマの時間が来た（画面のタイマー）。次のコマへ進み、最後のコマならそこで終わりの形に止める */
-  | { type: "elapse"; now: number };
+  /**
+   * コマのタップ。止まっていれば（マウスが乗っているからでも）どの理由も外して動かし、動いていれば止めるボタンと同じに止める。
+   * 理由ごとに入れ替えると、マウスが乗って止まっているところで押しても何も変わらず、離れても止まったままになる
+   */
+  | { type: "tap"; now: number }
+  /**
+   * `step` のコマの時間が来た（画面のタイマー）。次のコマへ進み、最後のコマならそこで終わりの形に止める。
+   * 同じときに次へや止める操作が先に入っていたら（もうそのコマでない、止まっている）、古いタイマーなので何もしない
+   */
+  | { type: "elapse"; step: number; now: number };
 
 const LAST = TUTORIAL_STEPS.length - 1;
 
@@ -81,7 +89,10 @@ export function reducePlayback(playback: Playback, action: PlaybackAction): Play
       );
     case "toggle":
       return reducePlayback(playback, { ...action, type: holds.includes(action.hold) ? "release" : "hold" });
+    case "tap":
+      return isPaused(playback) ? withHolds(playback, [], action.now) : withHolds(playback, ["user"], action.now);
     case "elapse":
+      if (action.step !== playback.step || isPaused(playback)) return playback;
       if (isLastStep(playback)) return { ...playback, played: TUTORIAL_STEPS[LAST]!.ms, since: action.now };
       return reducePlayback(playback, { type: "go", step: playback.step + 1, now: action.now });
   }
