@@ -21,13 +21,15 @@
  * その画面のあいだの閉じた印と、知らせる相手の3つ。
  *
  * 法則（tutorial.ts の説明、docs/screens.md の遊び方のアニメ、トップの「遊び方」の文の順から）:
- * - コマの並び: lobby、title、bet、reveal、final の順で、どのコマも 5 秒より長い。
+ * - コマの並び: lobby、title、bet、reveal、final の順で、どのコマも 5 秒より長い。長さは 6、6、7、7、6 秒（TUTORIAL_STEPS）で、
+ *   進み方の残り時間はこの長さで数える。
  * - 進み方: どの操作のあとも、コマ、止める理由（重なりなく）、残り時間（いまと、操作のないまま時間が経ったあと）がモデルと同じ。
  *   飛ぶ（go）と並びの端に収めて頭から見せ、user の理由を外す（hover は残す）。時間が来た（elapse）は、いまのコマで動いている
  *   ときだけ次のコマへ進め、最後のコマならそこで見せ終える。タップは、止まっていればどの理由も外し、動いていれば user で止める。
  * - 見せ終える: 最後のコマで時間が来たあと、別のコマへ飛ぶまでは見せ終えている。最後のコマでないか、最後のコマで再生した時間が
  *   まだその長さに届かなければ、見せ終えていない。頭から見せ直すたびに run は増え、ほかの操作では変わらない。
- * - 見たことの印: どの操作のあとも、hasSeen は「この画面で閉じた（markSeen か skipThisPage）か、置き場所にこの印がある」と同じ。
+ * - 見たことの印: どの操作のあとも、hasSeen は「この画面で閉じた（markSeen か skipThisPage）か、置き場所にこの印がある」と同じ
+ *   （保存を切った端末では置き場所を読めないので、印はないとみなす）。
  *   markSeen は置き場所に印を置く（置き場所が使えなければ置かない）。閉じたことが変わったときだけ、聞いている相手（やめた相手を
  *   除く）に1回ずつ知らせる。どの操作も投げない。トップが使う印（tutorialSeen）は、アプリの名前の下の TUTORIAL_SEEN_KEY を読む。
  *
@@ -346,7 +348,7 @@ oracleProperty(
     id: "tutorial: コマの並びと進み方",
     law: {
       statement:
-        "コマは lobby、title、bet、reveal、final の順で、どれも 5 秒より長い。startPlayback(t) は最初のコマを動いたまま始め、残りはそのコマの長さ。どの操作のあとも、コマ、止める理由（重なりなく）、最後のコマか、残り時間（操作の時刻と、操作のないまま later ms 経った時刻）がモデルと同じ。止まっているのは理由が1つでもあるとき。残りは、コマの長さから、そのコマで動いていたあいだの時間を引いたもの（0 より下にならず、見せ終えたら 0）。",
+        "コマは lobby、title、bet、reveal、final の順で、どれも 5 秒より長い（長さは 6、6、7、7、6 秒）。startPlayback(t) は最初のコマを動いたまま始め、残りはそのコマの長さ。どの操作のあとも、コマ、止める理由（重なりなく）、最後のコマか、残り時間（操作の時刻と、操作のないまま later ms 経った時刻）がモデルと同じ。止まっているのは理由が1つでもあるとき。残りは、コマの長さから、そのコマで動いていたあいだの時間を引いたもの（0 より下にならず、見せ終えたら 0）。",
       authority,
       limits: "時刻は整数の ms で、前の操作より戻らない。タイマーの仕掛け方は画面（Tutorial.tsx）で確かめる。",
     },
@@ -397,6 +399,15 @@ oracleProperty(
       return pass;
     },
     calibrations: [
+      {
+        name: "コマの順を逆にする",
+        law: "コマの並び",
+        history: { constructed: "最後まで見せる" },
+        corrupt: (trace) =>
+          trace.map((each) =>
+            each.checkpoint === "steps" ? { ...each, value: (each.value as TutorialStep[]).toReversed() } : each,
+          ),
+      },
       {
         name: "止めてから来たタイマーで進む",
         law: "進み方",
@@ -474,7 +485,7 @@ oracleProperty(
         ),
       },
       {
-        name: "同じコマへ飛び直しても run が変わらない",
+        name: "飛んでも run が変わらない",
         law: "見せ直す",
         history: { constructed: "飛んでから前のタイマー" },
         corrupt: (trace) => {
@@ -678,7 +689,7 @@ oracleProperty(
     id: "tutorial: 見たことの印",
     law: {
       statement:
-        "どの操作のあとも、hasSeen() は「この読み込みで markSeen か skipThisPage を呼んだか、置き場所にこの印の名前がある」と同じ。markSeen は置き場所が使えれば印を置き、skipThisPage は置かない。閉じたことが変わったときだけ、聞いている相手（やめた相手を除く）に1回ずつ知らせる。保存を切った端末でもどの操作も投げない。読み込み直す（createSeenFlag をもう一度呼ぶ）と、置き場所の印だけが残る。トップが使う tutorialSeen は、アプリの名前（party-game:）の下の TUTORIAL_SEEN_KEY を読む。",
+        "どの操作のあとも、hasSeen() は「この読み込みで markSeen か skipThisPage を呼んだか、置き場所にこの印の名前がある」と同じ（保存を切った端末では置き場所を読めないので、名前があってもないとみなす）。markSeen は置き場所が使えれば印を置き、skipThisPage は置かない。閉じたことが変わったときだけ、聞いている相手（やめた相手を除く）に1回ずつ知らせる。保存を切った端末でもどの操作も投げない。読み込み直す（createSeenFlag をもう一度呼ぶ）と、置き場所の印だけが残る。トップが使う tutorialSeen は、アプリの名前（party-game:）の下の TUTORIAL_SEEN_KEY を読む。",
       authority,
       limits: "置き場所は FakeStorage（localStorage の形）。印の値の中身は判定しない。",
     },
@@ -732,6 +743,17 @@ oracleProperty(
       return pass;
     },
     calibrations: [
+      {
+        name: "トップの印をアプリの名前の下に置かない",
+        law: "トップの印",
+        history: { constructed: "閉じて知らせる" },
+        corrupt: (trace) =>
+          trace.map((each) =>
+            each.checkpoint === "tutorialSeen"
+              ? { ...each, value: { ...(each.value as object), key: "tutorial-seen:v1" } }
+              : each,
+          ),
+      },
       {
         name: "もう一度閉じても知らせる",
         law: "見たことの印",

@@ -301,6 +301,12 @@ export const constructed = [
     ]),
   },
   {
+    // 司会者でない人の古い版番号（ひとつ前と先）の操作は、版番号より先に notHost で断る（12/8 決定）
+    name: "司会者でない人の古い版",
+    enters: ["司会者でない人の操作", "司会者でない人の古い版"],
+    build: build(1, OPENING, [intent("stale", 1, 6, 16), intent("stale", 1, 6, 16, true)]),
+  },
+  {
     // チームに入らずに参加した人（司会だけ）は賭けられず、その人だけでは始められない
     name: "チームなしで参加",
     enters: ["チームなしで参加", "チームなしは賭けない"],
@@ -342,6 +348,7 @@ export const states = [
   "司会者がいる",
   "司会者を代わる",
   "司会者でない人の操作",
+  "司会者でない人の古い版",
   "チームなしで参加",
   "チームなしは賭けない",
 ];
@@ -387,6 +394,7 @@ function reachedHostAndTeams(
   }
   if (obs.out.some((msg) => msg.type === "admin.rejected" && msg.reason === "notHost")) {
     reached.add("司会者でない人の操作");
+    if (action.t === "admin" && action.stale) reached.add("司会者でない人の古い版");
   }
   if (action.t === "join" && action.team === null && obs.view.members.at(-1)?.teamId === null) {
     reached.add("チームなしで参加");
@@ -537,11 +545,12 @@ export const histories = {
 const law = (
   statement: string,
   limits = "スナップショットは局面だけを見る。serverNow は比べない。データセットは test/datasets.ts のものと歌手C だけ。",
-) => ({
-  statement,
-  authority: "docs/requirements.md（ルームの状態、例外の表、コインの持ち方、F6〜F22）",
-  limits,
-});
+  authority = "docs/requirements.md（ルームの状態、例外の表、コインの持ち方、F6〜F22）",
+) => ({ statement, authority, limits });
+
+/** 司会者を1人に限ることと、チームを2〜5つにすることは、requirements.md（司会者は何人でも同時に）より新しい決定に従う。 */
+const DECIDED_12_8 =
+  "docs/screens.md の司会者モード（司会者はルームに1人だけ）と、リポジトリの持ち主（GitHub kotarotaniguchi0523）の 2026-12-08 の決定（PR #5: チームは2〜5つ、チームなしの参加）";
 
 // ---- Assert ----
 
@@ -604,6 +613,7 @@ oracleProperty(
       "src/server/room/usecase/commands.ts",
       "src/server/room/usecase/view.ts",
       "src/server/room/service/room-core.ts",
+      "src/shared/rules.ts",
     ],
     id: "room: 賭けの返事",
     law: law(
@@ -676,6 +686,7 @@ oracleProperty(
       "src/server/room/usecase/commands.ts",
       "src/server/room/usecase/view.ts",
       "src/server/room/service/room-core.ts",
+      "src/shared/rules.ts",
     ],
     id: "room: 残高と賭け",
     law: law(
@@ -800,6 +811,7 @@ oracleProperty(
       "src/server/room/usecase/commands.ts",
       "src/server/room/usecase/view.ts",
       "src/server/room/service/room-core.ts",
+      "src/shared/rules.ts",
     ],
     id: "room: 進行",
     law: law(
@@ -927,6 +939,7 @@ oracleProperty(
     law: law(
       "どの操作のあとも、司会者（view の hostId）は null か、参加したメンバーの1人。司会者の操作（admin）を受け付ける（admin.accepted を返す）のは、その操作の前に司会者だった人からだけ。その前に司会者でなかった人の司会者の操作は、版番号が古くても新しくても、送った人にだけ admin.rejected（notHost）で断り、版番号を変えない（締切 + 猶予を過ぎていれば受付終了にするのは、ほかの操作と同じ）。いまの司会者の知らせ（host.busy）は、その前の司会者を指す。",
       "モデルは使わない（どの局面でも成り立つ不変条件）。司会者の判定は、司会者モードのオンとオフ（host.claim、host.release）と司会者の操作だけで見る。",
+      DECIDED_12_8,
     ),
     model: () => 0,
     check: (plan, trace) => {
@@ -984,6 +997,20 @@ oracleProperty(
         ),
       },
       {
+        name: "司会者でない人の古い版を、版番号で断る",
+        law: "司会者でない人の操作",
+        history: { constructed: "司会者でない人の古い版" },
+        corrupt: corruptStep(
+          (obs) => obs.out.some((message) => message.type === "admin.rejected" && message.reason === "notHost"),
+          (obs) => ({
+            ...obs,
+            out: obs.out.map((message) =>
+              message.type === "admin.rejected" ? { ...message, reason: "stale" } : message,
+            ),
+          }),
+        ),
+      },
+      {
         name: "司会者でない人の操作を stale で断る",
         law: "司会者でない人の操作",
         history: { constructed: "司会者を代わる" },
@@ -1013,11 +1040,13 @@ oracleProperty(
       "src/server/room/usecase/commands.ts",
       "src/server/room/usecase/view.ts",
       "src/server/room/service/room-core.ts",
+      "src/shared/rules.ts",
     ],
     id: "room: チームの決まり",
     law: law(
-      "どの操作のあとも、チームは2〜5つで、部屋の一覧（peek）のチームと同じ。どのチームにも入っていない人（その操作の前の view で teamId が null）の bet.place は全員への bet.applied にならず、送った人にだけ断る。どのチップも、本番もデモも、ルームにあるチームのもの。",
+      "どの操作のあとも、チームは2〜5つで、部屋の一覧（peek）のチームと同じ。どのチームにも入っていない人（その操作の前の view で teamId が null）の bet.place は、全員へ何も送らず（締切 + 猶予を過ぎて受付終了にする局面のほかは）、チップを増やさない。返事は送った人にだけ（チームにいたときに置いたチップの送り直しなら、置いたときと同じ知らせ）。どのチップも、本番もデモも、ルームにあるチームのもの。",
       "モデルは使わない（どの局面でも成り立つ不変条件）。",
+      DECIDED_12_8,
     ),
     model: () => 0,
     check: (plan, trace) => {
@@ -1027,6 +1056,7 @@ oracleProperty(
         const teams = obs.view.teams.map((t) => t.id);
         const chips = [...obs.view.bets, ...(obs.view.demo?.bets ?? [])];
         const teamless = action.t === "place" && before?.members[action.member]?.teamId === null;
+        const chipsBefore = new Set([...(before?.bets ?? []), ...(before?.demo?.bets ?? [])].map((chip) => chip.opId));
         const verdict =
           differs(
             "step",
@@ -1053,8 +1083,14 @@ oracleProperty(
             ? differs(
                 "step",
                 "チームなしは賭けない",
-                obs.out.filter((message) => message.type === "bet.applied" || message.to === "all"),
-                obs.out.filter((message) => message.type === "room.snapshot" && message.phase === "locked"),
+                {
+                  all: obs.out.filter((message) => message.to === "all"),
+                  added: chips.map((chip) => chip.opId).filter((opId) => !chipsBefore.has(opId)),
+                },
+                {
+                  all: obs.out.filter((message) => message.type === "room.snapshot" && message.phase === "locked"),
+                  added: [],
+                },
                 `${where}: どのチームにも入っていない人のチップを受け付けた`,
               )
             : undefined);
@@ -1070,6 +1106,36 @@ oracleProperty(
         corrupt: corruptStep(
           (obs) => obs.view.teams.length === 2,
           (obs) => ({ ...obs, view: { ...obs.view, teams: obs.view.teams.slice(0, 1) } }),
+        ),
+      },
+      {
+        name: "ルームにないチームのチップを残す",
+        law: "チームのチップ",
+        history: { constructed: "置いて外す" },
+        corrupt: corruptStep(
+          (obs) => obs.view.bets.length > 0,
+          (obs) => ({
+            ...obs,
+            view: { ...obs.view, bets: obs.view.bets.map((chip, i) => (i === 0 ? { ...chip, teamId: "t9" } : chip)) },
+          }),
+        ),
+      },
+      {
+        name: "チームなしの人のチップを置く",
+        law: "チームなしは賭けない",
+        history: { constructed: "チームなしで参加" },
+        corrupt: corruptStep(
+          (obs) => obs.out.some((message) => message.type === "bet.rejected"),
+          (obs) => ({
+            ...obs,
+            view: {
+              ...obs.view,
+              bets: [
+                ...obs.view.bets,
+                { opId: "置いてはいけないチップ", member: 0, teamId: obs.view.teams[0]!.id, wordId: "w1", amount: 10 },
+              ],
+            },
+          }),
         ),
       },
       {

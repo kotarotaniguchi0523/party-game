@@ -435,6 +435,7 @@ oracleProperty(
       "src/server/room/usecase/commands.ts",
       "src/server/room/usecase/saved.ts",
       "src/server/room/usecase/view.ts",
+      "src/shared/rules.ts",
     ],
     id: "room-core: 断りと入口",
     law: law(

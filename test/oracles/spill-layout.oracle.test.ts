@@ -83,6 +83,12 @@ const constructed = [
     enters: ["上限を超える"],
     build: (base: History): History => ({ ...base, level: HOARD_MAX + 2 }),
   },
+  // 大きいほどの境目（HOARD_MAX - 1 と HOARD_MAX を比べる）
+  {
+    name: "上限の1つ手前",
+    enters: ["受け皿"],
+    build: (base: History): History => ({ ...base, level: HOARD_MAX - 1 }),
+  },
 ];
 const histories = {
   arbitrary,
@@ -261,6 +267,12 @@ oracleProperty(
         },
       },
       {
+        name: "2回目で注ぎ終わりが変わる",
+        law: "同じ入力",
+        history: { constructed: "いちばん小さい受け皿" },
+        corrupt: corrupt("again", (spill) => ({ ...spill, seconds: spill.seconds + 0.1 })),
+      },
+      {
         name: "上限を超えると置き方が変わる",
         law: "上限",
         history: { constructed: "上限を超える" },
@@ -330,7 +342,7 @@ oracleProperty(
         })),
       },
       {
-        name: "柱を1本ぶん横にずらす",
+        name: "柱を揺らぎの幅より横にずらす",
         law: "揺らぎの幅",
         history: { constructed: "いちばん小さい受け皿" },
         corrupt: corrupt("spill", (spill) => ({
@@ -391,6 +403,15 @@ oracleProperty(
       );
     },
     calibrations: [
+      {
+        name: "柱と寝た金貨の落ちる長さを入れ替える",
+        law: "落ちる長さ",
+        history: { constructed: "いちばん小さい受け皿" },
+        corrupt: (trace) =>
+          trace.map((each) =>
+            each.checkpoint === "durations" ? { ...each, value: { drop: COIN_FALL, fall: COIN_DROP } } : each,
+          ),
+      },
       {
         name: "端の柱から注ぐ",
         law: "注ぐ順",

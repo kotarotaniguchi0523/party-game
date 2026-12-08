@@ -998,8 +998,9 @@ export function resolve(history: History): Plan {
         break;
     }
     // 進める操作は、送る人が司会者になってから送る（司会者はルームに1人だけ）。司会者でない人の操作が断られるのを
-    // 見るため、「admin」の意図で d が立っていれば、代わらずにそのまま送る
-    const asIs = i.kind === "admin" && i.d;
+    // 見るため、「admin」の意図で d が立っていれば、代わらずにそのまま送る。「stale」の意図の d は先の版番号に使うので、
+    // c が 16 以上なら代わらずに送る（版番号より先に notHost で断るのを見る。中身には c の小さいほうでも届く）
+    const asIs = i.kind === "admin" ? i.d : i.kind === "stale" && i.c >= 16;
     if (action?.t === "admin" && action.member >= 0 && model.host !== action.member && !asIs) {
       const claim: Step = { t: "host", member: action.member, on: true, takeover: true };
       steps.push(claim);
