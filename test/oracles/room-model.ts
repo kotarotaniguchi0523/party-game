@@ -1225,7 +1225,8 @@ export class Room {
       data.version = "前の版";
       data.datasets[0].words[0].odds = 0.5;
     }
-    const own = this.production.datasetsOf(data, sourceOf(this.deps.datasets, false));
+    // 戻すときと同じデータの版のもとで確かめる（版を上げたあとなら、一緒に置いたデータを検査し直す）
+    const own = this.production.datasetsOf(data, sourceOf(this.deps.datasets, this.upgraded));
     // 戻せない保存は null（undefined などほかの値は、戻せない印として認めない）
     const restored = own && this.production.restoreRoomCore({ ...this.deps, datasets: own }, saved);
     return restored === null ? null : isRoomCore(restored) ? "ok" : String(restored);
