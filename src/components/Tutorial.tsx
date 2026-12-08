@@ -45,7 +45,7 @@ export type TutorialProps = {
 /**
  * 遊び方のアニメ。アプリを入れて最初に出る説明のように、本物の画面の作り物（TutorialScenes.tsx）をコマごとに自動で動かし、
  * 一言の説明を添える。コマの時間が来たら次へ進み、最後のコマで止まる。
- * 止めるボタンかコマのタップで止め、マウスが乗っているあいだも止める（作り物の動きも、進み具合の帯も止まる）。
+ * 一時停止のボタンかコマのタップで止め、マウスが乗っているあいだも止める（作り物の動きも、進み具合の帯も止まる）。
  * 進み方は src/client/tutorial.ts の reducePlayback、時間を測るのはここのタイマー。
  */
 export function Tutorial({ onClose, audible: audibleAtOpen }: TutorialProps): JSX.Element {
