@@ -2487,6 +2487,126 @@ describe("司会者モード", () => {
     expect(alice.store.get(atoms.adminBusy)).toBe(false);
   });
 
+  it("同じ人のほかのタブでオンにしようとした分は、代わるかを聞かない", () => {
+    // Arrange
+    const { network, room } = lobbyTerminals();
+    const [pressed, other] = [network.connect(room.bob), network.connect(room.bob)];
+
+    // Act
+    pressed.store.set(atoms.setHostMode, true);
+    pressed.flush();
+    other.flush();
+
+    // Assert
+    expect(pressed.store.get(atoms.hostBusy)).not.toBeNull();
+    expect(other.store.get(atoms.hostBusy)).toBeNull();
+  });
+
+  it("オンにしようとしてから断られるまでに、ほかの変更の局面が届いても、代わるかを聞く", () => {
+    // Arrange
+    const { network, room, bob } = lobbyTerminals();
+    bob.store.set(atoms.setHostMode, true);
+    network.send(room.alice, { type: "member.update", nickname: "アリス2" });
+
+    // Act
+    bob.flush();
+
+    // Assert
+    expect(bob.store.get(atoms.hostBusy)).toEqual({ hostId: room.alice });
+  });
+
+  it("代わるかを聞いているあいだに、司会者の代わらない局面が届いても、聞き続ける", () => {
+    // Arrange
+    const { network, room, bob } = lobbyTerminals();
+    bob.store.set(atoms.setHostMode, true);
+    bob.flush();
+
+    // Act
+    network.send(room.alice, { type: "member.update", nickname: "アリス2" });
+
+    // Assert
+    expect(bob.store.get(atoms.hostBusy)).toEqual({ hostId: room.alice });
+  });
+
+  it("一度聞いて答えたタブには、同じ人のほかのタブでオンにしようとした分を聞かない", () => {
+    // Arrange
+    const { network, room } = lobbyTerminals();
+    const [first, second] = [network.connect(room.bob), network.connect(room.bob)];
+    first.store.set(atoms.setHostMode, true);
+    first.flush();
+    first.store.set(atoms.cancelTakeOver);
+
+    // Act
+    second.store.set(atoms.setHostMode, true);
+    second.flush();
+
+    // Assert
+    expect(second.store.get(atoms.hostBusy)).not.toBeNull();
+    expect(first.store.get(atoms.hostBusy)).toBeNull();
+  });
+
+  it("オンにできたタブには、そのあと同じ人のほかのタブでオンにしようとした分を聞かない", () => {
+    // Arrange: 司会者がいないときにボブの1つめのタブでオンにし、そのあとアリスが代わった
+    const { network, room } = lobbyTerminals();
+    network.send(room.alice, { type: "host.release" });
+    const [first, second] = [network.connect(room.bob), network.connect(room.bob)];
+    first.store.set(atoms.setHostMode, true);
+    first.flush();
+    network.send(room.alice, { type: "host.claim", takeover: true });
+
+    // Act
+    second.store.set(atoms.setHostMode, true);
+    second.flush();
+
+    // Assert
+    expect(second.store.get(atoms.hostBusy)).toEqual({ hostId: room.alice });
+    expect(first.store.get(atoms.hostBusy)).toBeNull();
+  });
+
+  it("代わるかを聞いているあいだに司会者がオフにしたら、聞くのをやめる", () => {
+    // Arrange
+    const { alice, bob } = lobbyTerminals();
+    bob.store.set(atoms.setHostMode, true);
+    bob.flush();
+
+    // Act
+    alice.store.set(atoms.setHostMode, false);
+    alice.flush();
+    bob.flush();
+
+    // Assert
+    expect(bob.store.get(atoms.hostBusy)).toBeNull();
+    expect(bob.store.get(atoms.host)).toBeNull();
+  });
+
+  it("確認ダイアログを開いているあいだに局面が進んだら、ダイアログを閉じる", () => {
+    // Arrange
+    const { network, room, alice } = lobbyTerminals();
+    alice.store.set(atoms.requestAdmin, { kind: "playAgain" });
+
+    // Act
+    network.go(room.alice, { kind: "startGame" });
+
+    // Assert
+    expect(alice.store.get(atoms.hostMode)).toBe(true);
+    expect(alice.store.get(atoms.confirm)).toBeNull();
+  });
+
+  it("確認ダイアログを開いているあいだに司会者が代わったら、ダイアログを閉じる", () => {
+    // Arrange
+    const { alice, bob } = lobbyTerminals();
+    alice.store.set(atoms.requestAdmin, { kind: "playAgain" });
+    bob.store.set(atoms.takeOverHost);
+    bob.flush();
+
+    // Act
+    alice.flush();
+
+    // Assert
+    expect(alice.store.get(atoms.hostMode)).toBe(false);
+    expect(alice.store.get(atoms.confirm)).toBeNull();
+  });
+
   it("チームに入っていない人は、自分のチームがない", () => {
     // Arrange
     const { room, network } = lobbyTerminals();

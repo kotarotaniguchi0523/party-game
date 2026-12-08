@@ -108,6 +108,7 @@ function Menu() {
   const host = useAtomValue(atoms.host);
   const me = useAtomValue(atoms.me);
   const myTeam = useAtomValue(atoms.myTeam);
+  const live = useAtomValue(atoms.live);
   return (
     <>
       <DialogTrigger>
@@ -121,7 +122,7 @@ function Menu() {
                 {me.nickname}（{myTeam?.name ?? "チームなし"}）
               </p>
             )}
-            <Switch className="switch" isSelected={hostMode} onChange={setHostMode}>
+            <Switch className="switch" isSelected={hostMode} isDisabled={!live} onChange={setHostMode}>
               <span className="switch-track" aria-hidden>
                 <span className="switch-thumb" />
               </span>

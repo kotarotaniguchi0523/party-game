@@ -6,7 +6,7 @@
  * 画面からの操作は `atoms.placeBet`、`atoms.undoLast`、`atoms.requestAdmin` などに渡す。
  */
 import { atom } from "jotai/vanilla";
-import type { Getter } from "jotai/vanilla";
+import type { Getter, Setter } from "jotai/vanilla";
 import { atomWithReducer, selectAtom } from "jotai/vanilla/utils";
 import { atomFamily } from "jotai-family";
 import { boardOf, datasetOf, songOf } from "../shared/dataset";
@@ -115,6 +115,11 @@ export const pendingOps = atomWithReducer<readonly PendingOp[], PendingEvent>([]
  * 司会者モードをオンにしようとしたら、ほかの人（`hostId`）がオンにしていた。代わるかを聞いているあいだだけある。
  */
 export const hostBusy = atom<{ hostId: string } | null>(null);
+/**
+ * この端末で司会者モードをオンにしようとして、まだ司会者になっていない。`host.busy` は同じ参加証のすべての接続に届くので、
+ * 代わるかを聞くのは、オンにしようとした端末だけにする。
+ */
+const claimingHost = atom(false);
 /** 司会者の操作（adminFlow で書き換える）。確認ダイアログ、返事待ち、送れるかはここから出す。 */
 const adminRequest = atomWithReducer<AdminRequest, AdminEvent>(IDLE, adminFlow);
 /** 画面の上に短く出す知らせ。同じ文でも出し直せるよう番号を付ける。 */
@@ -569,6 +574,40 @@ function applyBet(
   return { ...view, bets: withOp(view.bets, op), teams: updated };
 }
 
+/** 局面を入れる。返事待ちと確認ダイアログ、演出、司会者モードを、届いた局面に合わせる。 */
+function receiveSnapshot(get: Getter, set: Setter, message: Extract<ServerMessage, { type: "room.snapshot" }>): void {
+  const { view } = message;
+  const before = get(snapshot);
+  if (before && stageOf(before) !== stageOf(view)) set(returned, []);
+  // つないだ直後（切れていたあと）の局面が正。届いていない返事待ちのチップは手元へ戻す。
+  // 司会者の操作の返事も、切れたあいだに失われたので待たない
+  const justConnected = !get(live);
+  if (justConnected) {
+    const lost = undelivered(before, view, get(pendingOps));
+    if (lost.length > 0) set(returned, (prev) => [...prev, ...lost]);
+    set(pendingOps, { type: "lost" });
+    set(adminRequest, { type: "settled" });
+  }
+  // 局面が進んだら、開いていた確認ダイアログを閉じる
+  if (before?.version !== view.version) set(adminRequest, { type: "cancel" });
+  followHost(get, set, before?.hostId ?? null, view.hostId);
+  set(fanfareRound, (current) => nextFanfare(before, view, current));
+  set(finale, (shown) => nextFinale(before, view, shown));
+  set(rejection, null);
+  set(snapshot, message.view);
+  set(clockOffset, message.serverNow - get(clock).read());
+  set(connection, "live");
+}
+
+/** 司会者が代わった（`before` から `after`）ときに、司会者モードを待っていた端末の状態を合わせる。 */
+function followHost(get: Getter, set: Setter, before: string | null, after: string | null): void {
+  // 前の司会者の端末で開いていた確認ダイアログを閉じる（代わったあとに押しても断られる）
+  if (before !== after) set(adminRequest, { type: "cancel" });
+  // 代わるかを聞いているあいだに司会者が代わった（オフにした、ほかの人が代わった）ら、聞くのをやめる
+  if (get(hostBusy)?.hostId !== after) set(hostBusy, null);
+  if (after === get(myId)) set(claimingHost, false);
+}
+
 /**
  * サーバーから届いたメッセージを入れる。届くメッセージの種類（ServerMessage）ごとの switch にして、局面と返事待ちのチップを
  * 読んで書く順番を1か所で追えるようにする。局面から決める値（届いていないチップ、演出を出すか）は上の関数で決める。
@@ -579,29 +618,9 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
     case "room.data":
       set(data, message.datasets);
       break;
-    case "room.snapshot": {
-      const { view } = message;
-      const before = get(snapshot);
-      if (before && stageOf(before) !== stageOf(view)) set(returned, []);
-      // つないだ直後（切れていたあと）の局面が正。届いていない返事待ちのチップは手元へ戻す。
-      // 司会者の操作の返事も、切れたあいだに失われたので待たない
-      const justConnected = !get(live);
-      if (justConnected) {
-        const lost = undelivered(before, view, get(pendingOps));
-        if (lost.length > 0) set(returned, (prev) => [...prev, ...lost]);
-        set(pendingOps, { type: "lost" });
-        set(adminRequest, { type: "settled" });
-      }
-      // 局面が進んだら、開いていた確認ダイアログを閉じる
-      if (before?.version !== view.version) set(adminRequest, { type: "cancel" });
-      set(fanfareRound, (current) => nextFanfare(before, view, current));
-      set(finale, (shown) => nextFinale(before, view, shown));
-      set(rejection, null);
-      set(snapshot, message.view);
-      set(clockOffset, message.serverNow - get(clock).read());
-      set(connection, "live");
+    case "room.snapshot":
+      receiveSnapshot(get, set, message);
       break;
-    }
     case "bet.applied": {
       const view = get(snapshot);
       if (view) set(snapshot, applyBet(view, message));
@@ -630,7 +649,9 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
       }
       break;
     case "host.busy":
-      set(hostBusy, { hostId: message.hostId });
+      // 賭けの却下と同じく、ほかのタブでオンにしようとした分は聞かない
+      if (get(claimingHost)) set(hostBusy, { hostId: message.hostId });
+      set(claimingHost, false);
       break;
   }
 });
@@ -671,6 +692,7 @@ export const updateMember = atom(null, (get, _set, change: { nickname?: string; 
  */
 export const setHostMode = atom(null, (get, set, on: boolean) => {
   set(hostBusy, null);
+  set(claimingHost, on);
   get(outbox).post(on ? { type: "host.claim", takeover: false } : { type: "host.release" });
 });
 /** 司会者を代わる（`hostBusy` で聞いたあと）。 */

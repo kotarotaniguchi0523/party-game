@@ -9,7 +9,7 @@ import { NicknameSchema } from "../shared/rules";
 import { joinRoom } from "../server/rooms.functions";
 import { ButtonLink } from "./ButtonLink";
 import { NicknameField, NoTeamRadio, TeamRadio } from "./MemberFields";
-import { teamIdOf } from "./team";
+import { NO_TEAM, teamIdOf } from "./team";
 
 /** 参加できなかった理由ごとの文言。 */
 const JOIN_ERROR: Record<Extract<JoinRoomResult, { error: string }>["error"], string> = {
@@ -72,7 +72,9 @@ function Fields({ code, room, onJoined, onRefresh }: Props) {
   const join = useServerFn(joinRoom);
   const [nickname, setNickname] = useState("");
   // 選んだチームの ID か NO_TEAM（どのチームにも入らない）。まだ選んでいなければ null
-  const [choice, setChoice] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<string | null>(null);
+  // 選んだあとに司会者がそのチームを減らしていたら（のぞき直して消えていたら）、選び直してもらう
+  const choice = chosen === NO_TEAM || room.teams.some((team) => team.id === chosen) ? chosen : null;
   const [joining, startJoining] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const ready = v.is(NicknameSchema, nickname) && choice !== null;
@@ -104,7 +106,7 @@ function Fields({ code, room, onJoined, onRefresh }: Props) {
       }}
     >
       <NicknameField value={nickname} onChange={setNickname} placeholder="例: たろう" />
-      <RadioGroup className="picker" value={choice} onChange={setChoice} isRequired>
+      <RadioGroup className="picker" value={choice} onChange={setChosen} isRequired>
         <Label>チームを選ぶ</Label>
         {room.teams.map((team, index) => (
           <TeamRadio key={team.id} team={team} color={index}>
