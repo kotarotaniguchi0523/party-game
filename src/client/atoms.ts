@@ -332,7 +332,11 @@ export const spendable = atom((get) => {
 export const live = atom((get) => get(connection) === "live");
 /** どのチームにも入っていないメンバー（司会だけをする人）。賭けはできない。 */
 export const teamless = atom((get) => get(me)?.teamId === null);
-export const canBet = atom((get) => get(live) && get(table).open && get(myTeamId) !== undefined);
+/**
+ * 自分のチップを外せる。チームは見ないので、チームを抜ける前（ロビーのデモ）に置いたチップも外せる（サーバーと同じ）。
+ */
+export const canUndo = atom((get) => get(live) && get(table).open && get(me) !== null);
+export const canBet = atom((get) => get(canUndo) && get(myTeamId) !== undefined);
 /** 確認ダイアログで聞いている操作。 */
 export const confirm = atom((get) => {
   const request = get(adminRequest);
@@ -678,7 +682,7 @@ export const placeBet = atom(null, (get, set, wordId: string) => {
 /** この端末が最後に置いたチップを1枚外す。外したチップを返す（外せなければ null）。 */
 export const undoLast = atom(null, (get, set) => {
   const target = get(lastChip);
-  if (target === null || tapsClosed(get)) return null;
+  if (target === null || !get(canUndo) || pastDeadline(get)) return null;
   const opId = crypto.randomUUID();
   set(pendingOps, { type: "sent", op: { kind: "undo", opId, target: target.opId } });
   get(outbox).post({ type: "bet.undo", opId, target: target.opId });

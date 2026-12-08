@@ -7,7 +7,7 @@ import { CHIPS } from "../shared/rules";
 import { formatCoins } from "./team";
 
 /** 画面の下（親指の届くところ）。チップの選択、取り消し、このラウンドで賭けた額。 */
-export function ChipTray({ live }: { live: boolean }): JSX.Element {
+export function ChipTray({ undoable }: { undoable: boolean }): JSX.Element {
   const selected = useAtomValue(atoms.selectedChip);
   const select = useSetAtom(atoms.selectedChip);
   const spendable = useAtomValue(atoms.spendable);
@@ -57,7 +57,7 @@ export function ChipTray({ live }: { live: boolean }): JSX.Element {
             （押しても undoLast が何もしない） */}
         <Button
           className="undo"
-          isDisabled={!live || teamless}
+          isDisabled={!undoable}
           aria-disabled={!lastChip || undefined}
           onPress={() => {
             // 締切を過ぎたなどで外せなかったときは、飛ばさない

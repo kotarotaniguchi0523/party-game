@@ -2693,6 +2693,28 @@ describe("司会者モード", () => {
     expect(terminal.store.get(atoms.canBet)).toBe(false);
     expect(alice.store.get(atoms.canBet)).toBe(true);
   });
+
+  it("ロビーのデモでチームを抜けても、抜ける前に置いたチップは外せる（サーバーと同じ）", () => {
+    // Arrange
+    const room = lobbyRoom();
+    const network = new FakeNetwork(room);
+    const bob = network.connect(room.bob);
+    network.go(room.alice, { kind: "demoStart" });
+    bob.store.set(atoms.placeBet, "d1");
+    bob.flush();
+    bob.store.set(atoms.updateMember, { teamId: null });
+    bob.flush();
+
+    // Act
+    const undone = bob.store.set(atoms.undoLast);
+    bob.flush();
+
+    // Assert
+    expect(undone).not.toBeNull();
+    expect(bob.store.get(atoms.canBet)).toBe(false);
+    expect(bob.store.get(atoms.canUndo)).toBe(true);
+    expect(bob.store.get(atoms.cardPile("d1")).total).toBe(0);
+  });
 });
 
 describe("チームを減らす", () => {
