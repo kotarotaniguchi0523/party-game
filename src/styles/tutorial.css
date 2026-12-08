@@ -364,16 +364,17 @@
 
 /* ---- コマ: 賭ける ---- */
 
-/* 残り時間を 15 から 8 まで、1秒ずつ数え下げる */
+/* 残り時間を --from から --secs 秒、1秒ずつ数え下げる（どちらも TutorialScenes.tsx が渡す） */
 @property --tut-sec {
   syntax: "<integer>";
   inherits: false;
-  initial-value: 8;
+  initial-value: 0;
 }
 
 .tut-countdown {
+  --tut-sec: calc(var(--from) - var(--secs));
   counter-reset: tut-sec var(--tut-sec);
-  animation: tut-countdown 7s linear both;
+  animation: tut-countdown calc(var(--secs) * 1s) linear both;
 }
 
 .tut-countdown::before {
@@ -428,11 +429,19 @@
   margin: 8px 10px 0;
 }
 
-/* 自チームの残高を 850 から 1,450 へ数え上げる（コインが流れ込むあいだ） */
+/*
+ * 自チームの残高を --from から --to へ数え上げる（コインが流れ込むあいだ。額は TutorialScenes.tsx が渡す）。
+ * 千の位と下3桁を別のカウンターにして、1,000 以上のときだけ「1,」のように区切る（9,999 まで）。
+ */
 @property --tut-coins {
   syntax: "<integer>";
   inherits: false;
-  initial-value: 450;
+  initial-value: 0;
+}
+
+@counter-style tut-thousands {
+  system: fixed 0;
+  symbols: "" "1," "2," "3," "4," "5," "6," "7," "8," "9,";
 }
 
 @counter-style tut-pad3 {
@@ -440,13 +449,14 @@
   pad: 3 "0";
 }
 
-.tut-count {
-  counter-reset: tut-thousands 1 tut-coins var(--tut-coins);
-  animation: tut-count 1.6s ease-out 3s both;
+.tut-balance {
+  --tut-coins: var(--to);
+  counter-reset: tut-thousands round(down, var(--tut-coins) / 1000) tut-ones mod(var(--tut-coins), 1000);
+  animation: tut-balance 1.6s ease-out 3s both;
 }
 
-.tut-count::before {
-  content: counter(tut-thousands) "," counter(tut-coins, tut-pad3);
+.tut-balance::before {
+  content: counter(tut-thousands, tut-thousands) counter(tut-ones, tut-pad3);
 }
 
 .tut-win {
@@ -664,13 +674,13 @@
 
 @keyframes tut-countdown {
   from {
-    --tut-sec: 15;
+    --tut-sec: var(--from);
   }
 }
 
-@keyframes tut-count {
+@keyframes tut-balance {
   from {
-    --tut-coins: 850;
+    --tut-coins: var(--from);
   }
 }
 

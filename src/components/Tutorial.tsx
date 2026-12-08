@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import type { CSSProperties, JSX } from "react";
 import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { unlockAudio } from "../client/effects/sound";
@@ -32,7 +32,7 @@ const CAPTIONS: Record<TutorialScene, { title: string; caption: string }> = {
   },
 };
 
-type Props = {
+export type TutorialProps = {
   /** 閉じた（スキップ、最後の「はじめる」、Esc）。 */
   onClose: () => void;
   /** 開いたときから音を鳴らす（遊び方のボタンで開いたとき）。自動で開いたときは、どれかのボタンを押すまで鳴らさない。 */
@@ -45,7 +45,7 @@ type Props = {
  * 止めるボタンかコマのタップで止め、マウスが乗っているあいだも止める（作り物の動きも、進み具合の帯も止まる）。
  * 進み方は src/client/tutorial.ts の reducePlayback、時間を測るのはここのタイマー。
  */
-export function Tutorial({ onClose, audible: audibleAtOpen }: Props): JSX.Element {
+export function Tutorial({ onClose, audible: audibleAtOpen }: TutorialProps): JSX.Element {
   const [playback, dispatch] = useReducer(reducePlayback, undefined, () => startPlayback(performance.now()));
   const [audible, setAudible] = useState(audibleAtOpen);
   const paused = isPaused(playback);
@@ -53,15 +53,22 @@ export function Tutorial({ onClose, audible: audibleAtOpen }: Props): JSX.Elemen
   const { step } = playback;
   const { scene } = TUTORIAL_STEPS[step]!;
   const { title, caption } = CAPTIONS[scene];
+  /** コマの上で押し始めた（左ボタンか指）。外から押したまま入ってきて離したのや、右クリックでは止めない。 */
+  const pressing = useRef(false);
 
-  // いまのコマの残り時間が来たら次へ。止めたり、コマを移ったりしたら測り直す
+  // 頭から測り直す。初めの描画は、見た目（tutorial.css）を読み終えるまで画面に出ないので、出たときを始まりにする
+  useEffect(() => {
+    dispatch({ type: "go", step: 0, now: performance.now() });
+  }, []);
+
+  // いまのコマの残り時間が来たら次へ。止めたり、コマを移ったりしたら測り直す。最後のコマは見せ終えたらそのまま
   useEffect(() => {
     if (paused) return;
     const ms = remainingMs(playback, performance.now());
-    if (ms === 0) return;
+    if (last && ms === 0) return;
     const timer = setTimeout(() => dispatch({ type: "elapse", now: performance.now() }), ms);
     return () => clearTimeout(timer);
-  }, [playback, paused]);
+  }, [playback, paused, last]);
 
   /** ボタンを押したら、そこから音を鳴らせる（iPhone は押した中でしか音を出せない）。 */
   const pressed = () => {
@@ -112,12 +119,17 @@ export function Tutorial({ onClose, audible: audibleAtOpen }: Props): JSX.Elemen
               onPointerLeave={(event) => {
                 if (event.pointerType === "mouse") hold("release", "hover");
               }}
+              onPointerDown={(event) => {
+                pressing.current = event.button === 0;
+              }}
               onPointerUp={() => {
+                if (!pressing.current) return;
+                pressing.current = false;
                 pressed();
                 hold("toggle", "user");
               }}
             >
-              <TutorialSceneView key={step} scene={scene} audible={audible} />
+              <TutorialSceneView key={step} scene={scene} audible={audible} paused={paused} />
             </div>
             <div className="tut-caption" aria-live="polite" aria-atomic>
               <p className="tut-count">

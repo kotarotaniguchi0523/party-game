@@ -4,10 +4,10 @@ import { playChip, playFanfare, playJingle } from "../client/effects/sound";
 import type { TutorialScene } from "../client/tutorial";
 import { DEMO_DATASET } from "../shared/demo";
 import type { Word } from "../shared/dataset";
-import { CHIPS } from "../shared/rules";
+import { CHIPS, DEFAULT_SETTINGS } from "../shared/rules";
 import { Sparkles } from "./Dressing";
 import { heatOf } from "./heat";
-import { formatCoins, teamStyle } from "./team";
+import { formatCoins, formatDelta, teamStyle } from "./team";
 
 /**
  * 遊び方のアニメの、コマごとの作り物の画面。本物の画面（ロビー、盤面、チップの帯、上の帯、結果、最終結果）と同じ
@@ -37,11 +37,19 @@ const SONG = DEMO_DATASET.songs[0]!.title;
 const ARTIST = DEMO_DATASET.artist.name;
 const CODE = "4821";
 
-/** 自チーム（チーム1）の、賭ける前、賭けたあと、開示のあとの残高と、当たりの戻り。 */
-const START = 1000;
-const STAKES = { [PROMISE.id]: 100, [FRIDGE.id]: 50 };
-const STAKED = START - 150;
-const PAID = STAKES[PROMISE.id]! * PROMISE.odds;
+/** 設定は、ルームを作るときの既定（初期コイン、曲数、制限時間）。 */
+const { initialCoins: START, songCount: SONGS, betSeconds: LIMIT } = DEFAULT_SETTINGS;
+/** 自チーム（チーム1）が約束（当たり）と冷蔵庫（外れ）に置くチップ。 */
+const HIT_CHIP = 100;
+const MISS_CHIP = 50;
+/** 賭けたあとの残高と、当たりの戻り、開示のあとの残高。 */
+const STAKED = START - HIT_CHIP - MISS_CHIP;
+const PAID = HIT_CHIP * PROMISE.odds;
+const SETTLED = STAKED + PAID;
+/** 3コマ目のタイマーは、制限時間から数え下ろす（tutorial.css の .tut-countdown。秒はここから渡す）。 */
+const COUNTDOWN = { "--from": LIMIT, "--secs": 7 } as CSSProperties;
+/** チーム2の残高（動かない）。 */
+const RIVAL = 1200;
 
 const at = (seconds: number) => ({ "--at": `${seconds}s` }) as CSSProperties;
 
@@ -105,24 +113,30 @@ function Stake({ chip, when }: { chip: number; when: number }) {
   );
 }
 
-/** 札の残高の文字数（styles が札の幅に収める。どちらの札も「1,450」のように5文字）。 */
-const COIN_DIGITS = { "--len": 5 } as CSSProperties;
+/** 札の残高の文字数（styles が札の幅に収める）。 */
+const lengthOf = (coins: number) => ({ "--len": formatCoins(coins).length }) as CSSProperties;
 
-/** 4コマ目の自チームとチーム2の札。自チームの残高は、コインが流れ込むあいだ数え上げる（tutorial.css の .tut-count）。 */
+/**
+ * 4コマ目の自チームとチーム2の札。自チームの残高は、コインが流れ込むあいだ、賭けたあとの額から開示のあとの額へ数え上げる
+ * （tutorial.css の .tut-balance。額はここから渡す）。
+ */
 function Plates() {
   return (
     <ol className="standings tut-plates" data-plates={2}>
       <li className="standing" style={teamStyle(0)} data-mine>
         <span className="standing-rank">1</span>
         <span className="standing-name">チーム1</span>
-        <span className="standing-coins tut-count" style={COIN_DIGITS} />
+        <span
+          className="standing-coins tut-balance"
+          style={{ ...lengthOf(SETTLED), "--from": STAKED, "--to": SETTLED } as CSSProperties}
+        />
         <small className="standing-unit">枚</small>
       </li>
       <li className="standing" style={teamStyle(1)}>
         <span className="standing-rank">2</span>
         <span className="standing-name">チーム2</span>
-        <span className="standing-coins" style={COIN_DIGITS}>
-          {formatCoins(1200)}
+        <span className="standing-coins" style={lengthOf(RIVAL)}>
+          {formatCoins(RIVAL)}
         </span>
         <small className="standing-unit">枚</small>
       </li>
@@ -179,7 +193,7 @@ function Lobby() {
 function Title() {
   return (
     <>
-      <Bar round="ラウンド 1/5">
+      <Bar round={`ラウンド 1/${SONGS}`}>
         <Shown to={0.8}>
           <span className="phase-label">曲を待っています</span>
         </Shown>
@@ -188,7 +202,8 @@ function Title() {
         </Shown>
         <Shown from={3.2}>
           <span className="timer">
-            15<small>秒</small>
+            {LIMIT}
+            <small>秒</small>
           </span>
         </Shown>
       </Bar>
@@ -232,9 +247,9 @@ function Tray() {
           <strong className="tut-swap">
             <Shown to={2.4}>0</Shown>
             <Shown from={2.4} to={4.4}>
-              100
+              {HIT_CHIP}
             </Shown>
-            <Shown from={4.4}>150</Shown>
+            <Shown from={4.4}>{HIT_CHIP + MISS_CHIP}</Shown>
           </strong>
         </span>
         <span>
@@ -242,7 +257,7 @@ function Tray() {
           <strong className="tut-swap">
             <Shown to={2.4}>{formatCoins(START)}</Shown>
             <Shown from={2.4} to={4.4}>
-              {formatCoins(START - 100)}
+              {formatCoins(START - HIT_CHIP)}
             </Shown>
             <Shown from={4.4}>{formatCoins(STAKED)}</Shown>
           </strong>
@@ -252,8 +267,8 @@ function Tray() {
         {CHIPS.map((amount) => (
           <span key={amount} className={`chip chip-face chip-${amount}`}>
             {amount}
-            {amount === 100 && <Pick from={0.8} to={3} />}
-            {amount === 50 && <Pick from={3} />}
+            {amount === HIT_CHIP && <Pick from={0.8} to={3} />}
+            {amount === MISS_CHIP && <Pick from={3} />}
           </span>
         ))}
       </div>
@@ -292,9 +307,9 @@ function Flight({ chip, when, onLand }: { chip: number; when: number; onLand: ()
 function Bet({ cue }: { cue: (sound: Cue) => void }) {
   return (
     <>
-      <Bar round="ラウンド 1/5">
+      <Bar round={`ラウンド 1/${SONGS}`}>
         <span className="timer">
-          <span className="tut-countdown" />
+          <span className="tut-countdown" style={COUNTDOWN} />
           <small>秒</small>
         </span>
       </Bar>
@@ -305,13 +320,13 @@ function Bet({ cue }: { cue: (sound: Cue) => void }) {
         <Card word={KIMI} />
         <Card word={FRIDGE} style={teamStyle(0)}>
           <Tap when={3.6} />
-          <Flight chip={50} when={3.8} onLand={() => cue("chip")} />
-          <Stake chip={50} when={4.4} />
+          <Flight chip={MISS_CHIP} when={3.8} onLand={() => cue("chip")} />
+          <Stake chip={MISS_CHIP} when={4.4} />
         </Card>
         <Card word={PROMISE} style={teamStyle(0)}>
           <Tap when={1.6} />
-          <Flight chip={100} when={1.8} onLand={() => cue("chip")} />
-          <Stake chip={100} when={2.4} />
+          <Flight chip={HIT_CHIP} when={1.8} onLand={() => cue("chip")} />
+          <Stake chip={HIT_CHIP} when={2.4} />
         </Card>
         <Card word={SKY} />
       </div>
@@ -330,20 +345,20 @@ const COINS = Array.from({ length: 12 }, (_, i) => ({
 function Reveal({ cue }: { cue: (sound: Cue) => void }) {
   return (
     <>
-      <Bar round="ラウンド 1/5">
+      <Bar round={`ラウンド 1/${SONGS}`}>
         <span className="phase-label">結果発表</span>
       </Bar>
       <Plates />
       <p className="tut-win tut-in" style={at(3)}>
-        当たり！ <strong>+{formatCoins(PAID - 150)}</strong>枚
+        当たり！ <strong>{formatDelta(SETTLED - START)}</strong>枚
       </p>
       <div className="grid tut-grid tut-result">
         <Card word={KIMI} className="tut-hit" style={at(0.6)} />
         <Card word={FRIDGE} className="tut-miss" style={{ ...teamStyle(0), "--miss-at": "2.2s" } as CSSProperties}>
-          <Stake chip={50} when={0} />
+          <Stake chip={MISS_CHIP} when={0} />
         </Card>
         <Card word={PROMISE} className="tut-hit" style={{ ...teamStyle(0), ...at(1.2) }}>
-          <Stake chip={100} when={0} />
+          <Stake chip={HIT_CHIP} when={0} />
         </Card>
         <Card word={SKY} className="tut-hit" style={at(1.8)} />
       </div>
@@ -373,7 +388,7 @@ const RANKING = [
 function Final({ cue }: { cue: (sound: Cue) => void }) {
   return (
     <>
-      <Bar round="ラウンド 5/5">
+      <Bar round={`ラウンド ${SONGS}/${SONGS}`}>
         <span className="phase-label">最終結果</span>
       </Bar>
       <section className="tut-winner">
@@ -410,10 +425,25 @@ function Final({ cue }: { cue: (sound: Cue) => void }) {
 
 /**
  * コマの作り物の画面。読み上げず、押せない（Tutorial.tsx が aria-hidden の枠に入れる）。コマごとに作り直す（key）ので、
- * 鳴らした音は、コマを移ったときと閉じたときに止める。`audible` でなければ鳴らさない。
+ * 鳴らした音は、止めたとき、コマを移ったとき、閉じたときに止める。`audible` でなければ鳴らさない。
  */
-export function TutorialSceneView({ scene, audible }: { scene: TutorialScene; audible: boolean }): JSX.Element {
+export function TutorialSceneView({
+  scene,
+  audible,
+  paused,
+}: {
+  scene: TutorialScene;
+  audible: boolean;
+  paused: boolean;
+}): JSX.Element {
   const playing = useRef(new Set<() => void>());
+  // 鳴っている音は、止めたとき（動きが止まっても音だけ続かないように）と、コマを移ったとき（key）に止める
+  useEffect(() => {
+    if (!paused) return;
+    const stops = playing.current;
+    for (const stop of stops) stop();
+    stops.clear();
+  }, [paused]);
   useEffect(() => {
     const stops = playing.current;
     return () => {

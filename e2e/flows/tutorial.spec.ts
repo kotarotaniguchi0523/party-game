@@ -7,7 +7,7 @@
  * 時間はページの時計（page.clock）で進め、コマの長さだけ実際に待たない。
  */
 import type { Page } from "@playwright/test";
-import { TUTORIAL_STEPS } from "../../src/client/tutorial";
+import { TUTORIAL_SEEN_KEY, TUTORIAL_STEPS } from "../../src/client/tutorial";
 import { expect, test } from "../fixtures";
 
 /** 遊び方のアニメのダイアログと、その中のボタン。 */
@@ -56,12 +56,15 @@ test.describe("初めての訪問", () => {
 
     // Act
     await tutorial.skip.click();
+    await expect(tutorial.dialog).toBeHidden();
+    const seen = await page.evaluate((key) => localStorage.getItem(key), TUTORIAL_SEEN_KEY);
     await page.reload();
     await page.waitForLoadState("networkidle");
 
-    // Assert
-    await expect(tutorial.dialog).toBeHidden();
+    // Assert（出ないのは、画面が読み終える前に見たからではなく、印が残っているから）
+    expect(seen).not.toBeNull();
     await expect(phone.home.join).toBeVisible();
+    await expect(tutorial.dialog).toBeHidden();
   });
 
   test("次へで最後のコマまで進め、「はじめる」で閉じられる", async ({ page, phone }) => {

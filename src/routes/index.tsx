@@ -1,5 +1,6 @@
 import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import { lazy, Suspense, useState, useSyncExternalStore, useTransition } from "react";
+import type { ComponentType } from "react";
 import { Button, Disclosure, DisclosurePanel, Form, Heading, Input, Label, TextField } from "react-aria-components";
 import * as v from "valibot";
 import { unlockAudio } from "../client/effects/sound";
@@ -9,11 +10,20 @@ import { ButtonLink } from "../components/ButtonLink";
 import { Hoard, Sparkles, StageDressing } from "../components/Dressing";
 import { EDGE_HOARD, TOP_HOARD } from "../components/hoards";
 import { CHIPS } from "../shared/rules";
+import type { TutorialProps } from "../components/Tutorial";
 
-// 遊び方のアニメは、開くときに読み込む（見たことのある端末では、トップで読む JS を増やさない）
-const Tutorial = lazy(async () =>
-  import("../components/Tutorial").then(({ Tutorial: component }) => ({ default: component })),
-);
+/**
+ * 遊び方のアニメは、開くときに読み込む（見たことのある端末では、トップで読む JS を増やさない）。
+ * 読めなかった（電波が切れた、版が変わった）ときは出さず、トップはそのまま使える。
+ */
+const Tutorial = lazy(async (): Promise<{ default: ComponentType<TutorialProps> }> => {
+  try {
+    const { Tutorial: component } = await import("../components/Tutorial");
+    return { default: component };
+  } catch {
+    return { default: () => null };
+  }
+});
 
 // ビルド時に事前生成する（tanstackStart の prerender）
 export const Route = createFileRoute("/")({
