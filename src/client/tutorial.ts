@@ -95,7 +95,7 @@ export function reducePlayback(playback: Playback, action: PlaybackAction): Play
         action.now,
       );
     case "tap":
-      return isPaused(playback) ? withHolds(playback, [], action.now) : withHolds(playback, ["user"], action.now);
+      return withHolds(playback, isPaused(playback) ? [] : ["user"], action.now);
     case "elapse":
       if (action.step !== playback.step || isPaused(playback)) return playback;
       if (isLastStep(playback)) return { ...playback, played: TUTORIAL_STEPS[LAST]!.ms, since: action.now };

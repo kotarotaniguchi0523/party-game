@@ -432,6 +432,12 @@ function Final({ cue }: { cue: (sound: Cue) => void }) {
   );
 }
 
+/** 鳴っている音をすべて止め、忘れる。 */
+function stopAll(stops: Set<() => void>): void {
+  for (const stop of stops) stop();
+  stops.clear();
+}
+
 /**
  * コマの作り物の画面。読み上げず、押せない（Tutorial.tsx が aria-hidden の枠に入れる）。コマごとに作り直す（key）ので、
  * 鳴らした音は、止めたとき、コマを移ったとき、閉じたときに止める。`audible` でなければ鳴らさない。
@@ -448,16 +454,11 @@ export function TutorialSceneView({
   const playing = useRef(new Set<() => void>());
   // 鳴っている音は、止めたとき（動きが止まっても音だけ続かないように）と、コマを移ったとき（key）に止める
   useEffect(() => {
-    if (!paused) return;
-    const stops = playing.current;
-    for (const stop of stops) stop();
-    stops.clear();
+    if (paused) stopAll(playing.current);
   }, [paused]);
   useEffect(() => {
     const stops = playing.current;
-    return () => {
-      for (const stop of stops) stop();
-    };
+    return () => stopAll(stops);
   }, []);
   const cue = (sound: Cue) => {
     if (audible) playing.current.add(SOUNDS[sound]());

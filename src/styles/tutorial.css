@@ -167,8 +167,9 @@
   animation: tut-out 0.3s ease-out var(--at, 0s) both;
 }
 
-/* `--at` 秒に押される（ボタン、カード） */
+/* `--at` 秒に押されるボタン。中のタップの輪（.tut-tap）を、ボタンの真ん中に置く */
 .tut-press {
+  position: relative;
   animation: tut-press 0.25s ease-out var(--at, 0s);
 }
 
@@ -194,10 +195,7 @@
   display: inline-grid;
 }
 
-.tut-swap > * {
-  grid-area: 1 / 1;
-}
-
+.tut-swap > *,
 /* ---- 上の帯と、盤面の部品の大きさ ---- */
 
 .tut-bar {
@@ -262,14 +260,17 @@
   font-size: 15px;
 }
 
-/* カードに置かれた自チームのチップ（山の代わりに1枚）と、縁の光 */
-.tut-pile {
+/* カードに置かれた自チームのチップ（山の代わりに1枚）と、帯から飛んでくるチップの置き場所（カードの下の真ん中） */
+.tut-pile,
+.tut-fly {
   position: absolute;
   bottom: 10px;
   left: 50%;
   width: 30px;
   margin-left: -15px;
 }
+
+/* カードの縁の光 */
 
 .tut-glow {
   position: absolute;
@@ -283,12 +284,7 @@
 
 /* 帯からカードへ飛ぶチップ。地の形は着いて消えた姿 */
 .tut-fly {
-  position: absolute;
-  bottom: 10px;
-  left: 50%;
   z-index: 2;
-  width: 30px;
-  margin-left: -15px;
   opacity: 0;
   pointer-events: none;
   animation: tut-fly 0.6s var(--ease-throw) var(--at, 0s) both;
@@ -311,10 +307,6 @@
   font-weight: 900;
   line-height: 1.15;
   text-align: center;
-}
-
-.tut-stage .tut-home .button {
-  position: relative;
 }
 
 .tut-stage .tut-lobby .room-code {
@@ -356,10 +348,6 @@
 .tut-host-label {
   color: var(--host-accent);
   font-weight: 900;
-}
-
-.tut-stage .tut-host .button {
-  position: relative;
 }
 
 /* ---- コマ: 賭ける ---- */
