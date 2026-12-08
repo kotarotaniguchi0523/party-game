@@ -66,12 +66,12 @@ export function Tutorial({ onClose, audible: audibleAtOpen }: TutorialProps): JS
 
   // いまのコマの残り時間が来たら次へ。止めたり、コマを移ったりしたら測り直す。最後のコマは見せ終えたらそのまま
   useEffect(() => {
-    if (paused) return;
+    if (isPaused(playback)) return;
     const ms = remainingMs(playback, performance.now());
-    if (last && ms === 0) return;
-    const timer = setTimeout(() => dispatch({ type: "elapse", step, now: performance.now() }), ms);
+    if (isLastStep(playback) && ms === 0) return;
+    const timer = setTimeout(() => dispatch({ type: "elapse", step: playback.step, now: performance.now() }), ms);
     return () => clearTimeout(timer);
-  }, [playback, paused, last, step]);
+  }, [playback]);
 
   /** ボタンを押したら、そこから音を鳴らせる（iPhone は押した中でしか音を出せない）。 */
   const pressed = () => {

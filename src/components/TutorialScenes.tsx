@@ -52,6 +52,9 @@ const COUNTDOWN = { "--from": LIMIT, "--secs": 7 } as CSSProperties;
 /** チーム2の残高（動かない）。 */
 const RIVAL = 1200;
 
+/** 1曲目の上の帯の、ラウンドの表示。 */
+const FIRST_ROUND = `ラウンド 1/${SONGS}`;
+
 const at = (seconds: number) => ({ "--at": `${seconds}s` }) as CSSProperties;
 
 /** 指でタップした印。`when` 秒に、親の真ん中で輪が縮んで消える。 */
@@ -194,7 +197,7 @@ function Lobby() {
 function Title() {
   return (
     <>
-      <Bar round={`ラウンド 1/${SONGS}`}>
+      <Bar round={FIRST_ROUND}>
         <Shown to={0.8}>
           <span className="phase-label">曲を待っています</span>
         </Shown>
@@ -308,7 +311,7 @@ function Flight({ chip, when, onLand }: { chip: number; when: number; onLand: ()
 function Bet({ cue }: { cue: (sound: Cue) => void }) {
   return (
     <>
-      <Bar round={`ラウンド 1/${SONGS}`}>
+      <Bar round={FIRST_ROUND}>
         <span className="timer">
           <span className="tut-countdown" style={COUNTDOWN} />
           <small>秒</small>
@@ -346,7 +349,7 @@ const COINS = Array.from({ length: 12 }, (_, i) => ({
 function Reveal({ cue }: { cue: (sound: Cue) => void }) {
   return (
     <>
-      <Bar round={`ラウンド 1/${SONGS}`}>
+      <Bar round={FIRST_ROUND}>
         <span className="phase-label">結果発表</span>
       </Bar>
       <Plates />
