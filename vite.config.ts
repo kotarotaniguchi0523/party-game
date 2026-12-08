@@ -168,11 +168,10 @@ export default defineConfig({
       nursery: "error",
     },
     rules: {
-      // TanStack Router の ESLint プラグイン（oxlint の JS プラグインとして動かす）。型情報の要らない規則は全部入れる。
-      // prefer-structural-sharing は入れない。型情報（typescript-eslint の parserServices）がないと何もせずに終わる規則で、
-      // oxlint の JS プラグインには型情報が渡らない（入れても何も見ない）。
-      // TanStack Start の ESLint プラグイン（@tanstack/eslint-plugin-start）の2つの規則も同じ理由で入れない。こちらは型情報が
-      // ないと、どのファイルでも例外を投げて lint が止まる（どちらも React Server Components の境目を見る規則で、このアプリは使っていない）
+      // TanStack Router の ESLint プラグイン（oxlint の JS プラグインとして動かす）。規則は全部入れる。ただし oxlint の JS プラグインには
+      // 型情報（typescript-eslint の parserServices）が渡らないので、型情報の要る規則は入れない:
+      // - router の prefer-structural-sharing: 何もせずに終わる
+      // - @tanstack/eslint-plugin-start の2つの規則: どのファイルでも例外を投げて lint が止まる（React Server Components 向けで、使っていない）
       "@tanstack/router/create-route-property-order": "error",
       "@tanstack/router/route-param-names": "error",
       "@tanstack/router/no-unselected-router-state": "error",

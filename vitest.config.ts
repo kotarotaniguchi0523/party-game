@@ -3,7 +3,8 @@ import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import { defineConfig } from "vite-plus";
 import { datasetsPlugin } from "./scripts/datasets-plugin.ts";
 
-// vite.config.ts（Start と Cloudflare のビルド用プラグイン）は読まず、テストは 2 つの層に分けて流す
+// vite.config.ts（Start と Cloudflare のビルド用プラグイン）は読まず、テストは 2 つの層に分けて流す。
+// Start のプラグインだけは、worker の層に足す（下）
 export default defineConfig({
   test: {
     projects: [
@@ -21,6 +22,7 @@ export default defineConfig({
         plugins: [
           datasetsPlugin(),
           // 経路の表（test/worker/router.test.ts）が読む経路とサーバー関数を、アプリのサーバー側と同じに変換する。
+          // vite.config.ts の設定は渡さない（importProtection は画面側だけ、prerender はビルドだけに効き、サーバー側の変換は変わらない）。
           // Vitest の中では開発サーバーもビルドも動かさない（Start の Testing の手引き。試験段階）。経路の表（routeTree.gen.ts）は
           // 起動のときに1回だけ作り直し、見張っている間は作り直さないので、経路のファイルを足したり動かしたりしたら Vitest を起動し直す
           tanstackStart(),
