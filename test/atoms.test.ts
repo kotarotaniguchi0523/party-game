@@ -2,6 +2,7 @@
  * 端末の状態（atoms）。本物の RoomCore で局面を作り、偽の WebSocket（FakeNetwork）で本物の store につなぐ。
  * 確かめるのは画面が読むもの（盤面、カードのチップ、残高、知らせ、確認ダイアログ、演出の印）と、ルームへ送ったメッセージだけ。
  */
+import { createStore } from "jotai/vanilla";
 import { describe, expect, it } from "vite-plus/test";
 import * as atoms from "../src/client/atoms";
 import { withoutAnswers } from "../src/shared/dataset";
@@ -1444,6 +1445,18 @@ describe("ロビー", () => {
     expect(store.get(atoms.noMembers)).toBe(false);
   });
 
+  it("チームに入っていない人だけなら、開始できない", () => {
+    // Arrange
+    const room = createRoom();
+    const mc = joinAs(room.core, "司会", null);
+
+    // Act
+    const { store } = new FakeNetwork(room).connect(mc);
+
+    // Assert
+    expect(store.get(atoms.noMembers)).toBe(true);
+  });
+
   it("メンバーが1人もいないルームと、局面が届く前は、メンバーがいない", () => {
     // Arrange: だれも参加していないルームを、参加証を確かめない FakeNetwork で見る
     const room = createRoom();
@@ -2400,6 +2413,17 @@ describe("司会者モード", () => {
     return { room, network, alice: network.connect(room.alice), bob: network.connect(room.bob) };
   }
 
+  it("参加証も局面もないうちは、司会者モードでも代わるかを聞いてもいない", () => {
+    // Arrange
+    const store = createStore();
+
+    // Act
+    const state = [store.get(atoms.hostMode), store.get(atoms.hostBusy)];
+
+    // Assert
+    expect(state).toEqual([false, false]);
+  });
+
   it("司会者モードは、ルームの司会者が自分のときだけオンで、司会者の名前を読める", () => {
     // Arrange
     const { alice, bob } = lobbyTerminals();
@@ -2422,7 +2446,8 @@ describe("司会者モード", () => {
 
     // Assert
     expect(bob.sent.at(-1)).toEqual({ type: "host.claim", takeover: false });
-    expect(bob.store.get(atoms.hostBusy)).toEqual({ hostId: alice.memberId });
+    expect(bob.store.get(atoms.hostBusy)).toBe(true);
+    expect(bob.store.get(atoms.host)?.id).toBe(alice.memberId);
     expect(bob.store.get(atoms.hostMode)).toBe(false);
     expect(alice.store.get(atoms.hostMode)).toBe(true);
   });
@@ -2435,11 +2460,12 @@ describe("司会者モード", () => {
 
     // Act
     bob.store.set(atoms.takeOverHost);
+    const asking = bob.store.get(atoms.hostBusy);
     bob.flush();
 
     // Assert
     expect(bob.sent.at(-1)).toEqual({ type: "host.claim", takeover: true });
-    expect(bob.store.get(atoms.hostBusy)).toBeNull();
+    expect(asking).toBe(false);
     expect(bob.store.get(atoms.hostMode)).toBe(true);
     expect(alice.store.get(atoms.hostMode)).toBe(false);
   });
@@ -2455,7 +2481,7 @@ describe("司会者モード", () => {
     bob.store.set(atoms.cancelTakeOver);
 
     // Assert
-    expect(bob.store.get(atoms.hostBusy)).toBeNull();
+    expect(bob.store.get(atoms.hostBusy)).toBe(false);
     expect(bob.sent).toHaveLength(sent);
   });
 
@@ -2498,8 +2524,8 @@ describe("司会者モード", () => {
     other.flush();
 
     // Assert
-    expect(pressed.store.get(atoms.hostBusy)).not.toBeNull();
-    expect(other.store.get(atoms.hostBusy)).toBeNull();
+    expect(pressed.store.get(atoms.hostBusy)).toBe(true);
+    expect(other.store.get(atoms.hostBusy)).toBe(false);
   });
 
   it("オンにしようとしてから断られるまでに、ほかの変更の局面が届いても、代わるかを聞く", () => {
@@ -2512,7 +2538,7 @@ describe("司会者モード", () => {
     bob.flush();
 
     // Assert
-    expect(bob.store.get(atoms.hostBusy)).toEqual({ hostId: room.alice });
+    expect(bob.store.get(atoms.hostBusy)).toBe(true);
   });
 
   it("代わるかを聞いているあいだに、司会者の代わらない局面が届いても、聞き続ける", () => {
@@ -2525,7 +2551,7 @@ describe("司会者モード", () => {
     network.send(room.alice, { type: "member.update", nickname: "アリス2" });
 
     // Assert
-    expect(bob.store.get(atoms.hostBusy)).toEqual({ hostId: room.alice });
+    expect(bob.store.get(atoms.hostBusy)).toBe(true);
   });
 
   it("一度聞いて答えたタブには、同じ人のほかのタブでオンにしようとした分を聞かない", () => {
@@ -2541,8 +2567,8 @@ describe("司会者モード", () => {
     second.flush();
 
     // Assert
-    expect(second.store.get(atoms.hostBusy)).not.toBeNull();
-    expect(first.store.get(atoms.hostBusy)).toBeNull();
+    expect(second.store.get(atoms.hostBusy)).toBe(true);
+    expect(first.store.get(atoms.hostBusy)).toBe(false);
   });
 
   it("オンにできたタブには、そのあと同じ人のほかのタブでオンにしようとした分を聞かない", () => {
@@ -2559,8 +2585,9 @@ describe("司会者モード", () => {
     second.flush();
 
     // Assert
-    expect(second.store.get(atoms.hostBusy)).toEqual({ hostId: room.alice });
-    expect(first.store.get(atoms.hostBusy)).toBeNull();
+    expect(second.store.get(atoms.hostBusy)).toBe(true);
+    expect(second.store.get(atoms.host)?.id).toBe(room.alice);
+    expect(first.store.get(atoms.hostBusy)).toBe(false);
   });
 
   it("代わるかを聞いているあいだに切れてつなぎ直したら、聞くのをやめ、ほかのタブの分も聞かない", () => {
@@ -2574,7 +2601,7 @@ describe("司会者モード", () => {
     network.send(room.bob, { type: "host.claim", takeover: false });
 
     // Assert
-    expect(bob.store.get(atoms.hostBusy)).toBeNull();
+    expect(bob.store.get(atoms.hostBusy)).toBe(false);
     expect(bob.store.get(atoms.hostMode)).toBe(false);
   });
 
@@ -2590,7 +2617,7 @@ describe("司会者モード", () => {
     bob.flush();
 
     // Assert
-    expect(bob.store.get(atoms.hostBusy)).toBeNull();
+    expect(bob.store.get(atoms.hostBusy)).toBe(false);
     expect(bob.store.get(atoms.host)).toBeNull();
   });
 
@@ -2682,10 +2709,11 @@ describe("チームを減らす", () => {
     expect(removable).toBe(true);
   });
 
-  it("下限（2チーム）では減らせない", () => {
+  it("下限（2チーム）では、最後のチームにだれもいなくても減らせない", () => {
     // Arrange
     const room = lobbyRoom();
     room.go({ kind: "removeTeam" });
+    room.core.handle(room.bob, { type: "member.update", teamId: "t1" });
     const alice = new FakeNetwork(room).connect(room.alice);
 
     // Act

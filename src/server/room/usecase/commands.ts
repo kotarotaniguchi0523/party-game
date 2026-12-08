@@ -147,7 +147,7 @@ export function join(
 
 /**
  * 保存できなかった操作を、送った人にだけ断る。ほかの人にはまだ何も配っていない。
- * 却下の知らせは今あるものを使う（賭けは `invalid`、司会者の操作は `invalid`、名前とチームは今の状態で戻させる）。
+ * 却下の知らせは今あるものを使う（賭けは `invalid`、司会者の操作は `invalid`、名前とチームと司会者のオン・オフは今の状態で戻させる）。
  */
 export function refuse(state: RoomState, memberId: string, message: ClientMessage, ctx: Ctx): Outgoing[] {
   const to = { memberId };
@@ -155,11 +155,10 @@ export function refuse(state: RoomState, memberId: string, message: ClientMessag
     case "bet.place":
     case "bet.undo":
       return [{ to, message: rejected(message.opId, "invalid") }];
-    case "member.update":
-      return [{ to, message: snapshotOf(state, ctx) }];
     case "admin":
       return [{ to, message: adminRejected(state.version, "invalid") }];
-    // 司会者のオン・オフは、今の状態で戻させる
+    // 名前とチーム、司会者のオン・オフは、今の状態で戻させる
+    case "member.update":
     case "host.claim":
     case "host.release":
       return [{ to, message: snapshotOf(state, ctx) }];
@@ -258,8 +257,8 @@ function admin(state: RoomState, memberId: string, expectedVersion: number, acti
  * `takeover`（代わると確かめた）のときだけ代わり、そうでなければ送った人にだけ、いまの司会者を知らせる。
  */
 function claimHost(state: RoomState, memberId: string, takeover: boolean, ctx: Ctx): Step {
-  const member = state.room.context.members.some((each) => each.id === memberId);
-  if (!member || state.host === memberId) return { state, out: [] };
+  const joined = state.room.context.members.some((member) => member.id === memberId);
+  if (!joined || state.host === memberId) return { state, out: [] };
   if (state.host !== null && !takeover) {
     return { state, out: [{ to: { memberId }, message: { type: "host.busy", hostId: state.host } }] };
   }

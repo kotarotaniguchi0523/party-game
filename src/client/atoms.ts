@@ -112,9 +112,10 @@ export const selectedChip = atom<Chip>(CHIPS[0]);
 /** 送ったが、まだ返事が来ていない操作（trackPending で書き換える）。 */
 export const pendingOps = atomWithReducer<readonly PendingOp[], PendingEvent>([], trackPending);
 /**
- * 司会者モードをオンにしようとしたら、ほかの人（`hostId`）がオンにしていた。代わるかを聞いているあいだだけある。
+ * 司会者モードをオンにしようとしたら、ほかの人（いまの司会者 `host`）がオンにしていた。代わるかを聞いているあいだだけ立つ。
+ * `host.busy` はその司会者を載せた局面のあとに届くので、だれに代わるかは `host` で分かる。
  */
-export const hostBusy = atom<{ hostId: string } | null>(null);
+export const hostBusy = atom(false);
 /**
  * この端末で司会者モードをオンにしようとして、まだ司会者になっていない。`host.busy` は同じ参加証のすべての接続に届くので、
  * 代わるかを聞くのは、オンにしようとした端末だけにする。
@@ -589,7 +590,7 @@ function receiveSnapshot(get: Getter, set: Setter, message: Extract<ServerMessag
     set(adminRequest, { type: "settled" });
     // 司会者モードの返事（host.busy）も失われたかもしれない。司会者はつなぎ直した局面で決まるので、聞いていたことは捨てる
     set(claimingHost, false);
-    set(hostBusy, null);
+    set(hostBusy, false);
   }
   // 局面が進んだら、開いていた確認ダイアログを閉じる
   if (before?.version !== view.version) set(adminRequest, { type: "cancel" });
@@ -607,7 +608,7 @@ function followHost(get: Getter, set: Setter, before: string | null, after: stri
   // 前の司会者の端末で開いていた確認ダイアログを閉じる（代わったあとに押しても断られる）
   if (before !== after) set(adminRequest, { type: "cancel" });
   // 代わるかを聞いているあいだに司会者が代わった（オフにした、ほかの人が代わった）ら、聞くのをやめる
-  if (get(hostBusy)?.hostId !== after) set(hostBusy, null);
+  if (before !== after) set(hostBusy, false);
   if (after === get(myId)) set(claimingHost, false);
 }
 
@@ -653,7 +654,7 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
       break;
     case "host.busy":
       // 賭けの却下と同じく、ほかのタブでオンにしようとした分は聞かない
-      if (get(claimingHost)) set(hostBusy, { hostId: message.hostId });
+      if (get(claimingHost)) set(hostBusy, true);
       set(claimingHost, false);
       break;
   }
@@ -694,17 +695,16 @@ export const updateMember = atom(null, (get, _set, change: { nickname?: string; 
  * （`hostBusy` が立つ）。`takeover` で送り直すと、その人から代わる。
  */
 export const setHostMode = atom(null, (get, set, on: boolean) => {
-  set(hostBusy, null);
   set(claimingHost, on);
   get(outbox).post(on ? { type: "host.claim", takeover: false } : { type: "host.release" });
 });
-/** 司会者を代わる（`hostBusy` で聞いたあと）。 */
+/** 司会者を代わる（`hostBusy` で聞いたあと）。返事を待たずに、聞くのをやめる。 */
 export const takeOverHost = atom(null, (get, set) => {
-  set(hostBusy, null);
+  set(hostBusy, false);
   get(outbox).post({ type: "host.claim", takeover: true });
 });
 /** 代わるのをやめる。 */
-export const cancelTakeOver = atom(null, (_get, set) => set(hostBusy, null));
+export const cancelTakeOver = atom(null, (_get, set) => set(hostBusy, false));
 
 /**
  * 司会者の操作を送る。版番号を付けるので、2人が同時に押しても片方だけが通る。

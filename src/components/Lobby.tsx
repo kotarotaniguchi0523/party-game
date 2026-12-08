@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { JSX } from "react";
 import * as v from "valibot";
 import * as atoms from "../client/atoms";
-import type { Team } from "../shared/protocol";
+import type { Member, Team } from "../shared/protocol";
 import { NicknameSchema } from "../shared/rules";
 import { CenteredDialog } from "./ConfirmDialog";
 import { Hoard } from "./Dressing";
@@ -54,7 +54,6 @@ export function Lobby(): JSX.Element {
 /** ロビーのチームの欄。チームの名前と、そのチームのメンバー（自分には印）。 */
 function LobbyTeam({ team, color }: { team: Team; color: number }) {
   const members = useAtomValue(atoms.teamMembers(team.id));
-  const myId = useAtomValue(atoms.myId);
   return (
     // 右下の角に、チームの色のチップと金貨の小さな山を敷く
     <Hoard sides={[[], LOBBY_HOARD]} height={0} team={color} className="lobby-team">
@@ -62,14 +61,7 @@ function LobbyTeam({ team, color }: { team: Team; color: number }) {
         {team.name}
         <small>{members.length}人</small>
       </h2>
-      <ul>
-        {members.map((member) => (
-          <li key={member.id}>
-            {member.nickname}
-            {member.id === myId && <span className="you">あなた</span>}
-          </li>
-        ))}
-      </ul>
+      <MemberNames members={members} />
     </Hoard>
   );
 }
@@ -77,12 +69,11 @@ function LobbyTeam({ team, color }: { team: Team; color: number }) {
 /** いまの司会者。まだだれもいなければ、司会者モードのオンのしかた。 */
 function LobbyHost() {
   const host = useAtomValue(atoms.host);
-  const myId = useAtomValue(atoms.myId);
   if (!host) return <p className="hint">司会者モードをオンにすると進行できます（右上のメニュー）</p>;
   return (
     <p className="lobby-host">
       司会者: {host.nickname}
-      {host.id === myId && <span className="you">あなた</span>}
+      <You memberId={host.id} />
     </p>
   );
 }
@@ -90,21 +81,33 @@ function LobbyHost() {
 /** どのチームにも入っていないメンバー（司会だけをする人）。いなければ出さない。 */
 function Teamless() {
   const members = useAtomValue(atoms.teamlessMembers);
-  const myId = useAtomValue(atoms.myId);
   if (members.length === 0) return null;
   return (
     <section className="lobby-teamless">
       <h2>チームなし（司会だけ）</h2>
-      <ul>
-        {members.map((member) => (
-          <li key={member.id}>
-            {member.nickname}
-            {member.id === myId && <span className="you">あなた</span>}
-          </li>
-        ))}
-      </ul>
+      <MemberNames members={members} />
     </section>
   );
+}
+
+/** メンバーの名前の並び。自分には印を付ける。 */
+function MemberNames({ members }: { members: readonly Member[] }) {
+  return (
+    <ul>
+      {members.map((member) => (
+        <li key={member.id}>
+          {member.nickname}
+          <You memberId={member.id} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** 自分なら「あなた」の印。 */
+function You({ memberId }: { memberId: string }) {
+  const myId = useAtomValue(atoms.myId);
+  return memberId === myId && <span className="you">あなた</span>;
 }
 
 /** チームとニックネームの変更。ロビーと、ロビーから開いたデモで出す。切れているあいだの変更は届かないので押せない。 */

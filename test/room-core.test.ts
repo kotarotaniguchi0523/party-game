@@ -2289,6 +2289,19 @@ describe("司会者はルームに1人だけ", () => {
     expect(core.view().hostId).toBe(taro);
   });
 
+  it("参加していない人がオンにしようとしても、司会者にならず何も配らない", () => {
+    // Arrange
+    const { core } = createRoom();
+    joinAs(core, "たろう", "t1");
+
+    // Act
+    const out = core.handle("stranger", claim(true));
+
+    // Assert
+    expect(out).toEqual([]);
+    expect(core.view().hostId).toBeNull();
+  });
+
   it("もう自分がオンなら、何も配らない", () => {
     // Arrange
     const { core, alice } = lobbyRoom();

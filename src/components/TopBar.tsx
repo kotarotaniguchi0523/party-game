@@ -143,16 +143,16 @@ function Menu() {
 /** ほかの人が司会者モードのときにオンにしようとしたら、代わるかを確かめる。 */
 function TakeOverDialog() {
   const busy = useAtomValue(atoms.hostBusy);
-  const members = useAtomValue(atoms.members);
+  const host = useAtomValue(atoms.host);
   const takeOver = useSetAtom(atoms.takeOverHost);
   const cancel = useSetAtom(atoms.cancelTakeOver);
   // つながっていないあいだは送れない（ためずに捨てる）ので、確認ダイアログと同じく押せなくする
   const live = useAtomValue(atoms.live);
-  const name = members?.find((member) => member.id === busy?.hostId)?.nickname ?? "ほかの人";
+  const name = host?.nickname ?? "ほかの人";
   return (
     <CenteredDialog
       role="alertdialog"
-      isOpen={busy !== null}
+      isOpen={busy}
       onOpenChange={(open) => {
         if (!open) cancel();
       }}
