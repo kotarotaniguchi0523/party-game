@@ -97,7 +97,7 @@ describe("つないだとき", () => {
     expect(stranger.store.get(atoms.myTeamId)).toBeUndefined();
   });
 
-  it("メンバーにいない端末は、受付中でもチップを置けない", () => {
+  it("メンバーにいない端末は、受付中でもチップを置けず、外すこともできない", () => {
     // Arrange: 本物のサーバー（room.server.ts）は参加証の合わない接続を断るので、この局面は本物では作れない。
     // 端末も自分がメンバーにいなければ賭けを送らない守りを持つので、参加証を確かめない FakeNetwork につないで確かめる
     const room = bettingRoom();
@@ -109,6 +109,7 @@ describe("つないだとき", () => {
 
     // Assert
     expect(stranger.store.get(atoms.canBet)).toBe(false);
+    expect(stranger.store.get(atoms.canUndo)).toBe(false);
     expect(placed).toBeNull();
     expect(stranger.sent).toEqual([]);
   });
