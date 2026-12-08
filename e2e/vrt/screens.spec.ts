@@ -25,11 +25,13 @@ test.afterEach(() => {
   const shots = testInfo.attachments.filter(
     ({ name, path }) => name.endsWith("-actual.png") && path !== undefined && existsSync(path),
   );
+  // 1枚を1回で書く（行ごとに書くと、並べて流すほかのテストの出力と行が混ざる）
   for (const { name, path } of shots) {
-    const data = readFileSync(path!).toString("base64");
-    process.stdout.write(`\n=====BEGIN ${name.replace("-actual.png", ".png")}\n`);
-    for (let at = 0; at < data.length; at += 1000) process.stdout.write(`${data.slice(at, at + 1000)}\n`);
-    process.stdout.write("=====END\n");
+    const lines =
+      readFileSync(path!)
+        .toString("base64")
+        .match(/.{1,1000}/gu) ?? [];
+    process.stdout.write(`\n=====BEGIN ${name.replace("-actual.png", ".png")}\n${lines.join("\n")}\n=====END\n`);
   }
 });
 
