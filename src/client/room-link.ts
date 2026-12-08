@@ -107,7 +107,7 @@ export function linkRoom(memberId: string, { socket, after, clock, show, report 
     overdue = undefined;
   };
   const watch = () => {
-    const waiting = pinged || store.get(atoms.pendingOps).length > 0 || store.get(atoms.adminBusy);
+    const waiting = pinged || store.get(atoms.awaitingReply);
     if (waiting) {
       overdue ??= after(REPLY_MS, () => {
         overdue = undefined;
@@ -117,7 +117,7 @@ export function linkRoom(memberId: string, { socket, after, clock, show, report 
       unset();
     }
   };
-  const unwatch = [store.sub(atoms.pendingOps, watch), store.sub(atoms.adminBusy, watch)];
+  const unwatch = store.sub(atoms.awaitingReply, watch);
 
   let failures = 0;
   // つながっていた端末が、前につながってから続けて切れた回数と、最初に切れた時刻
@@ -190,7 +190,7 @@ export function linkRoom(memberId: string, { socket, after, clock, show, report 
       watch();
     },
     stop: () => {
-      for (const stopOne of unwatch) stopOne();
+      unwatch();
       unset();
     },
   };

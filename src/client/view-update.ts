@@ -10,22 +10,23 @@ export type TeamRequest = { teamId: string | null };
 
 /**
  * 届いた局面に、この端末が送ってまだ局面に届いていない変更を重ねる（賭けの返事待ちと同じく、返事を待たずに見せる）。
- * 自分のチームの変更（ロビーでないときと、局面にないチームへの変更は断られるので重ねない）と、司会者が送ったチームの削減（`removing` の
- * チームが最後にあり、ロビーで外せるときだけ外す。重ねたチームの変更のあとで確かめる）。
+ * 自分のチームの変更（送った順の `requests` のうち、局面にあるチームへの最後の変更。ロビーでないときと、局面にない
+ * チームへの変更は断られるので重ねない）と、司会者が送ったチームの削減（`removing` のチームが最後にあり、ロビーで外せる
+ * ときだけ外す。重ねたチームの変更のあとで確かめる）。
  * 操作は1本の WebSocket で順に届くので、重ねたまま次の操作を送っても、サーバーは重ねた変更のあとで受ける。
  */
 export function withPending(
   view: RoomView,
   me: string | null,
-  request: TeamRequest | null,
+  requests: readonly TeamRequest[],
   removing: string | null,
 ): RoomView {
   // チームを変えられるのはロビーでだけ（ほかの局面ではサーバーが断る）
-  const known =
-    request !== null &&
-    view.phase === "lobby" &&
-    (request.teamId === null || view.teams.some((team) => team.id === request.teamId));
-  const members = known
+  const request =
+    view.phase === "lobby"
+      ? requests.findLast(({ teamId }) => teamId === null || view.teams.some((team) => team.id === teamId))
+      : undefined;
+  const members = request
     ? view.members.map((member) => (member.id === me ? { ...member, teamId: request.teamId } : member))
     : view.members;
   const removes =
@@ -49,7 +50,8 @@ const settlesTeam = (view: RoomView, me: string | null, request: TeamRequest): b
 /**
  * 送った順のチームの変更（`requests`）から、届いた局面で待ち終えたものを前から下ろす。サーバーは送った順に受けるので、
  * 先頭が局面に届くまでは後ろも待つ（A→B→A と選び直したとき、B より前の局面に A が出ていても待ち終えない）。
- * 下ろした最後の変更がそのとおりにならず、ほかに待つものもなければ断られたので、`refused` を立てる。
+ * ロビーを離れて、下ろした最後の変更がそのとおりにならず、ほかに待つものもなければ断られたので、`refused` を立てる。
+ * チームがなくなったときは知らせない（チームの ID は並び順なので、増やし直した同じ ID のチームへ、あとで変わることがある）。
  */
 export function settleTeams(
   view: RoomView,
@@ -59,7 +61,7 @@ export function settleTeams(
   const waiting = requests.findIndex((request) => !settlesTeam(view, me, request));
   if (waiting !== -1) return { pending: requests.slice(waiting), refused: false };
   const last = requests.at(-1);
-  return { pending: [], refused: last !== undefined && !joined(view, me, last) };
+  return { pending: [], refused: view.phase !== "lobby" && last !== undefined && !joined(view, me, last) };
 }
 
 /**

@@ -543,6 +543,33 @@ describe("端末とルームのつながり", () => {
       expect(terminal.socket.reconnects).toBe(1);
     });
 
+    it("チームの変更の返事が来ないまま4秒たったら、つなぎ直す（返事を待たずに見せるので、知らせなく切れていたら気づく）", () => {
+      // Arrange
+      const terminal = synced(lobbyRoom());
+      terminal.store.set(atoms.updateMember, { teamId: "t3" });
+
+      // Act
+      terminal.timers.advance(4000);
+
+      // Assert
+      expect(terminal.store.get(atoms.awaitingReply)).toBe(true);
+      expect(terminal.socket.reconnects).toBe(1);
+    });
+
+    it("司会者モードのオンの返事が来ないまま4秒たったら、つなぎ直す", () => {
+      // Arrange: ボブはまだ司会者でない
+      const room = lobbyRoom();
+      const terminal = synced(room, room.bob);
+      terminal.store.set(atoms.setHostMode, true);
+
+      // Act
+      terminal.timers.advance(4000);
+
+      // Assert
+      expect(terminal.store.get(atoms.awaitingReply)).toBe(true);
+      expect(terminal.socket.reconnects).toBe(1);
+    });
+
     it("返事が届いて待つものがなくなったら、見張りを外す", () => {
       // Arrange
       const room = bettingRoom();
@@ -567,6 +594,19 @@ describe("端末とルームのつながり", () => {
       // Act
       terminal.stop();
       terminal.store.set(atoms.placeBet, "a-tears");
+      terminal.timers.advance(60_000);
+
+      // Assert
+      expect(terminal.socket.reconnects).toBe(0);
+    });
+
+    it("やめたあとに返事を待ち始めても、見張らない", () => {
+      // Arrange
+      const terminal = synced(bettingRoom());
+
+      // Act
+      terminal.stop();
+      terminal.store.set(atoms.placeBet, "a-summer");
       terminal.timers.advance(60_000);
 
       // Assert

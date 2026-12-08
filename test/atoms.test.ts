@@ -1564,10 +1564,45 @@ describe("ロビー", () => {
     network.go(room.bob, { kind: "removeTeam" });
     network.go(room.bob, { kind: "addTeam" });
 
-    // Assert: 戻した訳を知らせる
+    // Assert: 断られたとは知らせない（チームの ID は並び順なので、増やし直した t3 へあとで変わることがある）
     expect(alice.store.get(atoms.teamIds)).toEqual(["t1", "t2", "t3"]);
     expect(alice.store.get(atoms.myTeamId)).toBe("t1");
-    expect(alice.store.get(atoms.notice)?.text).toBe("チームを変えられませんでした");
+    expect(alice.store.get(atoms.notice)).toBeNull();
+  });
+
+  it("外して増やし直したチームへは、あとで届いた変更でそのまま移る（断られたとは知らせない）", () => {
+    // Arrange: アリスの t3 への変更が届く前に、ボブが司会者を代わって t3 を外し、また増やす
+    const room = lobbyRoom();
+    const network = new FakeNetwork(room);
+    const alice = network.connect(room.alice);
+    alice.store.set(atoms.updateMember, { teamId: "t3" });
+    network.send(room.bob, { type: "host.claim", takeover: true });
+    network.go(room.bob, { kind: "removeTeam" });
+    network.go(room.bob, { kind: "addTeam" });
+
+    // Act
+    alice.flush();
+
+    // Assert
+    expect(alice.store.get(atoms.myTeamId)).toBe("t3");
+    expect(alice.store.get(atoms.notice)).toBeNull();
+  });
+
+  it("続けて変えた後のチームが外されたら、前に変えたチームを重ねる（前の変更はまだ届く）", () => {
+    // Arrange: t1 のアリスが t2、t3 と続けて選ぶ
+    const room = lobbyRoom();
+    const network = new FakeNetwork(room);
+    const alice = network.connect(room.alice);
+    alice.store.set(atoms.updateMember, { teamId: "t2" });
+    alice.store.set(atoms.updateMember, { teamId: "t3" });
+
+    // Act: アリスの変更が届く前に、ボブが司会者を代わって t3 を外す
+    network.send(room.bob, { type: "host.claim", takeover: true });
+    network.go(room.bob, { kind: "removeTeam" });
+
+    // Assert
+    expect(alice.store.get(atoms.teamIds)).toEqual(["t1", "t2"]);
+    expect(alice.store.get(atoms.myTeamId)).toBe("t2");
   });
 
   it("チームの変更が届く前にゲームが始まったら、重ねるのをやめる（ロビーに戻っても重ねない）", () => {

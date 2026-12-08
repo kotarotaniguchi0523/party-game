@@ -63,7 +63,7 @@ export const pendingOps = atomWithReducer<readonly PendingOp[], PendingEvent>([]
 const hostRequest = atomWithReducer<HostRequest, HostEvent>(HOST_IDLE, hostFlow);
 /**
  * この端末で送ったチームの変更（null はどのチームにも入らない）で、まだ局面に届いていないもの（送った順）。
- * 返事を待たずに、最後の変更を画面に重ねる。先頭から settleTeams で下ろし、つなぎ直したら全部下ろす。
+ * 返事を待たずに、局面にあるチームへの最後の変更を画面に重ねる。先頭から settleTeams で下ろし、つなぎ直したら全部下ろす。
  */
 const teamRequests = atom<readonly TeamRequest[]>([]);
 /** 司会者の操作（adminFlow で書き換える）。確認ダイアログ、返事待ち、送れるかはここから出す。 */
@@ -96,7 +96,7 @@ const displayed = atom((get) => {
   if (!view) return null;
   const request = get(adminRequest);
   const removing = request.status === "sending" ? request.removing : null;
-  return withPending(view, get(myId), get(teamRequests).at(-1) ?? null, removing);
+  return withPending(view, get(myId), get(teamRequests), removing);
 });
 
 /**
@@ -307,6 +307,17 @@ export const confirm = atom((get) => {
 });
 /** 司会者の操作を送って、受け付けたか断ったかの返事を待っているあいだ true。 */
 export const adminBusy = atom((get) => get(adminRequest).status === "sending");
+/**
+ * サーバーの返事（局面か知らせ）を待っているか。チップ、司会者の操作、チームの変更、司会者モードのオン・オフ。
+ * 通信が知らせなく切れたら返事が来ないので、room-link がこれを見て、待ちすぎたらつなぎ直す。
+ */
+export const awaitingReply = atom(
+  (get) =>
+    get(pendingOps).length > 0 ||
+    get(adminBusy) ||
+    get(teamRequests).length > 0 ||
+    get(hostRequest).status === "sending",
+);
 
 /** 開示の演出（コインと音）を出すか。デモ中と、結果の画面を離れたあとは出さない。 */
 export const fanfare = atom((get) => {
@@ -537,7 +548,7 @@ function receiveSnapshot(get: Getter, set: Setter, message: Extract<ServerMessag
   }
   // 局面が進んだら、開いていた確認ダイアログを閉じる
   if (before?.version !== view.version) set(adminRequest, { type: "cancel" });
-  // 送ったチームの変更は、局面でそうなったか、断られる局面になったら待つのをやめる。断られたら、戻した訳を知らせる
+  // 送ったチームの変更は、局面でそうなったか、断られる局面になったら待つのをやめる。ロビーを離れて断られたら、戻した訳を知らせる
   const settled = settleTeams(view, get(myId), get(teamRequests));
   set(teamRequests, settled.pending);
   if (settled.refused) set(notify, "チームを変えられませんでした");
