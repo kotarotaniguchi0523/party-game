@@ -46,7 +46,8 @@ export function layoutSpill(seed: string, level: number): Spill {
   // 3. 積む順は、払い出し口に近い順。同じ近さの2本は同じ列の左右で、並べ替えは順を保つので左が先
   const order = slots.toSorted((left, right) => Math.abs(left.slot) - Math.abs(right.slot));
   const base = 4 + size * 4;
-  const pillars = slots.map(({ key, slot, y }): Pillar => {
+  const pillars = slots.map((place): Pillar => {
+    const { key, slot, y } = place;
     const [a, b] = rnd(key);
     const n = Math.round(base * (1 - Math.abs(slot) * 0.06) * (0.8 + 0.4 * a));
     return {
@@ -55,7 +56,7 @@ export function layoutSpill(seed: string, level: number): Spill {
       n,
       x: round(slot + (b - 0.5) * 0.08),
       y,
-      at: round(order.findIndex((each) => each.key === key) * STAGGER),
+      at: round(order.indexOf(place) * STAGGER),
       grow: round(n * PER_COIN),
     };
   });

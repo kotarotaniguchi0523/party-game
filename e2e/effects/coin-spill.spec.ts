@@ -68,11 +68,12 @@ test("最終結果: 紙吹雪が終わってから受け皿に金貨を注ぎ、
   await expect(phone.room.winnerCoins).toBeVisible();
   await expect(phone.room.effectCanvases).toHaveCount(1);
   const spill = phone.room.coinSpill;
+  const pillars = pillarsOf(spill);
 
   // Assert: 紙吹雪のあいだは、受け皿の山を隠して待つ（真ん中の、最初に積む柱も）
   await expect(spill).toHaveAttribute("data-pour", "waiting");
-  await expect(pillarsOf(spill)).not.toHaveCount(0);
-  await expect(pillarsOf(spill).filter({ visible: true })).toHaveCount(0);
+  await expect(pillars).not.toHaveCount(0);
+  await expect(pillars.filter({ visible: true })).toHaveCount(0);
 
   // Act: 紙吹雪を早送りで終え、続けて注いでいるところも早送りする
   await phone.room.tapScreen();
@@ -82,7 +83,7 @@ test("最終結果: 紙吹雪が終わってから受け皿に金貨を注ぎ、
 
   // Assert: どの柱も積み終わって見え、動きは残っていない
   await expect.poll(async () => running(spill)).toBe(0);
-  await expect(pillarsOf(spill).first()).toBeVisible();
-  await expect(pillarsOf(spill).filter({ visible: false })).toHaveCount(0);
+  await expect(pillars.first()).toBeVisible();
+  await expect(pillars.filter({ visible: false })).toHaveCount(0);
   await expect(spill).toBeInViewport();
 });
