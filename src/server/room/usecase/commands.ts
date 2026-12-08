@@ -18,7 +18,7 @@ import type { Settings } from "../../../shared/rules";
 import { doneOp } from "../domain/ledger";
 import type { BetRefusal } from "../domain/ledger";
 import { adminEvent, DURING_DEMO, startDemo, startRoom, stepDemo, stepRoom } from "../workflow/drive";
-import type { DemoAction, DemoSnapshot, RoomSnapshot } from "../workflow/drive";
+import type { DemoAction, DemoEvent, DemoSnapshot, RoomSnapshot } from "../workflow/drive";
 import { alarmAtOf, snapshotOf } from "./view";
 
 /** 送るメッセージと宛先（全員か、1人のメンバーの端末の全部）。 */
@@ -217,7 +217,7 @@ function betEvent(
   message: Extract<ClientMessage, { type: "bet.place" | "bet.undo" }>,
   memberId: string,
   teamId: string | null,
-) {
+): Extract<DemoEvent, { type: "bet.place" | "bet.undo" }> | null {
   if (message.type === "bet.undo") return { ...message, memberId };
   return teamId === null ? null : { ...message, memberId, teamId };
 }

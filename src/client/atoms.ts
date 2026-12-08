@@ -113,7 +113,7 @@ export const selectedChip = atom<Chip>(CHIPS[0]);
 export const pendingOps = atomWithReducer<readonly PendingOp[], PendingEvent>([], trackPending);
 /**
  * 司会者モードをオンにしようとしたら、ほかの人（いまの司会者 `host`）がオンにしていた。代わるかを聞いているあいだだけ立つ。
- * `host.busy` はその司会者を載せた局面のあとに届くので、だれに代わるかは `host` で分かる。
+ * `host.busy` はその司会者を載せた局面のあとに届くので、誰に代わるかは `host` で分かる。
  */
 export const hostBusy = atom(false);
 /**
@@ -281,7 +281,7 @@ export const winners = atom((get) => get(ranking).filter((entry) => entry.rank =
 export const teamMembers = atomFamily((teamId: string) =>
   atom((get) => (get(members) ?? []).filter((member) => member.teamId === teamId)),
 );
-/** 最後のチームを外せるか。下限より多く、最後のチームにだれもいないとき（サーバーも同じ条件で断る）。 */
+/** 最後のチームを外せるか。下限より多く、最後のチームに誰もいないとき（サーバーも同じ条件で断る）。 */
 export const canRemoveTeam = atom((get) =>
   canRemoveLastTeam({ teams: get(roomTeams) ?? [], members: get(members) ?? [] }),
 );

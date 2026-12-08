@@ -38,7 +38,7 @@ export const RoomCodeSchema = v.pipe(v.string(), v.regex(/^\d{4}$/u));
 
 /** チームとメンバーのうち、チームの決まりで見るところ。`teamId` が null のメンバーはどのチームにも入っていない。 */
 type Roster = { teams: readonly { id: string }[]; members: readonly { teamId: string | null }[] };
-/** 最後のチームを外せる。下限より多く、最後のチームにだれもいない（入っている人のチームは勝手に変えない）。 */
+/** 最後のチームを外せる。下限より多く、最後のチームに誰もいない（入っている人のチームは勝手に変えない）。 */
 export const canRemoveLastTeam = ({ teams, members }: Roster): boolean =>
   teams.length > MIN_TEAMS && !members.some((member) => member.teamId === teams.at(-1)!.id);
 /** チームに入っているメンバーがいる。いなければゲームを始めない（司会だけの人では遊べない）。 */

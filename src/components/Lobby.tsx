@@ -66,7 +66,7 @@ function LobbyTeam({ team, color }: { team: Team; color: number }) {
   );
 }
 
-/** いまの司会者。まだだれもいなければ、司会者モードのオンのしかた。 */
+/** いまの司会者。まだ誰もいなければ、司会者モードのオンのしかた。 */
 function LobbyHost() {
   const host = useAtomValue(atoms.host);
   if (!host) return <p className="hint">司会者モードをオンにすると進行できます（右上のメニュー）</p>;
