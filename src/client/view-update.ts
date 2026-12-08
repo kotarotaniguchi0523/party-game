@@ -1,0 +1,62 @@
+/**
+ * 届いた局面（RoomView）から、画面に出す局面を作る純粋な関数。atoms.ts の receive が受け付けた賭けを入れるのと、
+ * この端末が送ってまだ返事の届いていない変更を重ねるのに使う（atom はここに作らない）。
+ */
+import type { Bet, BetOp, RoomView, ServerMessage } from "../shared/protocol";
+import { canRemoveLastTeam } from "../shared/rules";
+
+/** 名前とチームの変更を送って、まだ局面が届いていない分。送った項目だけを持つ（チームの null は、どのチームにも入らない）。 */
+export type MemberChange = { nickname?: string; teamId?: string | null };
+
+/**
+ * 届いた局面に、この端末が送ってまだ返事の届いていない変更を重ねる（賭けの返事待ちと同じく、返事を待たずに見せる）。
+ * 自分のニックネームとチーム（局面にないチームへの変更は断られるので重ねない）と、司会者が送ったチームの削減
+ * （ロビーで外せるときだけ、最後のチームを外す）。重ねるものがなければ、届いた局面そのものを返す。
+ * 操作は1本の WebSocket で順に届くので、重ねたまま次の操作を送っても、サーバーは重ねた変更のあとで受ける。
+ */
+export function withPending(
+  view: RoomView,
+  me: string | null,
+  change: MemberChange | null,
+  removingTeam: boolean,
+): RoomView {
+  const removes = removingTeam && view.phase === "lobby" && view.demo === null && canRemoveLastTeam(view);
+  const teams = removes ? view.teams.slice(0, -1) : view.teams;
+  if (change === null) return removes ? { ...view, teams } : view;
+  const { nickname, teamId } = change;
+  const known = teamId === null || teams.some((team) => team.id === teamId);
+  const members = view.members.map((member) =>
+    member.id === me
+      ? {
+          ...member,
+          nickname: nickname ?? member.nickname,
+          teamId: teamId !== undefined && known ? teamId : member.teamId,
+        }
+      : member,
+  );
+  return { ...view, teams, members };
+}
+
+/**
+ * 台帳に、受け付けた操作を入れる。同じ操作の知らせが2回届いても（送り直しの返事）、2枚にはしない。
+ * 取り消しの2回目は外すものがない。
+ */
+const withOp = (list: Bet[], op: BetOp): Bet[] => {
+  if (op.kind === "undo") return list.filter((bet) => bet.opId !== op.target);
+  return list.some((bet) => bet.opId === op.bet.opId) ? list : [...list, op.bet];
+};
+
+/** 受け付けた賭けを局面に入れる。残高は届いた値にする（2回目も同じ値）。デモの賭けは、練習の台帳と残高に入れる。 */
+export function applyBet(
+  view: RoomView,
+  { op, teamId, coins, demo }: Extract<ServerMessage, { type: "bet.applied" }>,
+): RoomView {
+  if (demo) {
+    // デモを開いていない局面には、練習の台帳がない
+    if (view.demo === null) return view;
+    const practice = { ...view.demo, bets: withOp(view.demo.bets, op), coins: { ...view.demo.coins, [teamId]: coins } };
+    return { ...view, demo: practice };
+  }
+  const updated = view.teams.map((team) => (team.id === teamId ? { ...team, coins } : team));
+  return { ...view, bets: withOp(view.bets, op), teams: updated };
+}

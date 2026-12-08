@@ -11,11 +11,13 @@ import { atomWithReducer, selectAtom } from "jotai/vanilla/utils";
 import { atomFamily } from "jotai-family";
 import { boardOf, datasetOf, songOf } from "../shared/dataset";
 import { layoutPile } from "./chip-layout";
+import { applyBet, withPending } from "./view-update";
+import type { MemberChange } from "./view-update";
 import type { Dataset } from "../shared/dataset";
 import { DEMO_DATASET, DEMO_SONG } from "../shared/demo";
 import { ranking as rank, settleRound } from "../shared/payout";
 import { isDemoStage } from "../shared/protocol";
-import type { AdminAction, Bet, BetOp, ClientMessage, Phase, RoomView, ServerMessage, Stage } from "../shared/protocol";
+import type { AdminAction, Bet, ClientMessage, Phase, RoomView, ServerMessage, Stage } from "../shared/protocol";
 import { canRemoveLastTeam, CHIPS, hasPlayers } from "../shared/rules";
 import type { Chip } from "../shared/rules";
 
@@ -121,6 +123,13 @@ export const hostBusy = atom(false);
  * 代わるかを聞くのは、オンにしようとした端末だけにする。
  */
 const claimingHost = atom(false);
+/**
+ * 司会者モードのオン・オフを送って、まだ局面が届いていない（送った値）。メニューのスイッチは、返事を待たずにこの値を見せる。
+ * 次の局面か `host.busy` が届いたら下ろす（受け付けたら局面の値と同じ、断られたら局面の値に戻る）。
+ */
+const hostWant = atom<boolean | null>(null);
+/** 名前とチームの変更を送って、まだ局面が届いていない分。返事を待たずに画面に重ね、次の局面が届いたら下ろす。 */
+const memberChange = atom<MemberChange | null>(null);
 /** 司会者の操作（adminFlow で書き換える）。確認ダイアログ、返事待ち、送れるかはここから出す。 */
 const adminRequest = atomWithReducer<AdminRequest, AdminEvent>(IDLE, adminFlow);
 /** 画面の上に短く出す知らせ。同じ文でも出し直せるよう番号を付ける。 */
@@ -145,11 +154,20 @@ export const outbox = atom<{ post: (message: ClientMessage) => void }>({
 
 // ---- 作る値 ----
 
+/** 画面に出す局面。届いた局面（`snapshot`）に、返事待ちの変更を重ねたもの（withPending）。 */
+const displayed = atom((get) => {
+  const view = get(snapshot);
+  if (!view) return null;
+  const request = get(adminRequest);
+  const removingTeam = request.status === "sending" && request.action.kind === "removeTeam";
+  return withPending(view, get(myId), get(memberChange), removingTeam);
+});
+
 /**
- * 局面の1項目。賭けが届いても変わらない項目だけを読む画面は、描き直さない。
+ * 局面の1項目。賭けが届いても変わらない項目だけを読む画面は、描き直さない。返事待ちの変更を重ねた値（`displayed`）を読む。
  * `snapshot` が届く前は undefined（画面は届いてから描くので、使う側で `!` を付けてよい）。
  */
-const field = <K extends keyof RoomView>(key: K) => atom((get) => get(snapshot)?.[key]);
+const field = <K extends keyof RoomView>(key: K) => atom((get) => get(displayed)?.[key]);
 export const code = field("code");
 export const version = field("version");
 export const phase = field("phase");
@@ -173,6 +191,8 @@ export const noMembers = atom((get) => !hasPlayers(get(members) ?? []));
 export const hostId = atom((get) => get(snapshot)?.hostId ?? null);
 /** この端末が司会者モードか。オン・オフはサーバーが持ち、ルームに1人だけ（つなぎ直してもオンのまま）。 */
 export const hostMode = atom((get) => get(hostId) !== null && get(hostId) === get(myId));
+/** メニューの司会者モードのスイッチ。送ったオン・オフの返事を待つあいだは、送った値を見せる（司会の操作はサーバーの値で出す）。 */
+export const hostSwitch = atom((get) => get(hostWant) ?? get(hostMode));
 /** いまの司会者（自分のほかに司会者がいれば、その人）。 */
 export const host = atom((get) => get(members)?.find((member) => member.id === get(hostId)) ?? null);
 /** 開示した曲の正解ワード。revealed のときだけ。 */
@@ -241,7 +261,7 @@ export const result = atom((get) => {
 
 /** チームと、いま使える残高。デモ中は練習用の残高になる。 */
 const teams = atom((get) => {
-  const view = get(snapshot);
+  const view = get(displayed);
   if (!view) return [];
   const demoCoins = view.demo?.coins;
   return demoCoins ? view.teams.map((team) => ({ ...team, coins: demoCoins[team.id] ?? 0 })) : view.teams;
@@ -249,7 +269,7 @@ const teams = atom((get) => {
 
 /** チームの並び順（チームの色を決める）。チームが増えたときだけ変わる。 */
 export const teamIds = selectAtom(
-  snapshot,
+  displayed,
   (view) => view?.teams.map((team) => team.id) ?? [],
   (a, b) => a.join(",") === b.join(","),
 );
@@ -554,30 +574,6 @@ const ADMIN_REJECTED = {
   notHost: "司会者モードがほかの人に代わりました",
 } as const;
 
-/**
- * 台帳に、受け付けた操作を入れる。同じ操作の知らせが2回届いても（送り直しの返事）、2枚にはしない。
- * 取り消しの2回目は外すものがない。
- */
-const withOp = (list: Bet[], op: BetOp): Bet[] => {
-  if (op.kind === "undo") return list.filter((bet) => bet.opId !== op.target);
-  return list.some((bet) => bet.opId === op.bet.opId) ? list : [...list, op.bet];
-};
-
-/** 受け付けた賭けを局面に入れる。残高は届いた値にする（2回目も同じ値）。デモの賭けは、練習の台帳と残高に入れる。 */
-function applyBet(
-  view: RoomView,
-  { op, teamId, coins, demo }: Extract<ServerMessage, { type: "bet.applied" }>,
-): RoomView {
-  if (demo) {
-    // デモを開いていない局面には、練習の台帳がない
-    if (view.demo === null) return view;
-    const practice = { ...view.demo, bets: withOp(view.demo.bets, op), coins: { ...view.demo.coins, [teamId]: coins } };
-    return { ...view, demo: practice };
-  }
-  const updated = view.teams.map((team) => (team.id === teamId ? { ...team, coins } : team));
-  return { ...view, bets: withOp(view.bets, op), teams: updated };
-}
-
 /** 局面を入れる。返事待ちと確認ダイアログ、演出、司会者モードを、届いた局面に合わせる。 */
 function receiveSnapshot(get: Getter, set: Setter, message: Extract<ServerMessage, { type: "room.snapshot" }>): void {
   const { view } = message;
@@ -597,6 +593,11 @@ function receiveSnapshot(get: Getter, set: Setter, message: Extract<ServerMessag
   }
   // 局面が進んだら、開いていた確認ダイアログを閉じる
   if (before?.version !== view.version) set(adminRequest, { type: "cancel" });
+  // 送ったチームの削減が局面に届いたら、返事（admin.accepted）を待たずに終える（重ねて、もう1つ外して見せない）
+  if (before && view.teams.length < before.teams.length) set(adminRequest, { type: "settled" });
+  // 名前とチーム、司会者モードの返事は、局面で届く（受け付けても断られても、送った端末には局面が届く）
+  set(memberChange, null);
+  set(hostWant, null);
   followHost(get, set, before?.hostId ?? null, view.hostId);
   set(fanfareRound, (current) => nextFanfare(before, view, current));
   set(finale, (shown) => nextFinale(before, view, shown));
@@ -661,6 +662,7 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
       // 賭けの却下と同じく、ほかのタブでオンにしようとした分は聞かない
       if (get(claimingHost)) set(hostBusy, true);
       set(claimingHost, false);
+      set(hostWant, null);
       break;
   }
 });
@@ -690,10 +692,11 @@ export const undoLast = atom(null, (get, set) => {
   return target;
 });
 
-/** ロビーでニックネームやチームを変える。チームの null は、どのチームにも入らない。 */
-export const updateMember = atom(null, (get, _set, change: { nickname?: string; teamId?: string | null }) =>
-  get(outbox).post({ type: "member.update", ...change }),
-);
+/** ロビーでニックネームやチームを変える。チームの null は、どのチームにも入らない。返事を待たずに画面に重ねる。 */
+export const updateMember = atom(null, (get, set, change: MemberChange) => {
+  set(memberChange, (pending) => ({ ...pending, ...change }));
+  get(outbox).post({ type: "member.update", ...change });
+});
 
 /**
  * 司会者モードをオン・オフする。オンにしたとき、ほかの人がオンにしていれば、サーバーが `host.busy` で知らせてくる
@@ -701,11 +704,13 @@ export const updateMember = atom(null, (get, _set, change: { nickname?: string; 
  */
 export const setHostMode = atom(null, (get, set, on: boolean) => {
   set(claimingHost, on);
+  set(hostWant, on);
   get(outbox).post(on ? { type: "host.claim", takeover: false } : { type: "host.release" });
 });
 /** 司会者を代わる（`hostBusy` で聞いたあと）。返事を待たずに、聞くのをやめる。 */
 export const takeOverHost = atom(null, (get, set) => {
   set(hostBusy, false);
+  set(hostWant, true);
   get(outbox).post({ type: "host.claim", takeover: true });
 });
 /** 代わるのをやめる。 */

@@ -41,6 +41,7 @@ function Home() {
     () => false,
   );
   const [replay, setReplay] = useState(false);
+  const [opening, startOpening] = useTransition();
   const [tutorial, setTutorial] = useState(lazyTutorial);
   // 「アニメで見る」で開こうとして、遊び方のアニメを読めなかった。ボタンの下に知らせ、押し直したら消す。
   // 押し直しても、ブラウザは読めなかった JS を覚えていて読み直さないことがあるので、知らせでは読み込み直しを勧める
@@ -114,12 +115,16 @@ function Home() {
         <DisclosurePanel className="rules-panel">
           <Button
             className="button small plain rules-anime"
+            isPending={opening}
             onPress={() => {
               unlockAudio();
-              setUnavailable(false);
-              // 裏で読めなかった部品は、出すと読めなかったと知らせるだけなので、押したここで読み直す
-              if (tutorial.failed()) setTutorial(lazyTutorial());
-              setReplay(true);
+              // 開くのを Transition にして、アニメを読み込むあいだはトップをそのまま見せ、このボタンを待たせる
+              startOpening(() => {
+                setUnavailable(false);
+                // 裏で読めなかった部品は、出すと読めなかったと知らせるだけなので、押したここで読み直す
+                if (tutorial.failed()) setTutorial(lazyTutorial());
+                setReplay(true);
+              });
             }}
           >
             アニメで見る
@@ -145,8 +150,9 @@ function Home() {
           </p>
         </DisclosurePanel>
       </Disclosure>
-      {(firstVisit || replay) && (
-        <Suspense>
+      {/* 境界はいつも置いておく（Transition で開くと、読み込むあいだ空の fallback に替えずに待つ） */}
+      <Suspense>
+        {(firstVisit || replay) && (
           <Tutorial
             audible={replay}
             onClose={() => {
@@ -162,8 +168,8 @@ function Home() {
               setTutorial(lazyTutorial());
             }}
           />
-        </Suspense>
-      )}
+        )}
+      </Suspense>
     </main>
   );
 }

@@ -1,5 +1,5 @@
 import { useServerFn } from "@tanstack/react-start";
-import { useState, useTransition } from "react";
+import { startTransition, useActionState, useState, useTransition } from "react";
 import type { JSX, ReactNode } from "react";
 import { Button, Form, Label, RadioGroup } from "react-aria-components";
 import * as v from "valibot";
@@ -75,8 +75,24 @@ function Fields({ code, room, onJoined, onRefresh }: Props) {
   const [chosen, setChosen] = useState<string | null>(null);
   // 選んだあとに司会者がそのチームを減らしていたら（のぞき直して消えていたら）、選び直してもらう
   const choice = chosen === NO_TEAM || room.teams.some((team) => team.id === chosen) ? chosen : null;
-  const [joining, startJoining] = useTransition();
-  const [error, setError] = useState<string | null>(null);
+  // 参加の Action。ルームの画面に切り替わるまで（断られたら、のぞき直すまで）`joining` で待たせ、断られたわけを返す
+  const [error, submit, joining] = useActionState(
+    async (_previous: string | null, input: { nickname: string; teamId: string | null }): Promise<string | null> => {
+      try {
+        const result = await join({ data: { code, ...input } });
+        if (!("error" in result)) {
+          await onJoined(result.pass);
+          return null;
+        }
+        // 断られたのは、のぞいたときから様子が変わったため。チームと局面を取り直す
+        await onRefresh();
+        return JOIN_ERROR[result.error];
+      } catch {
+        return "つながりませんでした。もう一度押してください";
+      }
+    },
+    null,
+  );
   const ready = v.is(NicknameSchema, nickname) && choice !== null;
   return (
     <Form
@@ -84,25 +100,9 @@ function Fields({ code, room, onJoined, onRefresh }: Props) {
       onSubmit={(event) => {
         event.preventDefault();
         if (!ready || joining) return;
-        const teamId = teamIdOf(choice);
         // iPhone は最初のタップまで音が出ないので、参加のタップで音を有効にする
         unlockAudio();
-        // ルームの画面に切り替わるまで（断られたら、のぞき直すまで）ボタンを待たせる
-        startJoining(async () => {
-          setError(null);
-          try {
-            const result = await join({ data: { code, nickname, teamId } });
-            if ("error" in result) {
-              setError(JOIN_ERROR[result.error]);
-              // 断られたのは、のぞいたときから様子が変わったため。チームと局面を取り直す
-              await onRefresh();
-            } else {
-              await onJoined(result.pass);
-            }
-          } catch {
-            setError("つながりませんでした。もう一度押してください");
-          }
-        });
+        startTransition(() => submit({ nickname, teamId: teamIdOf(choice) }));
       }}
     >
       <NicknameField value={nickname} onChange={setNickname} placeholder="例: たろう" />

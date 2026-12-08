@@ -104,6 +104,8 @@ function Standings({ demo }: { demo: boolean }) {
 
 function Menu() {
   const hostMode = useAtomValue(atoms.hostMode);
+  // スイッチは押したらすぐ動かす（返事を待つあいだは送った値。断られたら戻る）
+  const hostSwitch = useAtomValue(atoms.hostSwitch);
   const setHostMode = useSetAtom(atoms.setHostMode);
   const host = useAtomValue(atoms.host);
   const me = useAtomValue(atoms.me);
@@ -122,7 +124,7 @@ function Menu() {
                 {me.nickname}（{myTeam?.name ?? "チームなし"}）
               </p>
             )}
-            <Switch className="switch" isSelected={hostMode} isDisabled={!live} onChange={setHostMode}>
+            <Switch className="switch" isSelected={hostSwitch} isDisabled={!live} onChange={setHostMode}>
               <span className="switch-track" aria-hidden>
                 <span className="switch-thumb" />
               </span>
