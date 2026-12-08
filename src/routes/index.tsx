@@ -45,6 +45,8 @@ function Home() {
     () => false,
   );
   const [replay, setReplay] = useState(false);
+  // 読み込みを待つあいだに部屋番号を打ち始めていたら、この訪問では自動で開かない（打っている途中で入力を奪わない）。次の訪問でまた出す
+  const [typing, setTyping] = useState(false);
   return (
     <main className="page">
       <header className="hero">
@@ -83,6 +85,7 @@ function Home() {
           <TextField
             className="field"
             value={code}
+            onFocus={() => setTyping(true)}
             onChange={(input) => {
               const { value, preload } = typeRoomCode(code, input);
               setCode(value);
@@ -130,7 +133,7 @@ function Home() {
           </p>
         </DisclosurePanel>
       </Disclosure>
-      {(firstVisit || replay) && (
+      {((firstVisit && !typing) || replay) && (
         <Suspense>
           <Tutorial
             audible={replay}

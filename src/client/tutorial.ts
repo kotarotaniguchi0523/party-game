@@ -27,8 +27,9 @@ export type Hold = "user" | "hover";
 /**
  * 再生の状態。`played` は、いまのコマを `since`（最後に動き出した時刻）より前に再生し終えた長さ（ms）。
  * `holds` が1つでもあれば止まっていて、`since` は使わない。
+ * `run` はコマを頭から見せるたびに増える番号。同じコマへ飛び直したときも、画面はこれで作り物の動きを頭から見せ直す。
  */
-export type Playback = { step: number; holds: readonly Hold[]; played: number; since: number };
+export type Playback = { step: number; holds: readonly Hold[]; played: number; since: number; run: number };
 
 /** 再生の操作。`now` は操作した時刻（ms。performance.now() など、同じ時計で測る）。 */
 export type PlaybackAction =
@@ -50,7 +51,7 @@ export type PlaybackAction =
 const LAST = TUTORIAL_STEPS.length - 1;
 
 /** 最初のコマから再生を始める。 */
-export const startPlayback = (now: number): Playback => ({ step: 0, holds: [], played: 0, since: now });
+export const startPlayback = (now: number): Playback => ({ step: 0, holds: [], played: 0, since: now, run: 0 });
 
 export const isPaused = ({ holds }: Playback): boolean => holds.length > 0;
 
@@ -78,6 +79,7 @@ export function reducePlayback(playback: Playback, action: PlaybackAction): Play
         holds: holds.filter((each) => each !== "user"),
         played: 0,
         since: action.now,
+        run: playback.run + 1,
       };
     case "hold":
       return holds.includes(action.hold) ? playback : withHolds(playback, [...holds, action.hold], action.now);

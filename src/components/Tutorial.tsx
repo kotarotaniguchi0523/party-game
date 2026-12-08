@@ -35,7 +35,10 @@ const CAPTIONS: Record<TutorialScene, { title: string; caption: string }> = {
 export type TutorialProps = {
   /** 閉じた（スキップ、最後の「はじめる」、Esc）。 */
   onClose: () => void;
-  /** 開いたときから音を鳴らす（遊び方のボタンで開いたとき）。自動で開いたときは、どれかのボタンを押すまで鳴らさない。 */
+  /**
+   * 開いたときから音を鳴らす（遊び方のボタンで開いたとき）。自動で開いたときは、どれかのボタンを押すまで鳴らさない。
+   * 音の合図は作り物の動きから取るので、動きを減らす設定の端末では鳴らない。
+   */
   audible: boolean;
 };
 
@@ -50,7 +53,7 @@ export function Tutorial({ onClose, audible: audibleAtOpen }: TutorialProps): JS
   const [audible, setAudible] = useState(audibleAtOpen);
   const paused = isPaused(playback);
   const last = isLastStep(playback);
-  const { step } = playback;
+  const { step, run } = playback;
   const { scene } = TUTORIAL_STEPS[step]!;
   const { title, caption } = CAPTIONS[scene];
   /** コマの上で押し始めた（左ボタンか指）。外から押したまま入ってきて離したのや、右クリックでは止めない。 */
@@ -109,7 +112,7 @@ export function Tutorial({ onClose, audible: audibleAtOpen }: TutorialProps): JS
             <ol className="tut-progress" aria-hidden>
               {TUTORIAL_STEPS.map((each, i) => (
                 <li key={each.scene} data-state={progressOf(i, step)}>
-                  {i === step && <i key={step} style={{ "--ms": `${each.ms}ms` } as CSSProperties} />}
+                  {i === step && <i key={run} style={{ "--ms": `${each.ms}ms` } as CSSProperties} />}
                 </li>
               ))}
             </ol>
@@ -138,7 +141,7 @@ export function Tutorial({ onClose, audible: audibleAtOpen }: TutorialProps): JS
                 dispatch({ type: "tap", now: performance.now() });
               }}
             >
-              <TutorialSceneView key={step} scene={scene} audible={audible} paused={paused} />
+              <TutorialSceneView key={run} scene={scene} audible={audible} paused={paused} />
             </div>
             <div className="tut-caption" aria-live="polite" aria-atomic>
               <p className="tut-count">

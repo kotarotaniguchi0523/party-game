@@ -118,6 +118,22 @@ describe("自動で進む", () => {
   });
 });
 
+describe("頭から見せ直す", () => {
+  it("同じコマへ飛び直しても、頭から見せ直す番号が変わる（止めたり動かしたりでは変わらない）", () => {
+    // Arrange
+    const started = startPlayback(0);
+
+    // Act
+    const paused = reducePlayback(started, { type: "toggle", hold: "user", now: 1000 });
+    const again = reducePlayback(paused, { type: "go", step: 0, now: 2000 });
+
+    // Assert
+    expect(paused.run).toBe(started.run);
+    expect(again.run).not.toBe(started.run);
+    expect(remainingMs(again, 2000)).toBe(msOf(0));
+  });
+});
+
 describe("古いタイマー", () => {
   it("次へで先に進んでいたら、前のコマのために測っていた時間が来ても、もう1コマ進まない", () => {
     // Arrange: 2コマ目の時間が来るのと同じときに、次へで3コマ目へ進んだ
