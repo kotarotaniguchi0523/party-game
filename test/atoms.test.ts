@@ -2834,6 +2834,19 @@ describe("司会者モード", () => {
     expect(alice.store.get(atoms.hostMode)).toBe(true);
   });
 
+  it("オンを送ったあと、その返事より先に司会者がほかの人から外れても、スイッチはオンのまま待つ", () => {
+    // Arrange: アリスが司会者で、ボブがオンを送る
+    const { network, room, bob } = lobbyTerminals();
+    bob.store.set(atoms.setHostMode, true);
+
+    // Act: ボブのオンが届く前に、アリスがオフにする（司会者が代わったが、ボブにではない）
+    network.send(room.alice, { type: "host.release" });
+
+    // Assert
+    expect(bob.store.get(atoms.host)).toBeNull();
+    expect(bob.store.get(atoms.hostSwitch)).toBe(true);
+  });
+
   it("つなぎ直したら、送ったオン・オフの返事を待つのをやめ、局面のとおりに出す", () => {
     // Arrange
     const { alice } = lobbyTerminals();
