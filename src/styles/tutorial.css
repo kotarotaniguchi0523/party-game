@@ -331,7 +331,7 @@
   animation: tut-wake 0.5s ease-out var(--at, 0s) both;
 }
 
-/* 司会者のシートの下の端。BETスタートを押すと下へ引っ込む */
+/* 司会者のシートの下の端。BETスタートを押すと消える */
 .tut-host {
   position: absolute;
   inset: auto 0 0;

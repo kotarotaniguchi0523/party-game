@@ -63,7 +63,7 @@ export function Tutorial({ onClose, audible: audibleAtOpen }: TutorialProps): JS
   const last = isLastStep(playback);
   const ended = isEnded(playback);
   const { step, run } = playback;
-  const { scene } = TUTORIAL_STEPS[step]!;
+  const { scene, ms: sceneMs } = TUTORIAL_STEPS[step]!;
   const { title, caption } = CAPTIONS[scene];
   /** コマの上で押し始めた（左ボタンか指）。外から押したまま入ってきて離したのや、右クリックでは止めない。 */
   const pressing = useRef(false);
@@ -152,7 +152,7 @@ export function Tutorial({ onClose, audible: audibleAtOpen }: TutorialProps): JS
                 tap();
               }}
             >
-              <TutorialSceneView key={run} scene={scene} audible={audible} paused={paused} />
+              <TutorialSceneView key={run} scene={scene} ms={sceneMs} audible={audible} paused={paused} />
             </div>
             <div className="tut-caption" aria-live="polite" aria-atomic>
               <p className="tut-count">

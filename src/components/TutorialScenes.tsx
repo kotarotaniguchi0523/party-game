@@ -47,8 +47,6 @@ const MISS_CHIP = 50;
 const STAKED = START - HIT_CHIP - MISS_CHIP;
 const PAID = payout(HIT_CHIP, PROMISE.odds);
 const SETTLED = STAKED + PAID;
-/** 3コマ目のタイマーは、制限時間から数え下ろす（tutorial.css の .tut-countdown。秒はここから渡す）。 */
-const COUNTDOWN = { "--from": LIMIT, "--secs": 7 } as CSSProperties;
 /** チーム2の残高（動かない）。 */
 const RIVAL = 1200;
 
@@ -312,13 +310,17 @@ function Flight({ chip, when, onLand }: { chip: number; when: number; onLand: ()
   );
 }
 
-/** 3コマ目。チップを選んでカードをタップすると、チップが飛んで山になる。残り時間が減っていく。 */
-function Bet({ cue }: { cue: (sound: Cue) => void }) {
+/**
+ * 3コマ目。チップを選んでカードをタップすると、チップが飛んで山になる。残り時間は、制限時間からコマの長さ（`ms`）だけ
+ * 数え下ろす（tutorial.css の .tut-countdown。秒はここから渡す）。
+ */
+function Bet({ cue, ms }: { cue: (sound: Cue) => void; ms: number }) {
+  const countdown = { "--from": LIMIT, "--secs": ms / 1000 } as CSSProperties;
   return (
     <>
       <Bar round={FIRST_ROUND}>
         <span className="timer">
-          <span className="tut-countdown" style={COUNTDOWN} />
+          <span className="tut-countdown" style={countdown} />
           <small>秒</small>
         </span>
       </Bar>
@@ -444,10 +446,13 @@ function stopAll(stops: Set<() => void>): void {
  */
 export function TutorialSceneView({
   scene,
+  ms,
   audible,
   paused,
 }: {
   scene: TutorialScene;
+  /** コマを見せる長さ（ms）。 */
+  ms: number;
   audible: boolean;
   paused: boolean;
 }): JSX.Element {
@@ -469,7 +474,7 @@ export function TutorialSceneView({
     case "title":
       return <Title />;
     case "bet":
-      return <Bet cue={cue} />;
+      return <Bet cue={cue} ms={ms} />;
     case "reveal":
       return <Reveal cue={cue} />;
     case "final":

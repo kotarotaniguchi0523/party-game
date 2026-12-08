@@ -84,7 +84,8 @@ function Home() {
   // 読めなかったときも、この訪問では自動で開かない。どれも次の訪問でまた出す
   const [busy, setBusy] = useState(false);
   const [tutorial, setTutorial] = useState(lazyTutorial);
-  // 「アニメで見る」で開こうとして、遊び方のアニメを読めなかった。ボタンの下に知らせ、押し直したら消す
+  // 「アニメで見る」で開こうとして、遊び方のアニメを読めなかった。ボタンの下に知らせ、押し直したら消す。
+  // 押し直しても、ブラウザは読めなかった JS を覚えていて読み直さないことがあるので、知らせでは読み込み直しを勧める
   const [unavailable, setUnavailable] = useState(false);
   const { View: Tutorial } = tutorial;
   return (
@@ -162,7 +163,7 @@ function Home() {
           </Button>
           {unavailable && (
             <p className="form-error" role="alert">
-              アニメを読み込めませんでした。通信を確かめて、もう一度押すか、ページを読み込み直してください。
+              アニメを読み込めませんでした。通信を確かめて、ページを読み込み直してください。
             </p>
           )}
           <ol>
