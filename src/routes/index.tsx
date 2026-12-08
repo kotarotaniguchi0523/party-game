@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useState, useSyncExternalStore, useTransition } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import type { ComponentType, SyntheticEvent } from "react";
 import { Button, Disclosure, DisclosurePanel, Form, Heading, Input, Label, TextField } from "react-aria-components";
 import * as v from "valibot";
@@ -94,8 +94,14 @@ function Home() {
   // 押し直しても、ブラウザは読めなかった JS を覚えていて読み直さないことがあるので、知らせでは読み込み直しを勧める
   const [unavailable, setUnavailable] = useState(false);
   const { View: Tutorial } = tutorial;
+  const main = useRef<HTMLElement>(null);
+  // 事前生成した HTML のうちに入力欄などを触っていたら（動き出す前なので touched は聞いていない）、触ったことにする
+  useEffect(() => {
+    const { activeElement } = document;
+    if (activeElement !== main.current && main.current?.contains(activeElement)) tutorialSeen.skipThisPage();
+  }, []);
   return (
-    <main className="page" onClickCapture={touched} onKeyDownCapture={touched} onFocusCapture={touched}>
+    <main ref={main} className="page" onClickCapture={touched} onKeyDownCapture={touched} onFocusCapture={touched}>
       <header className="hero">
         <StageDressing chandelier />
         <Sparkles />
