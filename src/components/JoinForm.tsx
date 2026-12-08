@@ -115,7 +115,8 @@ function Fields({ code, room, onJoined, onRefresh }: Props) {
         ))}
         <NoTeamRadio />
       </RadioGroup>
-      {error && (
+      {/* 押し直したら、返事が届くまで前のわけは消しておく（同じわけで断られても、出し直して読み上げる） */}
+      {error && !joining && (
         <p className="form-error" role="alert">
           {error}
         </p>

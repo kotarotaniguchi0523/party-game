@@ -5,37 +5,38 @@
 import type { Bet, BetOp, RoomView, ServerMessage } from "../shared/protocol";
 import { canRemoveLastTeam } from "../shared/rules";
 
-/** 名前とチームの変更を送って、まだ局面が届いていない分。送った項目だけを持つ（チームの null は、どのチームにも入らない）。 */
-export type MemberChange = { nickname?: string; teamId?: string | null };
+/** 送ったチームの変更。`teamId` の null は、どのチームにも入らない。 */
+export type TeamRequest = { teamId: string | null };
 
 /**
- * 届いた局面に、この端末が送ってまだ返事の届いていない変更を重ねる（賭けの返事待ちと同じく、返事を待たずに見せる）。
- * 自分のニックネームとチーム（局面にないチームへの変更は断られるので重ねない）と、司会者が送ったチームの削減
- * （ロビーで外せるときだけ、最後のチームを外す）。重ねるものがなければ、届いた局面そのものを返す。
+ * 届いた局面に、この端末が送ってまだ局面に届いていない変更を重ねる（賭けの返事待ちと同じく、返事を待たずに見せる）。
+ * 自分のチームの変更（局面にないチームへの変更は断られるので重ねない）と、司会者が送ったチームの削減（`removing` の
+ * チームが最後にあり、ロビーで外せるときだけ外す。重ねたチームの変更のあとで確かめる）。
  * 操作は1本の WebSocket で順に届くので、重ねたまま次の操作を送っても、サーバーは重ねた変更のあとで受ける。
  */
 export function withPending(
   view: RoomView,
   me: string | null,
-  change: MemberChange | null,
-  removingTeam: boolean,
+  request: TeamRequest | null,
+  removing: string | null,
 ): RoomView {
-  const removes = removingTeam && view.phase === "lobby" && view.demo === null && canRemoveLastTeam(view);
-  const teams = removes ? view.teams.slice(0, -1) : view.teams;
-  if (change === null) return removes ? { ...view, teams } : view;
-  const { nickname, teamId } = change;
-  const known = teamId === null || teams.some((team) => team.id === teamId);
-  const members = view.members.map((member) =>
-    member.id === me
-      ? {
-          ...member,
-          nickname: nickname ?? member.nickname,
-          teamId: teamId !== undefined && known ? teamId : member.teamId,
-        }
-      : member,
-  );
-  return { ...view, teams, members };
+  const known = request !== null && (request.teamId === null || view.teams.some((team) => team.id === request.teamId));
+  const members = known
+    ? view.members.map((member) => (member.id === me ? { ...member, teamId: request.teamId } : member))
+    : view.members;
+  const removes =
+    view.teams.at(-1)?.id === removing &&
+    view.phase === "lobby" &&
+    view.demo === null &&
+    canRemoveLastTeam({ teams: view.teams, members });
+  return { ...view, members, teams: removes ? view.teams.slice(0, -1) : view.teams };
 }
+
+/** 送ったチームの変更を待ち終えるか。局面でそのチームに入ったか、サーバーが断る局面（そのチームがない、ロビーでない）。 */
+export const settlesTeam = (view: RoomView, me: string | null, { teamId }: TeamRequest): boolean =>
+  view.phase !== "lobby" ||
+  (teamId !== null && !view.teams.some((team) => team.id === teamId)) ||
+  view.members.some((member) => member.id === me && member.teamId === teamId);
 
 /**
  * 台帳に、受け付けた操作を入れる。同じ操作の知らせが2回届いても（送り直しの返事）、2枚にはしない。

@@ -1403,6 +1403,7 @@ describe("ロビー", () => {
 
     // Assert
     expect(before).toEqual([room.alice]);
+    expect(alice.store.get(atoms.teamIds)).toEqual(["t1", "t2", "t3"]);
     expect(alice.store.get(atoms.teamMembers("t1"))).toEqual([]);
     expect(alice.store.get(atoms.myTeamId)).toBe("t3");
     expect(alice.store.get(atoms.teamMembers("t3")).map((member) => member.id)).toEqual([room.alice]);
@@ -1421,7 +1422,7 @@ describe("ロビー", () => {
     expect(alice.store.get(atoms.teamlessMembers).map((member) => member.id)).toEqual([room.alice]);
   });
 
-  it("ニックネームを変えたら、返事を待たずに出し、チームはそのまま", () => {
+  it("ニックネームは返事を待たずには変えない（サーバーが整えて番号を付ける）", () => {
     // Arrange
     const room = lobbyRoom();
     const alice = new FakeNetwork(room).connect(room.alice);
@@ -1430,11 +1431,10 @@ describe("ロビー", () => {
     alice.store.set(atoms.updateMember, { nickname: "ありす" });
 
     // Assert
-    expect(alice.store.get(atoms.me)).toMatchObject({ nickname: "ありす", teamId: "t1" });
-    expect(alice.store.get(atoms.members)?.find((member) => member.id === room.bob)?.nickname).toBe("ボブ");
+    expect(alice.store.get(atoms.me)).toMatchObject({ nickname: "アリス", teamId: "t1" });
   });
 
-  it("続けて送った変更は重ねて出す（前に送ったチームはそのまま）", () => {
+  it("チームを変えたあとにニックネームを変えても、チームは重ねたまま", () => {
     // Arrange
     const room = lobbyRoom();
     const alice = new FakeNetwork(room).connect(room.alice);
@@ -1444,7 +1444,102 @@ describe("ロビー", () => {
     alice.store.set(atoms.updateMember, { nickname: "ありす" });
 
     // Assert
-    expect(alice.store.get(atoms.me)).toMatchObject({ nickname: "ありす", teamId: "t2" });
+    expect(alice.store.get(atoms.myTeamId)).toBe("t2");
+  });
+
+  it("チームを変えた返事より先にほかの人の局面が届いても、重ねたまま（そのチームにほかの人がいても）", () => {
+    // Arrange: ボブのいる t2 へ移る
+    const room = lobbyRoom();
+    const network = new FakeNetwork(room);
+    const alice = network.connect(room.alice);
+    alice.store.set(atoms.updateMember, { teamId: "t2" });
+
+    // Act
+    network.send(room.bob, { type: "member.update", nickname: "ぼぶ" });
+
+    // Assert
+    expect(alice.store.get(atoms.members)?.find((member) => member.id === room.bob)?.nickname).toBe("ぼぶ");
+    expect(alice.store.get(atoms.myTeamId)).toBe("t2");
+  });
+
+  it("チームを抜けた返事より先にほかの人の局面が届いても、チームなしのまま", () => {
+    // Arrange
+    const room = lobbyRoom();
+    const network = new FakeNetwork(room);
+    const alice = network.connect(room.alice);
+    alice.store.set(atoms.updateMember, { teamId: null });
+
+    // Act
+    network.send(room.bob, { type: "member.update", nickname: "ぼぶ" });
+
+    // Assert
+    expect(alice.store.get(atoms.teamless)).toBe(true);
+  });
+
+  it("変えたチームが局面に届いたら重ねるのをやめ、同じ参加証のほかのタブで変えたチームを出す", () => {
+    // Arrange
+    const room = lobbyRoom();
+    const network = new FakeNetwork(room);
+    const [alice, otherTab] = [network.connect(room.alice), network.connect(room.alice)];
+    alice.store.set(atoms.updateMember, { teamId: "t3" });
+    alice.flush();
+
+    // Act
+    otherTab.store.set(atoms.updateMember, { teamId: "t1" });
+    otherTab.flush();
+
+    // Assert
+    expect(alice.store.get(atoms.myTeamId)).toBe("t1");
+  });
+
+  it("続けて2回チームを変えたら、1回目の局面が届いても2回目のチームを重ねたまま", () => {
+    // Arrange
+    const room = lobbyRoom();
+    const alice = new FakeNetwork(room).connect(room.alice);
+    alice.store.set(atoms.updateMember, { teamId: "t2" });
+    alice.store.set(atoms.updateMember, { teamId: "t3" });
+    const seen: (string | undefined)[] = [];
+    alice.store.sub(atoms.myTeamId, () => {
+      seen.push(alice.store.get(atoms.myTeamId));
+    });
+
+    // Act
+    alice.flush();
+
+    // Assert
+    expect(seen).toEqual([]);
+    expect(alice.store.get(atoms.myTeamId)).toBe("t3");
+  });
+
+  it("重ねたチームが局面からなくなったら、重ねるのをやめる（同じ名前のチームがまた増えても重ねない）", () => {
+    // Arrange: アリスが t3 へ移ろうとする
+    const room = lobbyRoom();
+    const network = new FakeNetwork(room);
+    const alice = network.connect(room.alice);
+    alice.store.set(atoms.updateMember, { teamId: "t3" });
+
+    // Act: アリスの変更が届く前に、ボブが司会者を代わって t3 を外し、また増やす
+    network.send(room.bob, { type: "host.claim", takeover: true });
+    network.go(room.bob, { kind: "removeTeam" });
+    network.go(room.bob, { kind: "addTeam" });
+
+    // Assert
+    expect(alice.store.get(atoms.teamIds)).toEqual(["t1", "t2", "t3"]);
+    expect(alice.store.get(atoms.myTeamId)).toBe("t1");
+  });
+
+  it("つなぎ直したら、重ねていたチームの変更を捨てる（切れているあいだは送れない）", () => {
+    // Arrange
+    const room = lobbyRoom();
+    const alice = new FakeNetwork(room).connect(room.alice);
+    alice.store.set(atoms.updateMember, { teamId: "t2" });
+    alice.drop();
+
+    // Act
+    alice.reconnect();
+
+    // Assert
+    expect(alice.store.get(atoms.myTeamId)).toBe("t1");
   });
 
   it("局面にないチームへの変更は重ねない（断られる）", () => {
@@ -2252,7 +2347,7 @@ describe("司会者の操作の流れ（adminFlow）", () => {
   const addTeam: AdminAction = { kind: "addTeam" };
   const idle = { status: "idle" } as const;
   const confirming = { status: "confirming", action: reveal } as const;
-  const sending = { status: "sending", action: addTeam } as const;
+  const sending = { status: "sending", action: addTeam, removing: null } as const;
 
   it.for([
     {
@@ -2270,14 +2365,14 @@ describe("司会者の操作の流れ（adminFlow）", () => {
     {
       name: "待っていなければ、送って返事を待つ",
       before: idle,
-      event: { type: "send", action: addTeam },
+      event: { type: "send", action: addTeam, removing: null },
       after: sending,
     },
     {
       name: "確認ダイアログで「はい」を押したら、送って返事を待つ",
       before: confirming,
-      event: { type: "send", action: reveal },
-      after: { status: "sending", action: reveal },
+      event: { type: "send", action: reveal, removing: null },
+      after: { status: "sending", action: reveal, removing: null },
     },
     { name: "聞いているときにやめたら閉じる", before: confirming, event: { type: "cancel" }, after: idle },
     { name: "返事が届いたら待つのを終える", before: sending, event: { type: "settled" }, after: idle },
@@ -2291,7 +2386,11 @@ describe("司会者の操作の流れ（adminFlow）", () => {
 
   it.for([
     { name: "返事を待っているあいだは聞かない", before: sending, event: { type: "ask", action: reveal } },
-    { name: "返事を待っているあいだは送らない", before: sending, event: { type: "send", action: reveal } },
+    {
+      name: "返事を待っているあいだは送らない",
+      before: sending,
+      event: { type: "send", action: reveal, removing: null },
+    },
     { name: "返事を待っているあいだにやめても、待つのはやめない", before: sending, event: { type: "cancel" } },
     { name: "何もしていなければ、やめても何も変えない", before: idle, event: { type: "cancel" } },
     { name: "何もしていなければ、返事が届いても何も変えない", before: idle, event: { type: "settled" } },
@@ -2550,6 +2649,32 @@ describe("司会者モード", () => {
     // Assert
     expect(shown).toBe(true);
     expect(bob.store.get(atoms.hostSwitch)).toBe(true);
+  });
+
+  it("オフの返事より先にほかの人の局面が届いても、スイッチはオフのまま", () => {
+    // Arrange
+    const { network, room, alice } = lobbyTerminals();
+    alice.store.set(atoms.setHostMode, false);
+
+    // Act
+    network.send(room.bob, { type: "member.update", teamId: "t3" });
+
+    // Assert
+    expect(alice.store.get(atoms.hostSwitch)).toBe(false);
+    expect(alice.store.get(atoms.hostMode)).toBe(true);
+  });
+
+  it("つなぎ直したら、送ったオン・オフの返事を待つのをやめ、局面のとおりに出す", () => {
+    // Arrange
+    const { alice } = lobbyTerminals();
+    alice.store.set(atoms.setHostMode, false);
+    alice.drop();
+
+    // Act
+    alice.reconnect();
+
+    // Assert
+    expect(alice.store.get(atoms.hostSwitch)).toBe(true);
   });
 
   it("スイッチは、返事を待っていなければルームの司会者かどうか", () => {
@@ -2895,6 +3020,50 @@ describe("チームを減らす", () => {
     expect(shown).toEqual(["t1", "t2", "t3"]);
     expect(alice.store.get(atoms.teamIds)).toEqual(["t1", "t2", "t3"]);
     expect(alice.store.get(atoms.adminBusy)).toBe(false);
+  });
+
+  it("最後のチームから抜けるのを送ったすぐあとに減らすと、抜けたあとのチームで外して見せる（サーバーも順に受ける）", () => {
+    // Arrange: 司会者のアリスだけが最後のチームにいる
+    const room = lobbyRoom();
+    room.core.handle(room.alice, { type: "member.update", teamId: "t3" });
+    const alice = new FakeNetwork(room).connect(room.alice);
+    alice.store.set(atoms.updateMember, { teamId: "t1" });
+
+    // Act
+    alice.store.set(atoms.requestAdmin, { kind: "removeTeam" });
+    const shown = alice.store.get(atoms.teamIds);
+    alice.flush();
+
+    // Assert
+    expect(shown).toEqual(["t1", "t2"]);
+    expect(alice.store.get(atoms.teamIds)).toEqual(["t1", "t2"]);
+    expect(alice.store.get(atoms.myTeamId)).toBe("t1");
+  });
+
+  it("チームを増やす返事を待つあいだは、どのチームも外して見せない", () => {
+    // Arrange
+    const room = lobbyRoom();
+    const alice = new FakeNetwork(room).connect(room.alice);
+
+    // Act
+    alice.store.set(atoms.requestAdmin, { kind: "addTeam" });
+
+    // Assert
+    expect(alice.store.get(atoms.adminBusy)).toBe(true);
+    expect(alice.store.get(atoms.teamIds)).toEqual(["t1", "t2", "t3"]);
+  });
+
+  it("ロビーでないときは、減らすのを送っても外して見せない（サーバーが断る）", () => {
+    // Arrange
+    const room = startedRoom();
+    const alice = new FakeNetwork(room).connect(room.alice);
+
+    // Act
+    alice.store.set(atoms.requestAdmin, { kind: "removeTeam" });
+
+    // Assert
+    expect(alice.store.get(atoms.adminBusy)).toBe(true);
+    expect(alice.store.get(atoms.teamIds)).toEqual(["t1", "t2", "t3"]);
   });
 
   it("デモ中は、減らすのを送っても外して見せない（サーバーが断る）", () => {

@@ -11,8 +11,8 @@ import { atomWithReducer, selectAtom } from "jotai/vanilla/utils";
 import { atomFamily } from "jotai-family";
 import { boardOf, datasetOf, songOf } from "../shared/dataset";
 import { layoutPile } from "./chip-layout";
-import { applyBet, withPending } from "./view-update";
-import type { MemberChange } from "./view-update";
+import { applyBet, settlesTeam, withPending } from "./view-update";
+import type { TeamRequest } from "./view-update";
 import type { Dataset } from "../shared/dataset";
 import { DEMO_DATASET, DEMO_SONG } from "../shared/demo";
 import { ranking as rank, settleRound } from "../shared/payout";
@@ -31,11 +31,14 @@ type PlaceOp = { kind: "place"; opId: string; wordId: string; amount: Chip };
 type StackChip = { opId: string; wordId: string; teamId: string; amount: number; pending: boolean };
 /** 局面から決める画面（設計の 6.6）。 */
 export type Screen = "lobby" | "board" | "roundResult" | "final";
-/** 司会者の操作の流れ。確認ダイアログで聞いている（confirming）か、送って返事を待っている（sending）。 */
+/**
+ * 司会者の操作の流れ。確認ダイアログで聞いている（confirming）か、送って返事を待っている（sending）。
+ * `removing` はチームの削減を送ったときに外す最後のチームの ID（返事を待たずに外して見せる）。ほかの操作では null。
+ */
 type AdminRequest =
   | { status: "idle" }
   | { status: "confirming"; action: AdminAction }
-  | { status: "sending"; action: AdminAction };
+  | { status: "sending"; action: AdminAction; removing: string | null };
 /**
  * 端末の時計。`read` はいまの時刻（ミリ秒）、`repeat` は `ms` ミリ秒ごとに `tick` を呼ぶタイマー（返す関数で止める）。
  * 本番は Date.now と setInterval。テストは偽の時計に替える。
@@ -48,7 +51,7 @@ type AdminEvent =
   /** 確認ダイアログで聞く。 */
   | { type: "ask"; action: AdminAction }
   /** 送った。 */
-  | { type: "send"; action: AdminAction }
+  | { type: "send"; action: AdminAction; removing: string | null }
   /** 確認ダイアログでやめた。局面が進んだ（開いていた確認ダイアログを閉じる）。 */
   | { type: "cancel" }
   /** 返事が届いた（受け付けたか断った）か、つなぎ直して返事が失われた。 */
@@ -83,7 +86,7 @@ export function adminFlow(state: AdminRequest, event: AdminEvent): AdminRequest 
     case "ask":
       return state.status === "sending" ? state : { status: "confirming", action: event.action };
     case "send":
-      return state.status === "sending" ? state : { status: "sending", action: event.action };
+      return state.status === "sending" ? state : { status: "sending", action: event.action, removing: event.removing };
     case "cancel":
       return state.status === "confirming" ? IDLE : state;
     case "settled":
@@ -119,17 +122,16 @@ export const pendingOps = atomWithReducer<readonly PendingOp[], PendingEvent>([]
  */
 export const hostBusy = atom(false);
 /**
- * この端末で司会者モードをオンにしようとして、まだ司会者になっていない。`host.busy` は同じ参加証のすべての接続に届くので、
- * 代わるかを聞くのは、オンにしようとした端末だけにする。
- */
-const claimingHost = atom(false);
-/**
- * 司会者モードのオン・オフを送って、まだ局面が届いていない（送った値）。メニューのスイッチは、返事を待たずにこの値を見せる。
- * 次の局面か `host.busy` が届いたら下ろす（受け付けたら局面の値と同じ、断られたら局面の値に戻る）。
+ * この端末で司会者モードのオン（true）かオフ（false）を送って、まだそうなっていない。メニューのスイッチは返事を待たずに
+ * この値を見せる。局面でそうなったか、`host.busy` が届いたか、つなぎ直したら下ろす（ほかの人の局面が先に届いても待つ）。
+ * `host.busy` は同じ参加証のすべての接続に届くので、代わるかを聞くのは、オンを送って待っている端末だけにする。
  */
 const hostWant = atom<boolean | null>(null);
-/** 名前とチームの変更を送って、まだ局面が届いていない分。返事を待たずに画面に重ね、次の局面が届いたら下ろす。 */
-const memberChange = atom<MemberChange | null>(null);
+/**
+ * この端末で送ったチームの変更（null はどのチームにも入らない）で、まだ局面に届いていないもの。返事を待たずに画面に重ねる。
+ * 局面でそのチームに入ったか、そのチームがなくなったか、ロビーを離れたか（どちらもサーバーが断る）、つなぎ直したら下ろす。
+ */
+const teamRequest = atom<TeamRequest | null>(null);
 /** 司会者の操作（adminFlow で書き換える）。確認ダイアログ、返事待ち、送れるかはここから出す。 */
 const adminRequest = atomWithReducer<AdminRequest, AdminEvent>(IDLE, adminFlow);
 /** 画面の上に短く出す知らせ。同じ文でも出し直せるよう番号を付ける。 */
@@ -159,8 +161,8 @@ const displayed = atom((get) => {
   const view = get(snapshot);
   if (!view) return null;
   const request = get(adminRequest);
-  const removingTeam = request.status === "sending" && request.action.kind === "removeTeam";
-  return withPending(view, get(myId), get(memberChange), removingTeam);
+  const removing = request.status === "sending" ? request.removing : null;
+  return withPending(view, get(myId), get(teamRequest), removing);
 });
 
 /**
@@ -587,17 +589,15 @@ function receiveSnapshot(get: Getter, set: Setter, message: Extract<ServerMessag
     if (lost.length > 0) set(returned, (prev) => [...prev, ...lost]);
     set(pendingOps, { type: "lost" });
     set(adminRequest, { type: "settled" });
-    // 司会者モードの返事（host.busy）も失われたかもしれない。司会者はつなぎ直した局面で決まるので、聞いていたことは捨てる
-    set(claimingHost, false);
+    // 司会者モードとチームの変更の返事（host.busy、局面）も失われたかもしれない。つなぎ直した局面で決まるので、待つのをやめる
+    set(hostWant, null);
     set(hostBusy, false);
+    set(teamRequest, null);
   }
   // 局面が進んだら、開いていた確認ダイアログを閉じる
   if (before?.version !== view.version) set(adminRequest, { type: "cancel" });
-  // 送ったチームの削減が局面に届いたら、返事（admin.accepted）を待たずに終える（重ねて、もう1つ外して見せない）
-  if (before && view.teams.length < before.teams.length) set(adminRequest, { type: "settled" });
-  // 名前とチーム、司会者モードの返事は、局面で届く（受け付けても断られても、送った端末には局面が届く）
-  set(memberChange, null);
-  set(hostWant, null);
+  // 送ったチームの変更は、局面でそうなったか、断られる局面になったら待つのをやめる（ほかの人の局面が先に届いても待つ）
+  set(teamRequest, (request) => (request && settlesTeam(view, get(myId), request) ? null : request));
   followHost(get, set, before?.hostId ?? null, view.hostId);
   set(fanfareRound, (current) => nextFanfare(before, view, current));
   set(finale, (shown) => nextFinale(before, view, shown));
@@ -615,7 +615,8 @@ function followHost(get: Getter, set: Setter, before: string | null, after: stri
     // 代わるかを聞いているあいだに司会者が代わった（オフにした、ほかの人が代わった）ら、聞くのをやめる
     set(hostBusy, false);
   }
-  if (after === get(myId)) set(claimingHost, false);
+  // 送ったオン・オフのとおりになったら、待つのをやめる
+  if ((after === get(myId)) === get(hostWant)) set(hostWant, null);
 }
 
 /**
@@ -660,8 +661,7 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
       break;
     case "host.busy":
       // 賭けの却下と同じく、ほかのタブでオンにしようとした分は聞かない
-      if (get(claimingHost)) set(hostBusy, true);
-      set(claimingHost, false);
+      if (get(hostWant) === true) set(hostBusy, true);
       set(hostWant, null);
       break;
   }
@@ -692,9 +692,12 @@ export const undoLast = atom(null, (get, set) => {
   return target;
 });
 
-/** ロビーでニックネームやチームを変える。チームの null は、どのチームにも入らない。返事を待たずに画面に重ねる。 */
-export const updateMember = atom(null, (get, set, change: MemberChange) => {
-  set(memberChange, (pending) => ({ ...pending, ...change }));
+/**
+ * ロビーでニックネームやチームを変える。チームの null は、どのチームにも入らない。チームは返事を待たずに画面に重ねる
+ * （ニックネームはサーバーが整え、同じチームの同じ名前に番号を付けるので、届いた局面で出す）。
+ */
+export const updateMember = atom(null, (get, set, change: { nickname?: string; teamId?: string | null }) => {
+  if (change.teamId !== undefined) set(teamRequest, { teamId: change.teamId });
   get(outbox).post({ type: "member.update", ...change });
 });
 
@@ -703,7 +706,6 @@ export const updateMember = atom(null, (get, set, change: MemberChange) => {
  * （`hostBusy` が立つ）。`takeover` で送り直すと、その人から代わる。
  */
 export const setHostMode = atom(null, (get, set, on: boolean) => {
-  set(claimingHost, on);
   set(hostWant, on);
   get(outbox).post(on ? { type: "host.claim", takeover: false } : { type: "host.release" });
 });
@@ -723,7 +725,9 @@ export const cancelTakeOver = atom(null, (_get, set) => set(hostBusy, false));
 export const admin = atom(null, (get, set, action: AdminAction) => {
   const expectedVersion = get(version);
   if (expectedVersion === undefined || !get(live) || get(adminBusy)) return;
-  set(adminRequest, { type: "send", action });
+  // チームの削減は、送ったときの最後のチームを外して見せる（局面が届いて減ったあとに、もう1つ外さない）
+  const removing = action.kind === "removeTeam" ? (get(snapshot)?.teams.at(-1)?.id ?? null) : null;
+  set(adminRequest, { type: "send", action, removing });
   get(outbox).post({ type: "admin", expectedVersion, action });
 });
 

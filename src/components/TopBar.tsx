@@ -103,7 +103,6 @@ function Standings({ demo }: { demo: boolean }) {
 }
 
 function Menu() {
-  const hostMode = useAtomValue(atoms.hostMode);
   // スイッチは押したらすぐ動かす（返事を待つあいだは送った値。断られたら戻る）
   const hostSwitch = useAtomValue(atoms.hostSwitch);
   const setHostMode = useSetAtom(atoms.setHostMode);
@@ -133,7 +132,7 @@ function Menu() {
             <p className="menu-note">
               オンにすると、ゲームを進める操作が「司会」ボタンから出せます。賭けはそのまま続けられます。司会者はルームに1人だけです。
             </p>
-            {host && !hostMode && <p className="menu-note">いまの司会者: {host.nickname}</p>}
+            {host && !hostSwitch && <p className="menu-note">いまの司会者: {host.nickname}</p>}
           </Dialog>
         </Popover>
       </DialogTrigger>

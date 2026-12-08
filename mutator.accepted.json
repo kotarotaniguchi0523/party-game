@@ -31,10 +31,6 @@
     "reason": "自分がメンバーにいないときの、どのチームの ID とも重ならない値が変わるだけ（同じ動き）",
     "where": "src/client/atoms.ts:348:33 \"\" -> \"Stryker was here!\""
   },
-  "1bdmyc9ui3z": {
-    "reason": "claimingHost の初めの値は読まれない: 端末は最初の局面（つないだ直後）で必ず false に戻し、host.busy はそのあとにしか届かない（同じ動き）",
-    "where": "src/client/atoms.ts:123:27 false -> true"
-  },
   "1cp6qbu410w": {
     "reason": "NO_TEAM はチームを選ぶ欄だけで使う目印で、チームの ID（t1 など）と重ならない文字なら何でもよい。空の文字にしても選ぶ欄と送る値は同じ（同じ動き）",
     "where": "src/components/team.ts:15:24 \"-\" -> \"\""
