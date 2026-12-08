@@ -2,6 +2,7 @@
  * 見た目の回帰テスト。偽のサーバー（e2e/fake-server.ts）が流す決まった局面を、
  * 幅とチーム数ごとに撮り、e2e/__screenshots__ の基準の画像と比べる。
  */
+import { existsSync, readFileSync } from "node:fs";
 import { TUTORIAL_STEPS } from "../../src/client/tutorial";
 import { CODE, viewOf } from "../fake-server";
 import { expect, test } from "../fixtures";
@@ -14,6 +15,23 @@ const HEIGHT = 844;
 /** 撮るたびに変わるもの（残り時間）は隠す。 */
 const shoot = async ({ page, room }: Phone, name: string) =>
   expect(page).toHaveScreenshot(`${name}.png`, { fullPage: true, mask: [room.timer] });
+
+// 一時的なもの（PR #5 の基準の画像を入れ直したら消す）。CI の成果物を落とせない環境から基準の画像を取り込むため、
+// 基準と違った、または基準がなかった画面の今回の画像を、base64 にして CI のログに出す
+test.afterEach(() => {
+  const testInfo = test.info();
+  if (testInfo.status === testInfo.expectedStatus) return;
+  // 基準と違ったときも、基準がなかったときも、今回の画像は `<名前>-actual.png` で添えられる
+  const shots = testInfo.attachments.filter(
+    ({ name, path }) => name.endsWith("-actual.png") && path !== undefined && existsSync(path),
+  );
+  for (const { name, path } of shots) {
+    const data = readFileSync(path!).toString("base64");
+    process.stdout.write(`\n=====BEGIN ${name.replace("-actual.png", ".png")}\n`);
+    for (let at = 0; at < data.length; at += 1000) process.stdout.write(`${data.slice(at, at + 1000)}\n`);
+    process.stdout.write("=====END\n");
+  }
+});
 
 for (const width of WIDTHS) {
   test.describe(`幅 ${width}px`, () => {
