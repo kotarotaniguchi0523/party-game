@@ -2,7 +2,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 import { noise, round } from "../src/client/chip-layout";
 import { HOARD_MAX, pillarHeight } from "../src/client/coin-layout";
-import { COIN_DROP, layoutSpill } from "../src/client/spill-layout";
+import { COIN_DROP, COIN_FALL, layoutSpill } from "../src/client/spill-layout";
 import type { Spill, SpillItem } from "../src/client/spill-layout";
 import { expectFills } from "./fixtures";
 
@@ -150,18 +150,34 @@ describe("layoutSpill", () => {
     },
   );
 
-  it.for(LEVELS)("大きさ %i: 注ぎ終わるのは、どの柱も積み終わり、どの寝た金貨も落ちて止まったとき", (level) => {
+  it("柱の金貨は 0.3 秒で落ち、落とす数は積むあいだを 0.3 秒で割って切り上げる（最後の1枚が落ちきってから積み終わる）", () => {
     // Act
-    const spill = layoutSpill("seconds", level);
+    const pillars = across((spill) => pillarsOf(spill));
 
     // Assert
-    const ends = [
-      ...pillarsOf(spill).map((item) => item.at + item.grow),
-      ...coinsOf(spill).map((item) => item.at + COIN_DROP),
-    ];
+    expect(COIN_FALL).toBe(0.3);
 
-    expect(spill.seconds).toBe(round(Math.max(...ends)));
+    for (const { grow, drops } of pillars) {
+      expect(round(drops * COIN_FALL)).toBeGreaterThanOrEqual(grow);
+      expect(round((drops - 1) * COIN_FALL)).toBeLessThan(grow);
+    }
   });
+
+  it.for(LEVELS)(
+    "大きさ %i: 注ぎ終わるのは、どの柱も1枚目が落ちてから積み終わったときで、どの寝た金貨もそれまでに落ちて止まる",
+    (level) => {
+      // Act
+      const spills = SEEDS.map((seed) => layoutSpill(seed, level));
+
+      // Assert
+      for (const spill of spills) {
+        const ends = pillarsOf(spill).map((item) => item.at + COIN_FALL + item.grow);
+
+        expect(spill.seconds).toBe(round(Math.max(...ends)));
+        expect(Math.max(...coinsOf(spill).map((item) => item.at + COIN_DROP))).toBeLessThan(spill.seconds);
+      }
+    },
+  );
 
   it.for(LEVELS)("大きさ %i: 山の高さは、いちばん高い柱の上の端", (level) => {
     // Act

@@ -2,7 +2,7 @@
  * 結果の画面の下の受け皿（CoinSpill）を、本物のブラウザで流す。画面は撮らない。サーバーは偽物（e2e/fake-server.ts）。
  * 確かめるのは、前の演出（ラウンド結果はコインの雨、最終結果は紙吹雪）のあいだは山を隠して待ち、終わってから注ぎ始め、
  * タップで早送りすると積み終わった山がそのまま残ること。置き方と積む順は test/spill-layout.test.ts で確かめる。
- * 動きを減らす設定では注がないので、このファイルだけ動きを許す（ほかは e2e/playwright.config.ts で減らしている）。
+ * 動きを減らす設定では注がないので、このファイルでは動きを許す（e2e/playwright.config.ts は動きを減らし、要るファイルだけが許す）。
  */
 import type { Locator } from "@playwright/test";
 import { CODE, viewOf } from "../fake-server";
