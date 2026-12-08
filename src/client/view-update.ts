@@ -8,6 +8,10 @@ import { canRemoveLastTeam } from "../shared/rules";
 /** 送ったチームの変更。`teamId` の null は、どのチームにも入らない。 */
 export type TeamRequest = { teamId: string | null };
 
+/** 局面に、そのチームがあるか。null（どのチームにも入らない）は、いつもある。 */
+const knownTeam = (view: RoomView, teamId: string | null): boolean =>
+  teamId === null || view.teams.some((team) => team.id === teamId);
+
 /**
  * 届いた局面に、この端末が送ってまだ局面に届いていない変更を重ねる（賭けの返事待ちと同じく、返事を待たずに見せる）。
  * 自分のチームの変更（送った順の `requests` のうち、局面にあるチームへの最後の変更。ロビーでないときと、局面にない
@@ -21,17 +25,15 @@ export function withPending(
   requests: readonly TeamRequest[],
   removing: string | null,
 ): RoomView {
-  // チームを変えられるのはロビーでだけ（ほかの局面ではサーバーが断る）
-  const request =
-    view.phase === "lobby"
-      ? requests.findLast(({ teamId }) => teamId === null || view.teams.some((team) => team.id === teamId))
-      : undefined;
+  // チームを変えられ、減らせるのはロビーでだけ（ほかの局面ではサーバーが断る）
+  const lobby = view.phase === "lobby";
+  const request = lobby ? requests.findLast(({ teamId }) => knownTeam(view, teamId)) : undefined;
   const members = request
     ? view.members.map((member) => (member.id === me ? { ...member, teamId: request.teamId } : member))
     : view.members;
   const removes =
+    lobby &&
     view.teams.at(-1)?.id === removing &&
-    view.phase === "lobby" &&
     view.demo === null &&
     canRemoveLastTeam({ teams: view.teams, members });
   return { ...view, members, teams: removes ? view.teams.slice(0, -1) : view.teams };
@@ -43,9 +45,7 @@ const joined = (view: RoomView, me: string | null, { teamId }: TeamRequest): boo
 
 /** 送ったチームの変更を待ち終えるか。局面でそのチームに入ったか、サーバーが断る局面（そのチームがない、ロビーでない）。 */
 const settlesTeam = (view: RoomView, me: string | null, request: TeamRequest): boolean =>
-  view.phase !== "lobby" ||
-  (request.teamId !== null && !view.teams.some((team) => team.id === request.teamId)) ||
-  joined(view, me, request);
+  view.phase !== "lobby" || !knownTeam(view, request.teamId) || joined(view, me, request);
 
 /**
  * 送った順のチームの変更（`requests`）から、届いた局面で待ち終えたものを前から下ろす。サーバーは送った順に受けるので、
