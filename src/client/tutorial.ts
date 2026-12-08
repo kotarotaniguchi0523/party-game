@@ -58,6 +58,10 @@ export const isPaused = ({ holds }: Playback): boolean => holds.length > 0;
 
 export const isLastStep = ({ step }: Playback): boolean => step === LAST;
 
+/** 最後のコマを見せ終えた（そこで止まっている）。 */
+export const isEnded = (playback: Playback): boolean =>
+  isLastStep(playback) && playback.played >= TUTORIAL_STEPS[LAST]!.ms;
+
 /** いまのコマの残り時間（ms）。止めているあいだは減らない。最後のコマを見せ終えたら 0。 */
 export function remainingMs(playback: Playback, now: number): number {
   const running = isPaused(playback) ? 0 : now - playback.since;

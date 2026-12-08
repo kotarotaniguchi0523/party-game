@@ -2,7 +2,15 @@ import { useEffect, useReducer, useRef, useState } from "react";
 import type { CSSProperties, JSX } from "react";
 import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { unlockAudio } from "../client/effects/sound";
-import { isLastStep, isPaused, reducePlayback, remainingMs, startPlayback, TUTORIAL_STEPS } from "../client/tutorial";
+import {
+  isEnded,
+  isLastStep,
+  isPaused,
+  reducePlayback,
+  remainingMs,
+  startPlayback,
+  TUTORIAL_STEPS,
+} from "../client/tutorial";
 import { TutorialSceneView } from "./TutorialScenes";
 import type { TutorialScene } from "../client/tutorial";
 import tutorialCss from "../styles/tutorial.css?url";
@@ -53,6 +61,7 @@ export function Tutorial({ onClose, audible: audibleAtOpen }: TutorialProps): JS
   const [audible, setAudible] = useState(audibleAtOpen);
   const paused = isPaused(playback);
   const last = isLastStep(playback);
+  const ended = isEnded(playback);
   const { step, run } = playback;
   const { scene } = TUTORIAL_STEPS[step]!;
   const { title, caption } = CAPTIONS[scene];
@@ -66,9 +75,8 @@ export function Tutorial({ onClose, audible: audibleAtOpen }: TutorialProps): JS
 
   // いまのコマの残り時間が来たら次へ。止めたり、コマを移ったりしたら測り直す。最後のコマは見せ終えたらそのまま
   useEffect(() => {
-    if (isPaused(playback)) return;
+    if (isPaused(playback) || isEnded(playback)) return;
     const ms = remainingMs(playback, performance.now());
-    if (isLastStep(playback) && ms === 0) return;
     const timer = setTimeout(() => dispatch({ type: "elapse", step: playback.step, now: performance.now() }), ms);
     return () => clearTimeout(timer);
   }, [playback]);
@@ -158,9 +166,9 @@ export function Tutorial({ onClose, audible: audibleAtOpen }: TutorialProps): JS
               <Button className="button plain" onPress={() => go(step - 1)}>
                 戻る
               </Button>
-              {/* マウスが乗って止まっているときも「再生」と出す（止まっているのが見て分かる） */}
-              <Button className="button plain" onPress={tap}>
-                {paused ? "再生" : "一時停止"}
+              {/* 同じボタンのまま働きを替える（次へと同じく、押す場所を見失わない） */}
+              <Button className="button plain" onPress={ended ? () => go(0) : tap}>
+                {playLabel(paused, ended)}
               </Button>
               <Button className="button primary" onPress={forward}>
                 {last ? "はじめる" : "次へ"}
@@ -171,6 +179,15 @@ export function Tutorial({ onClose, audible: audibleAtOpen }: TutorialProps): JS
       </ModalOverlay>
     </>
   );
+}
+
+/**
+ * 一時停止のボタンの文字。マウスが乗って止まっているときも「再生」と出し（止まっているのが見て分かる）、
+ * 最後のコマを見せ終えたら「最初から」（押すと頭から見せ直す）。
+ */
+function playLabel(paused: boolean, ended: boolean): string {
+  if (ended) return "最初から";
+  return paused ? "再生" : "一時停止";
 }
 
 /** 進み具合の帯の1区切り。見終えたコマは満たし、いまのコマは時間に合わせて満たしていく。 */

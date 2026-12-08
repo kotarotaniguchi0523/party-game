@@ -2,6 +2,7 @@
  * 見た目の回帰テスト。偽のサーバー（e2e/fake-server.ts）が流す決まった局面を、
  * 幅とチーム数ごとに撮り、e2e/__screenshots__ の基準の画像と比べる。
  */
+import { TUTORIAL_STEPS } from "../../src/client/tutorial";
 import { CODE, viewOf } from "../fake-server";
 import { expect, test } from "../fixtures";
 import type { Phone } from "../pages/phone";
@@ -37,7 +38,7 @@ for (const width of WIDTHS) {
 
       // Act: 時間で次のコマへ進まないよう止める（動きを減らす設定なので、コマの終わりの形で止まって見える）
       await tutorial.getByRole("button", { name: "一時停止" }).click();
-      await expect(tutorial.getByText("3 / 5")).toBeVisible();
+      await expect(tutorial.getByText(`3 / ${TUTORIAL_STEPS.length}`)).toBeVisible();
 
       // Assert: 基準の画像と同じ
       await shoot(phone, `tutorial-bet-${width}`);

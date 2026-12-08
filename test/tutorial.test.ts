@@ -7,6 +7,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 import {
   createSeenFlag,
+  isEnded,
   isLastStep,
   isPaused,
   reducePlayback,
@@ -91,6 +92,32 @@ describe("自動で進む", () => {
     expect(isLastStep(ended)).toBe(true);
     expect(remainingMs(ended, 9000)).toBe(0);
     expect(remainingMs(ended, 99_000)).toBe(0);
+  });
+
+  it("見せ終えたのは、最後のコマで時間が来たときだけ。止めても、頭から見せ直しても終わっていない", () => {
+    // Arrange
+    const last = play({ type: "go", step: LAST, now: 0 });
+    const ended = reducePlayback(last, { type: "elapse", step: LAST, now: msOf(LAST) });
+
+    // Act
+    const states = {
+      before: isEnded(play({ type: "elapse", step: 0, now: msOf(0) })),
+      playing: isEnded(last),
+      pausedOnLast: isEnded(reducePlayback(last, { type: "tap", now: 1000 })),
+      ended: isEnded(ended),
+      tappedAfterEnd: isEnded(reducePlayback(ended, { type: "tap", now: 99_000 })),
+      restarted: isEnded(reducePlayback(ended, { type: "go", step: 0, now: 99_000 })),
+    };
+
+    // Assert
+    expect(states).toEqual({
+      before: false,
+      playing: false,
+      pausedOnLast: false,
+      ended: true,
+      tappedAfterEnd: true,
+      restarted: false,
+    });
   });
 
   it("最後のコマだけが最後のコマ", () => {

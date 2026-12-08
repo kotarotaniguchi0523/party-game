@@ -11,20 +11,36 @@ import { ButtonLink } from "../components/ButtonLink";
 import { Hoard, Sparkles, StageDressing } from "../components/Dressing";
 import { EDGE_HOARD, TOP_HOARD } from "../components/hoards";
 import { CHIPS } from "../shared/rules";
+import tutorialCss from "../styles/tutorial.css?url";
 import type { TutorialProps } from "../components/Tutorial";
 
 /** 遊び方のアニメを出す部品。読めなかったときは `onUnavailable` を呼ぶ。 */
 type LazyTutorialProps = TutorialProps & { onUnavailable: () => void };
 
 /**
- * 遊び方のアニメを、開くときに読み込む部品（`View`）を作る（見たことのある端末では、トップで読む JS を増やさない）。
+ * 見た目（tutorial.css）を先に読んでおく。Tutorial が置く stylesheet の link は、読めなくても React が画面を出してしまう
+ * （見た目のない作り物がトップを覆う）ので、読めなかったら JS と同じく読めなかったことにする。
+ */
+const preloadStyle = async (href: string) =>
+  new Promise<void>((resolve, reject) => {
+    const link = document.createElement("link");
+    link.rel = "preload";
+    link.as = "style";
+    link.href = href;
+    link.addEventListener("load", () => resolve());
+    link.addEventListener("error", () => reject(new Error(`failed to load ${href}`)));
+    document.head.appendChild(link);
+  });
+
+/**
+ * 遊び方のアニメを、開くときに読み込む部品（`View`）を作る（見たことのある端末では、トップで読む JS と CSS を増やさない）。
  * 読めなかった（電波が切れた、版が変わった）ときは知らせて何も出さず、トップはそのまま使える。
  * React は読んだ結果を部品ごとに覚えるので、もう一度読むときは部品を作り直す。
  */
 const lazyTutorial = () => ({
   View: lazy(async (): Promise<{ default: ComponentType<LazyTutorialProps> }> => {
     try {
-      const { Tutorial } = await import("../components/Tutorial");
+      const [{ Tutorial }] = await Promise.all([import("../components/Tutorial"), preloadStyle(tutorialCss)]);
       return { default: Tutorial };
     } catch (error) {
       reportProblem({ kind: "chunk", error });
@@ -62,6 +78,8 @@ function Home() {
   // 読めなかったときも、この訪問では自動で開かない。どれも次の訪問でまた出す
   const [busy, setBusy] = useState(false);
   const [tutorial, setTutorial] = useState(lazyTutorial);
+  // 遊び方のアニメを読めなかった。「アニメで見る」の下に知らせ、押し直したら消す
+  const [unavailable, setUnavailable] = useState(false);
   const { View: Tutorial } = tutorial;
   return (
     <main className="page">
@@ -128,11 +146,17 @@ function Home() {
             className="button small plain rules-anime"
             onPress={() => {
               unlockAudio();
+              setUnavailable(false);
               setReplay(true);
             }}
           >
             アニメで見る
           </Button>
+          {unavailable && (
+            <p className="form-error" role="alert">
+              アニメを読み込めませんでした。通信を確かめて、もう一度押すか、ページを読み込み直してください。
+            </p>
+          )}
           <ol>
             <li>カラオケで曲を流して、みんなで聞きます（歌いません）。</li>
             <li>司会者が曲名を出すと、ワードのカードとオッズ（×3.5 など）が出ます。</li>
@@ -159,6 +183,7 @@ function Home() {
             }}
             onUnavailable={() => {
               setBusy(true);
+              setUnavailable(true);
               setReplay(false);
               setTutorial(lazyTutorial());
             }}
