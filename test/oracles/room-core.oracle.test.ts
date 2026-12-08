@@ -32,7 +32,7 @@
  * オラクルの見方: モデルは room-model.ts の純粋なステップ関数（room.oracle.test.ts と同じ）。「戻しても同じ」は2つの本物を
  * 比べる関係の法則で、モデルは戻す場所だけを決める。
  *
- * 限界: 戻した直後から次の操作かアラームまでの view、peek、alarmAt は比べない（上の理由）。保存の失敗そのもの（DO の
+ * 限界: 戻した直後から、次に締切を見る操作（RoomCore.handle を通るもの）かアラームまでの view、peek、alarmAt は比べない（上の理由）。保存の失敗そのもの（DO の
  * 書き込みの例外）は扱わず、refuse は今の局面に対して呼ぶ。データセットはテストのもの（test/datasets.ts）と、room-model.ts の歌手C だけ。
  */
 import { guarded } from "./crash";
@@ -105,6 +105,12 @@ const constructed = [
       intent("place", 0, 0, 0),
       intent("auth", 0, 0, 0, true),
     ]),
+  },
+  // 同じく締切 + 猶予を過ぎてから戻し、司会者モードをオンにして（ここで締める）から合言葉と部屋番号を通す
+  {
+    name: "締めて戻し、司会者をオンにしてから局面を聞く",
+    enters: ["締切を過ぎて戻す"],
+    build: build(1, 10, OPENING, BETS, [intent("tick", 0, 4), intent("host", 0, 0), intent("auth", 0, 0, 0, true)]),
   },
   {
     name: "受付中に戻して続ける",
@@ -196,8 +202,8 @@ function resolveCore({ history, at, upgraded }: CoreHistory): CorePlan {
 
 // ---- Act: 2つの本物の RoomCore に流し、片方だけ途中で保存から戻す ----
 
-/** 締めの知らせを出し終える操作（RoomCore.handle とアラーム）。 */
-const FLUSHES = new Set(["place", "undo", "update", "admin", "alarm"]);
+/** 締めの知らせを出し終える操作（RoomCore.handle とアラーム）。司会者のオン・オフと知らない人の操作も handle を通る。 */
+const FLUSHES = new Set(["place", "undo", "update", "admin", "host", "stranger", "alarm"]);
 /** 断るときに今の局面を運ぶ知らせ（名前とチーム、司会者のオン・オフ）。 */
 const SCENE_REFUSALS = new Set(["member.update", "host.claim", "host.release"]);
 
@@ -367,6 +373,18 @@ const corruptAt =
     });
   };
 
+/** 合言葉が通り、auth が局面（snapshot）を返した。 */
+const sentScene = (seen: Seen) => {
+  const { snapshot } = (seen.result ?? {}) as { snapshot?: unknown };
+  return typeof snapshot === "object" && snapshot !== null;
+};
+
+/** auth が返した局面の版番号を1つ戻す（前の局面を送ったことにする）。 */
+const olderScene = (seen: Seen): Seen => {
+  const result = seen.result as { snapshot: { version: number } };
+  return { ...seen, result: { ...result, snapshot: { ...result.snapshot, version: result.snapshot.version - 1 } } };
+};
+
 /** 知らせの宛先と種類だけ。 */
 const addressed = (raw: Outgoing[]) => raw.map(({ to, message }) => ({ to, type: message.type }));
 
@@ -391,7 +409,7 @@ oracleProperty(
     id: "room-core: 戻しても同じ",
     law: law(
       "どこで置いてある保存から戻しても、そのあとのどの操作にも、戻さなかったルームと同じ知らせ（serverNow を除く）と戻り値を返す。操作とアラームのあとは、view、peek、alarmAt、保存の要否、書いた保存の中身も同じ。",
-      "戻した直後から次の操作かアラームまでの view、peek、alarmAt は比べない（締切を過ぎていれば、戻したほうはもう受付終了に見える）。同じ理由で、その間の inUse が返す局面（phase）と auth が返す局面（snapshot）も比べず、名前とチーム、司会者のオン・オフを断る知らせ（refuse）は局面を運ぶので宛先と種類だけを比べる。serverNow は比べない。",
+      "戻した直後から、次に締切を見る操作（RoomCore.handle を通るもの）かアラームまでの view、peek、alarmAt は比べない（締切を過ぎていれば、戻したほうはもう受付終了に見える）。同じ理由で、その間の inUse が返す局面（phase）と auth が返す局面（snapshot）も比べず、名前とチーム、司会者のオン・オフを断る知らせ（refuse）は局面を運ぶので宛先と種類だけを比べる。serverNow は比べない。",
     ),
     check: ({ plan, at }, trace) => {
       const kept = seenOf(trace, "kept");
@@ -438,21 +456,16 @@ oracleProperty(
         history: { constructed: "締めて戻した直後に局面を聞く" },
         corrupt: (trace) => {
           // 2つ目の auth（チップを置いたあと）の局面をずらす
-          const [, afterPlace] = seenOf(trace, "restored").filter(
-            (seen) => typeof (seen.result as { snapshot?: unknown } | null)?.snapshot === "object",
-          );
-          return corruptAt(
-            "restored",
-            (seen) => seen === afterPlace,
-            (seen) => {
-              const result = seen.result as { snapshot: { version: number } };
-              return {
-                ...seen,
-                result: { ...result, snapshot: { ...result.snapshot, version: result.snapshot.version - 1 } },
-              };
-            },
-          )(trace);
+          const [, afterPlace] = seenOf(trace, "restored").filter((seen) => sentScene(seen));
+          return corruptAt("restored", (seen) => seen === afterPlace, olderScene)(trace);
         },
+      },
+      {
+        // 司会者のオン・オフも締める操作なので、そのあとの局面は比べる
+        name: "司会者をオンにしたあとも戻したほうは前の局面を送る",
+        law: "同じ戻り値",
+        history: { constructed: "締めて戻し、司会者をオンにしてから局面を聞く" },
+        corrupt: corruptAt("restored", sentScene, olderScene),
       },
       {
         name: "戻すと合言葉を忘れる",
@@ -676,17 +689,7 @@ oracleProperty(
         name: "つないだ端末に前の局面を送る",
         law: "断りと入口",
         history: { constructed: "合言葉と部屋番号" },
-        corrupt: corruptAt(
-          "kept",
-          (seen) => typeof (seen.result as { snapshot?: unknown } | null)?.snapshot === "object",
-          (seen) => {
-            const result = seen.result as { snapshot: { version: number } };
-            return {
-              ...seen,
-              result: { ...result, snapshot: { ...result.snapshot, version: result.snapshot.version - 1 } },
-            };
-          },
-        ),
+        corrupt: corruptAt("kept", sentScene, olderScene),
       },
       {
         name: "誰もいない部屋と人のいる部屋の待つ長さを入れ替える",
