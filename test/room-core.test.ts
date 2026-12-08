@@ -2542,6 +2542,22 @@ describe("どのチームにも入らない人（司会だけ）", () => {
     expect(room.core.view().bets).toEqual([]);
   });
 
+  it("チームを抜けても、抜ける前に置いたチップは外せ、送り直した操作には同じ結果を返す", () => {
+    // Arrange
+    const { core, bob, go } = lobbyRoom();
+    go({ kind: "demoStart" });
+    core.handle(bob, place("d:1", "d1", 100));
+    core.handle(bob, { type: "member.update", teamId: null });
+
+    // Act
+    const resent = core.handle(bob, place("d:1", "d1", 100));
+    core.handle(bob, undoChip("d:2", "d:1"));
+
+    // Assert
+    expect(resent).toMatchObject([{ to: { memberId: bob }, message: { type: "bet.applied", demo: true } }]);
+    expect(core.view().demo).toMatchObject({ bets: [] });
+  });
+
   it("ロビーでチームを抜けられ、また入れる", () => {
     // Arrange
     const { core, bob } = lobbyRoom();

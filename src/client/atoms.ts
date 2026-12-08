@@ -587,6 +587,9 @@ function receiveSnapshot(get: Getter, set: Setter, message: Extract<ServerMessag
     if (lost.length > 0) set(returned, (prev) => [...prev, ...lost]);
     set(pendingOps, { type: "lost" });
     set(adminRequest, { type: "settled" });
+    // 司会者モードの返事（host.busy）も失われたかもしれない。司会者はつなぎ直した局面で決まるので、聞いていたことは捨てる
+    set(claimingHost, false);
+    set(hostBusy, null);
   }
   // 局面が進んだら、開いていた確認ダイアログを閉じる
   if (before?.version !== view.version) set(adminRequest, { type: "cancel" });

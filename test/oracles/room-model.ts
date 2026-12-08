@@ -422,8 +422,6 @@ function bet(s0: State, move: Extract<Step, { t: "place" | "undo" }>): { model: 
   });
   const reject = (reason: string) => reply({ type: "bet.rejected", opId: move.opId, reason });
   const { teamId } = model.members[move.member]!;
-  // どのチームにも入っていない人は賭けられない
-  if (teamId === null) return reject("invalid");
   const inDemo = model.demo !== null;
   const layer = model.demo ?? { coins: model.coins, bets: model.bets, undone: model.undone };
   // 同じ操作番号の操作（置いたチップか取り消し）をもう受け付けていたら、やり直さずに同じ知らせを送った端末にだけ返す。
@@ -452,6 +450,8 @@ function bet(s0: State, move: Extract<Step, { t: "place" | "undo" }>): { model: 
   // 受付中（デモは練習中）でなければ受け付けない（未決事項2、例外10）
   const open = inDemo ? model.demo!.phase === "practicing" : model.phase === "betting";
   if (move.t === "place") {
+    // どのチームにも入っていない人は置けない。取り消しはチームを見ないので、チームを抜ける前に置いたチップは外せる
+    if (teamId === null) return reject("invalid");
     const board = inDemo ? DEMO_BOARD : boardOf(model.artistId, model.songId);
     if (open && !board.includes(move.word)) return reject("invalid");
     if (open && (layer.coins[teamId] ?? 0) < move.amount) return reject("insufficient");

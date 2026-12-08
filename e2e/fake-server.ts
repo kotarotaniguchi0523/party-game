@@ -166,7 +166,8 @@ export async function serveRoom(page: Page, view: RoomView): Promise<FakeRoom> {
       }
     });
     send({ type: "room.data", datasets: [DATASET] });
-    send({ type: "room.snapshot", serverNow: Date.now(), view });
+    // つなぎ直したときも、司会者や送り直した局面を保つ
+    send({ type: "room.snapshot", serverNow: Date.now(), view: current });
     connected.resolve(send);
   });
   return {

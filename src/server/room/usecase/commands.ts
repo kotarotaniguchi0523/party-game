@@ -182,8 +182,6 @@ function bet(
   const inDemo = demo !== null;
   const before = (demo ?? room).context;
   const { teamId } = room.context.members.find((member) => member.id === memberId)!;
-  // どのチームにも入っていない人（司会だけの人）は賭けられない
-  if (teamId === null) return reply(rejected(message.opId, "invalid"));
   // 同じ操作番号の操作（置いたチップか取り消し）をもう受け付けていたら、やり直さずに同じ結果を送った端末にだけ返す。
   // ほかの端末の操作と同じ番号は断る
   const done = doneOp(before, message.opId);
@@ -191,7 +189,8 @@ function bet(
     const own = done.memberId === memberId;
     return reply(own ? applied(done.op, done.teamId, before.coins, inDemo) : rejected(message.opId, "invalid"));
   }
-  const event = { ...message, memberId, teamId };
+  const event = betEvent(message, memberId, teamId);
+  if (event === null) return reply(rejected(message.opId, "invalid"));
   // 機械が理由を付けて断ったら、その理由を返す
   const checked = demo ? demo.check(event) : room.check(event);
   // 賭けを断る理由は台帳の理由だけ（`full` は参加にしか付かない）
@@ -209,6 +208,19 @@ function bet(
     state: next,
     out: [{ to: "all", message: applied(accepted.op, accepted.teamId, after.coins, inDemo) }],
   };
+}
+
+/**
+ * 機械に渡す賭けの操作。どのチームにも入っていない人（司会だけの人）は置けない（null）。
+ * 取り消しはチームを見ないので、チームを抜ける前に置いたチップは外せる。
+ */
+function betEvent(
+  message: Extract<ClientMessage, { type: "bet.place" | "bet.undo" }>,
+  memberId: string,
+  teamId: string | null,
+) {
+  if (message.type === "bet.undo") return { ...message, memberId };
+  return teamId === null ? null : { ...message, memberId, teamId };
 }
 
 /** 名前とチームの変更。受け付けなかったら、送った端末に今の局面を返して表示を戻させる。 */

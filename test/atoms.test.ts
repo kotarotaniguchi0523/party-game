@@ -2563,6 +2563,21 @@ describe("司会者モード", () => {
     expect(first.store.get(atoms.hostBusy)).toBeNull();
   });
 
+  it("代わるかを聞いているあいだに切れてつなぎ直したら、聞くのをやめ、ほかのタブの分も聞かない", () => {
+    // Arrange: オンにしようとした返事が届く前に切れた
+    const { network, room, bob } = lobbyTerminals();
+    bob.store.set(atoms.setHostMode, true);
+    bob.drop({ reached: 1 });
+    bob.reconnect();
+
+    // Act
+    network.send(room.bob, { type: "host.claim", takeover: false });
+
+    // Assert
+    expect(bob.store.get(atoms.hostBusy)).toBeNull();
+    expect(bob.store.get(atoms.hostMode)).toBe(false);
+  });
+
   it("代わるかを聞いているあいだに司会者がオフにしたら、聞くのをやめる", () => {
     // Arrange
     const { alice, bob } = lobbyTerminals();

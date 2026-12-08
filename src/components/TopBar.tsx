@@ -146,6 +146,8 @@ function TakeOverDialog() {
   const members = useAtomValue(atoms.members);
   const takeOver = useSetAtom(atoms.takeOverHost);
   const cancel = useSetAtom(atoms.cancelTakeOver);
+  // つながっていないあいだは送れない（ためずに捨てる）ので、確認ダイアログと同じく押せなくする
+  const live = useAtomValue(atoms.live);
   const name = members?.find((member) => member.id === busy?.hostId)?.nickname ?? "ほかの人";
   return (
     <CenteredDialog
@@ -163,7 +165,7 @@ function TakeOverDialog() {
         <Button className="button plain" onPress={() => cancel()}>
           やめる
         </Button>
-        <Button className="button primary" onPress={() => takeOver()}>
+        <Button className="button primary" isDisabled={!live} onPress={() => takeOver()}>
           代わる
         </Button>
       </div>
