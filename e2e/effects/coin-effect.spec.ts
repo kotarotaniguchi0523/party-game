@@ -3,7 +3,7 @@
  * サーバーは偽物（e2e/fake-server.ts）で、締め切った局面のあとに開示の局面を送る（開示を受けたときだけ演出が出る）。
  * 確かめるのは、canvas を作ったかと、上の帯の自チームの残高が増えたあとの額で終わるか。
  * 演出の進み方（読み込めないとき、早送り、片付け）は test/effects.test.ts、コインの動きは test/coin-shower.test.ts で確かめる。
- * 動きを減らす設定では演出を出さないので、このファイルだけ動きを許す（ほかは e2e/playwright.config.ts で減らしている）。
+ * 動きを減らす設定では演出を出さないので、このファイルでは動きを許す（e2e/playwright.config.ts は動きを減らし、要るファイルだけが許す）。
  */
 import { formatCoins } from "../../src/components/team";
 import { CODE, viewOf } from "../fake-server";

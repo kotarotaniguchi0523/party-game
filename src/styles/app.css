@@ -2078,11 +2078,13 @@ button {
 
 /*
  * 注ぐ動き。柱の金貨は --at 秒から、払い出し口から --coin-fall 秒で落ちるのを --drops 回繰り返す。
- * 柱は1枚目が着いたとき（--at + --coin-fall 秒）から --grow 秒で、1枚の厚みずつ伸ばす（steps）。1枚目が積まれるまでは隠す（visibility）。
+ * 柱は1枚目が着いたとき（--at + --coin-fall 秒）から --grow 秒で、1枚の厚みずつ伸ばす（steps）。着くまでは隠し（visibility）、
+ * 着いたらすぐ1枚を見せる（jump-start。始まる前は、止めた形でも 0 枚で隠れている）。
  * 寝た金貨は --at 秒に上から落ちて、少し跳ねて --coin-drop 秒で止まる。前の演出を待つあいだ（waiting）は、どれも始めの形で止めておく
  */
 .spill[data-pour] > .spill-pillar {
-  animation: spill-grow calc(var(--grow) * 1s) steps(var(--n), jump-end) calc((var(--at) + var(--coin-fall)) * 1s) both;
+  animation: spill-grow calc(var(--grow) * 1s) steps(var(--n), jump-start) calc((var(--at) + var(--coin-fall)) * 1s)
+    both;
 }
 
 .spill[data-pour] > .spill-pillar::before {
