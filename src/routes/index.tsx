@@ -118,9 +118,10 @@ function Home() {
             isPending={opening}
             onPress={() => {
               unlockAudio();
+              // 前の知らせはすぐ消す（また読めなかったら、出し直して読み上げる）
+              setUnavailable(false);
               // 開くのを Transition にして、アニメを読み込むあいだはトップをそのまま見せ、このボタンを待たせる
               startOpening(() => {
-                setUnavailable(false);
                 // 裏で読めなかった部品は、出すと読めなかったと知らせるだけなので、押したここで読み直す
                 if (tutorial.failed()) setTutorial(lazyTutorial());
                 setReplay(true);

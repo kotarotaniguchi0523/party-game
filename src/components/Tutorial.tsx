@@ -121,7 +121,7 @@ export function Tutorial({ onClose, audible: audibleAtOpen }: TutorialProps): JS
                 スキップ
               </Button>
             </header>
-            {/* 進み具合（何コマ目か）。区切りの帯は見た目だけで、読み上げは値の「2 / 5」（下の説明の数は読み上げない） */}
+            {/* 進み具合（何コマ目か）。区切りの帯は見た目だけで、値は「2 / 5」。コマが進んだときの読み上げは下の説明が出す */}
             <ProgressBar
               className="tut-progress"
               aria-label="進み具合"
@@ -163,8 +163,7 @@ export function Tutorial({ onClose, audible: audibleAtOpen }: TutorialProps): JS
               <TutorialSceneView key={run} scene={scene} ms={sceneMs} audible={audible} paused={paused} />
             </div>
             <div className="tut-caption" aria-live="polite" aria-atomic>
-              {/* 何コマ目かは、上の進み具合が読み上げる */}
-              <p className="tut-count" aria-hidden>
+              <p className="tut-count">
                 {step + 1} / {TUTORIAL_STEPS.length}
               </p>
               <h3>{title}</h3>

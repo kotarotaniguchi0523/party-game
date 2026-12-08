@@ -5,6 +5,7 @@
 import { createStore } from "jotai/vanilla";
 import { describe, expect, it } from "vite-plus/test";
 import * as atoms from "../src/client/atoms";
+import { adminFlow, hostFlow, trackPending } from "../src/client/flows";
 import { withoutAnswers } from "../src/shared/dataset";
 import type { AdminAction } from "../src/shared/protocol";
 import { DEFAULT_SETTINGS } from "../src/shared/rules";
@@ -1528,6 +1529,23 @@ describe("ロビー", () => {
     expect(alice.store.get(atoms.myTeamId)).toBe("t1");
   });
 
+  it("チームの変更が届く前にゲームが始まったら、重ねるのをやめる（ロビーに戻っても重ねない）", () => {
+    // Arrange
+    const room = lobbyRoom();
+    const network = new FakeNetwork(room);
+    const bob = network.connect(room.bob);
+    bob.store.set(atoms.updateMember, { teamId: "t3" });
+
+    // Act: ボブの変更が届く前に、司会者が開始して、終えて、もう一度遊ぶ（ロビーに戻る）
+    network.go(room.alice, { kind: "startGame" });
+    network.go(room.alice, { kind: "end" });
+    network.go(room.alice, { kind: "playAgain" });
+
+    // Assert
+    expect(bob.store.get(atoms.phase)).toBe("lobby");
+    expect(bob.store.get(atoms.myTeamId)).toBe("t2");
+  });
+
   it("つなぎ直したら、重ねていたチームの変更を捨てる（切れているあいだは送れない）", () => {
     // Arrange
     const room = lobbyRoom();
@@ -1554,7 +1572,7 @@ describe("ロビー", () => {
     expect(alice.store.get(atoms.myTeamId)).toBe("t1");
   });
 
-  it("断られた変更は、送った端末に届いた局面で元に戻す", () => {
+  it("ロビーでないときのチームの変更は重ねず、断られたあとも元のまま", () => {
     // Arrange: 曲の途中ではチームを変えられない
     const { alice } = bettingTerminal();
     alice.store.set(atoms.updateMember, { teamId: "t2" });
@@ -1564,7 +1582,7 @@ describe("ロビー", () => {
     alice.flush();
 
     // Assert
-    expect(shown).toBe("t2");
+    expect(shown).toBe("t1");
     expect(alice.store.get(atoms.myTeamId)).toBe("t1");
   });
 
@@ -2324,7 +2342,7 @@ describe("返事待ちの列（trackPending）", () => {
     { name: "つなぎ直したら空にする", before: [placing, undoing], event: { type: "lost" }, after: [] },
   ] as const)("$name", ({ before, event, after }) => {
     // Act
-    const next = atoms.trackPending(before, event);
+    const next = trackPending(before, event);
 
     // Assert
     expect(next).toEqual(after);
@@ -2335,7 +2353,7 @@ describe("返事待ちの列（trackPending）", () => {
     const before = [placing];
 
     // Act
-    const next = atoms.trackPending(before, { type: "settled", opId: "other" });
+    const next = trackPending(before, { type: "settled", opId: "other" });
 
     // Assert
     expect(next).toBe(before);
@@ -2378,7 +2396,7 @@ describe("司会者の操作の流れ（adminFlow）", () => {
     { name: "返事が届いたら待つのを終える", before: sending, event: { type: "settled" }, after: idle },
   ] as const)("$name", ({ before, event, after }) => {
     // Act
-    const next = atoms.adminFlow(before, event);
+    const next = adminFlow(before, event);
 
     // Assert
     expect(next).toEqual(after);
@@ -2401,7 +2419,82 @@ describe("司会者の操作の流れ（adminFlow）", () => {
     },
   ] as const)("$name（同じものを返す）", ({ before, event }) => {
     // Act
-    const next = atoms.adminFlow(before, event);
+    const next = adminFlow(before, event);
+
+    // Assert
+    expect(next).toBe(before);
+  });
+});
+
+describe("司会者モードのオン・オフの流れ（hostFlow）", () => {
+  const idle = { status: "idle" } as const;
+  const claiming = { status: "sending", on: true } as const;
+  const releasing = { status: "sending", on: false } as const;
+  const asking = { status: "asking" } as const;
+
+  it.for([
+    { name: "オンを送ったら、オンを見せて待つ", before: idle, event: { type: "send", on: true }, after: claiming },
+    {
+      name: "待っているあいだにオフを送ったら、オフを待つ",
+      before: claiming,
+      event: { type: "send", on: false },
+      after: releasing,
+    },
+    {
+      name: "聞いているあいだに代わるを送ったら、オンを待つ",
+      before: asking,
+      event: { type: "send", on: true },
+      after: claiming,
+    },
+    {
+      name: "オンを待っているときに host.busy が届いたら、代わるかを聞く",
+      before: claiming,
+      event: { type: "busy" },
+      after: asking,
+    },
+    {
+      name: "オフを待っているときの host.busy は、待つのを終えるだけ",
+      before: releasing,
+      event: { type: "busy" },
+      after: idle,
+    },
+    {
+      name: "オンを待っていて自分に代わったら終える",
+      before: claiming,
+      event: { type: "moved", mine: true },
+      after: idle,
+    },
+    {
+      name: "オフを待っていてほかへ代わったら終える",
+      before: releasing,
+      event: { type: "moved", mine: false },
+      after: idle,
+    },
+    {
+      name: "聞いているあいだに司会者が代わったら、聞くのをやめる",
+      before: asking,
+      event: { type: "moved", mine: false },
+      after: idle,
+    },
+    { name: "聞いているときにやめたら閉じる", before: asking, event: { type: "cancel" }, after: idle },
+    { name: "つなぎ直したら、待つのも聞くのもやめる", before: asking, event: { type: "lost" }, after: idle },
+  ] as const)("$name", ({ before, event, after }) => {
+    // Act
+    const next = hostFlow(before, event);
+
+    // Assert
+    expect(next).toEqual(after);
+  });
+
+  it.for([
+    { name: "ほかのタブで送った分の host.busy では聞かない", before: idle, event: { type: "busy" } },
+    { name: "聞いているあいだのほかのタブの host.busy では、何も変えない", before: asking, event: { type: "busy" } },
+    { name: "オンを待っていてほかへ代わっても、まだ待つ", before: claiming, event: { type: "moved", mine: false } },
+    { name: "オフを待っていて自分に代わっても、まだ待つ", before: releasing, event: { type: "moved", mine: true } },
+    { name: "待っているときにやめても、待つのはやめない", before: claiming, event: { type: "cancel" } },
+  ] as const)("$name（同じものを返す）", ({ before, event }) => {
+    // Act
+    const next = hostFlow(before, event);
 
     // Assert
     expect(next).toBe(before);
@@ -2675,6 +2768,28 @@ describe("司会者モード", () => {
 
     // Assert
     expect(alice.store.get(atoms.hostSwitch)).toBe(true);
+  });
+
+  it("誰も司会者でないときにオンとオフを続けて送ると、ほかの人の局面が先に届いても、スイッチはオフのまま動かない", () => {
+    // Arrange
+    const { network, room, alice, bob } = lobbyTerminals();
+    alice.store.set(atoms.setHostMode, false);
+    alice.flush();
+    bob.store.set(atoms.setHostMode, true);
+    bob.store.set(atoms.setHostMode, false);
+    const seen: boolean[] = [];
+    bob.store.sub(atoms.hostSwitch, () => {
+      seen.push(bob.store.get(atoms.hostSwitch));
+    });
+
+    // Act
+    network.send(room.alice, { type: "member.update", teamId: "t3" });
+    bob.flush();
+
+    // Assert
+    expect(seen).toEqual([]);
+    expect(bob.store.get(atoms.hostSwitch)).toBe(false);
+    expect(bob.store.get(atoms.host)).toBeNull();
   });
 
   it("スイッチは、返事を待っていなければルームの司会者かどうか", () => {

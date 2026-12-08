@@ -10,7 +10,7 @@ export type TeamRequest = { teamId: string | null };
 
 /**
  * 届いた局面に、この端末が送ってまだ局面に届いていない変更を重ねる（賭けの返事待ちと同じく、返事を待たずに見せる）。
- * 自分のチームの変更（局面にないチームへの変更は断られるので重ねない）と、司会者が送ったチームの削減（`removing` の
+ * 自分のチームの変更（ロビーでないときと、局面にないチームへの変更は断られるので重ねない）と、司会者が送ったチームの削減（`removing` の
  * チームが最後にあり、ロビーで外せるときだけ外す。重ねたチームの変更のあとで確かめる）。
  * 操作は1本の WebSocket で順に届くので、重ねたまま次の操作を送っても、サーバーは重ねた変更のあとで受ける。
  */
@@ -20,7 +20,11 @@ export function withPending(
   request: TeamRequest | null,
   removing: string | null,
 ): RoomView {
-  const known = request !== null && (request.teamId === null || view.teams.some((team) => team.id === request.teamId));
+  // チームを変えられるのはロビーでだけ（ほかの局面ではサーバーが断る）
+  const known =
+    request !== null &&
+    view.phase === "lobby" &&
+    (request.teamId === null || view.teams.some((team) => team.id === request.teamId));
   const members = known
     ? view.members.map((member) => (member.id === me ? { ...member, teamId: request.teamId } : member))
     : view.members;
