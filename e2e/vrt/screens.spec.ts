@@ -26,6 +26,23 @@ for (const width of WIDTHS) {
       await shoot(phone, `top-${width}`);
     });
 
+    test("遊び方のアニメ: 賭けのコマ", async ({ page, phone }) => {
+      // Arrange: 遊び方の「アニメで見る」で開き、賭けのコマ（3コマ目）へ進める
+      await phone.home.open();
+      await page.getByRole("button", { name: "遊び方" }).click();
+      await page.getByRole("button", { name: "アニメで見る" }).click();
+      const tutorial = page.getByRole("dialog", { name: "遊び方" });
+      await tutorial.getByRole("button", { name: "次へ" }).click();
+      await tutorial.getByRole("button", { name: "次へ" }).click();
+
+      // Act: 時間で次のコマへ進まないよう止める（動きを減らす設定なので、コマの終わりの形で止まって見える）
+      await tutorial.getByRole("button", { name: "一時停止" }).click();
+      await expect(tutorial.getByText("3 / 5")).toBeVisible();
+
+      // Assert: 基準の画像と同じ
+      await shoot(phone, `tutorial-bet-${width}`);
+    });
+
     for (const teams of TEAMS) {
       test(`${teams}チーム: ロビー`, async ({ phone, fakeRoom }) => {
         // Arrange: 偽のサーバーが局面を流す
