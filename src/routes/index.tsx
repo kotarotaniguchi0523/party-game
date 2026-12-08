@@ -1,57 +1,24 @@
 import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useState, useSyncExternalStore, useTransition } from "react";
-import type { ComponentType } from "react";
+import { Suspense, useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import type { SyntheticEvent } from "react";
 import { Button, Disclosure, DisclosurePanel, Form, Heading, Input, Label, TextField } from "react-aria-components";
 import * as v from "valibot";
 import { unlockAudio } from "../client/effects/sound";
-import { reportProblem } from "../client/reporter";
 import { RoomCodeParamSchema, typeRoomCode } from "../client/room-url";
 import { tutorialSeen } from "../client/tutorial";
 import { ButtonLink } from "../components/ButtonLink";
 import { Hoard, Sparkles, StageDressing } from "../components/Dressing";
 import { EDGE_HOARD, TOP_HOARD } from "../components/hoards";
+import { lazyTutorial } from "../components/lazy-tutorial";
 import { CHIPS } from "../shared/rules";
-import tutorialCss from "../styles/tutorial.css?url";
-import type { TutorialProps } from "../components/Tutorial";
-
-/** 遊び方のアニメを出す部品。読めなかったときは `onUnavailable` を呼ぶ。 */
-type LazyTutorialProps = TutorialProps & { onUnavailable: () => void };
 
 /**
- * 見た目（tutorial.css）を先に読んでおく。Tutorial が置く stylesheet の link は、読めなくても React が画面を出してしまう
- * （見た目のない作り物がトップを覆う）ので、読めなかったら JS と同じく読めなかったことにする。
+ * トップを触った（押す、打つ、選ぶ。スクロールは除く）。読み込みを待つあいだに触っていたら、ページを読み込み直すまで
+ * 遊び方のアニメを自動で開かない（している途中で画面を奪わない。トップを離れて戻っても出さない。次の訪問でまた出す）。
+ * 遊び方のアニメ（ポータルで body に出る）の中の操作は、React では main を通るが、トップを触ったことにしない。
  */
-const preloadStyle = async (href: string) =>
-  new Promise<void>((resolve, reject) => {
-    const link = document.createElement("link");
-    link.rel = "preload";
-    link.as = "style";
-    link.href = href;
-    link.addEventListener("load", () => resolve());
-    link.addEventListener("error", () => reject(new Error(`failed to load ${href}`)));
-    document.head.appendChild(link);
-  });
-
-/**
- * 遊び方のアニメを、開くときに読み込む部品（`View`）を作る（見たことのある端末では、トップで読む JS と CSS を増やさない）。
- * 読めなかった（電波が切れた、版が変わった）ときは知らせて何も出さず、トップはそのまま使える。
- * React は読んだ結果を部品ごとに覚えるので、もう一度読むときは部品を作り直す。
- */
-const lazyTutorial = () => ({
-  View: lazy(async (): Promise<{ default: ComponentType<LazyTutorialProps> }> => {
-    try {
-      const [{ Tutorial }] = await Promise.all([import("../components/Tutorial"), preloadStyle(tutorialCss)]);
-      return { default: Tutorial };
-    } catch (error) {
-      reportProblem({ kind: "chunk", error });
-      return { default: Unavailable };
-    }
-  }),
-});
-
-function Unavailable({ onUnavailable }: LazyTutorialProps): null {
-  useEffect(onUnavailable, [onUnavailable]);
-  return null;
+function touched(event: SyntheticEvent<HTMLElement>): void {
+  if (event.target instanceof Node && event.currentTarget.contains(event.target)) tutorialSeen.skipThisPage();
 }
 
 // ビルド時に事前生成する（tanstackStart の prerender）
@@ -74,15 +41,19 @@ function Home() {
     () => false,
   );
   const [replay, setReplay] = useState(false);
-  // 読み込みを待つあいだに部屋番号を打ち始めたり、遊び方を開いたりしていたら、この訪問では自動で開かない（している途中で画面を奪わない）。
-  // 読めなかったときも、この訪問では自動で開かない。どれも次の訪問でまた出す
-  const [busy, setBusy] = useState(false);
   const [tutorial, setTutorial] = useState(lazyTutorial);
-  // 遊び方のアニメを読めなかった。「アニメで見る」の下に知らせ、押し直したら消す
+  // 「アニメで見る」で開こうとして、遊び方のアニメを読めなかった。ボタンの下に知らせ、押し直したら消す。
+  // 押し直しても、ブラウザは読めなかった JS を覚えていて読み直さないことがあるので、知らせでは読み込み直しを勧める
   const [unavailable, setUnavailable] = useState(false);
   const { View: Tutorial } = tutorial;
+  const main = useRef<HTMLElement>(null);
+  // 事前生成した HTML のうちに入力欄などを触っていたら（動き出す前なので touched は聞いていない）、触ったことにする
+  useEffect(() => {
+    const { activeElement } = document;
+    if (activeElement !== main.current && main.current?.contains(activeElement)) tutorialSeen.skipThisPage();
+  }, []);
   return (
-    <main className="page">
+    <main ref={main} className="page" onClickCapture={touched} onKeyDownCapture={touched} onFocusCapture={touched}>
       <header className="hero">
         <StageDressing chandelier />
         <Sparkles />
@@ -119,7 +90,6 @@ function Home() {
           <TextField
             className="field"
             value={code}
-            onFocus={() => setBusy(true)}
             onChange={(input) => {
               const { value, preload } = typeRoomCode(code, input);
               setCode(value);
@@ -135,7 +105,7 @@ function Home() {
           </Button>
         </Form>
       </Hoard>
-      <Disclosure className="rules" onExpandedChange={() => setBusy(true)}>
+      <Disclosure className="rules">
         <Heading>
           <Button slot="trigger" className="rules-toggle">
             遊び方
@@ -147,6 +117,8 @@ function Home() {
             onPress={() => {
               unlockAudio();
               setUnavailable(false);
+              // 裏で読めなかった部品は、出すと読めなかったと知らせるだけなので、押したここで読み直す
+              if (tutorial.failed()) setTutorial(lazyTutorial());
               setReplay(true);
             }}
           >
@@ -154,7 +126,7 @@ function Home() {
           </Button>
           {unavailable && (
             <p className="form-error" role="alert">
-              アニメを読み込めませんでした。通信を確かめて、もう一度押すか、ページを読み込み直してください。
+              アニメを読み込めませんでした。通信を確かめて、ページを読み込み直してください。
             </p>
           )}
           <ol>
@@ -173,7 +145,7 @@ function Home() {
           </p>
         </DisclosurePanel>
       </Disclosure>
-      {((firstVisit && !busy) || replay) && (
+      {(firstVisit || replay) && (
         <Suspense>
           <Tutorial
             audible={replay}
@@ -182,8 +154,10 @@ function Home() {
               setReplay(false);
             }}
             onUnavailable={() => {
-              setBusy(true);
-              setUnavailable(true);
+              // 読めなかったら、ページを読み込み直すまで自動では開かない（開き直すたびに読みに行かない）
+              tutorialSeen.skipThisPage();
+              // 知らせるのは「アニメで見る」を押したときだけ（自動で開けなかったのは、黙ってやめる）
+              setUnavailable(replay);
               setReplay(false);
               setTutorial(lazyTutorial());
             }}

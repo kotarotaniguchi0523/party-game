@@ -146,8 +146,11 @@
   touch-action: manipulation;
 }
 
-/* 止めているあいだは、作り物の動きをその場で止める */
-.tut-dialog[data-paused] .tut-stage *,
+/*
+ * 止めているあいだは、作り物の動きをその場で止める。当たりと外れのカード（.tut-stage .card.tut-hit など）は
+ * animation の一括指定で止め方を戻してしまうので、それより強く書く
+ */
+.tut-dialog[data-paused] .tut-stage :is(*, .card.tut-hit, .card.tut-miss),
 .tut-dialog[data-paused] .tut-stage *::before,
 .tut-dialog[data-paused] .tut-stage *::after {
   animation-play-state: paused;
@@ -167,8 +170,9 @@
   animation: tut-out 0.3s ease-out var(--at, 0s) both;
 }
 
-/* `--at` 秒に押される（ボタン、カード） */
+/* `--at` 秒に押されるボタン。中のタップの輪（.tut-tap）を、ボタンの真ん中に置く */
 .tut-press {
+  position: relative;
   animation: tut-press 0.25s ease-out var(--at, 0s);
 }
 
@@ -194,7 +198,8 @@
   display: inline-grid;
 }
 
-.tut-swap > * {
+.tut-swap > *,
+.tut-bar-center > * {
   grid-area: 1 / 1;
 }
 
@@ -216,10 +221,6 @@
   display: grid;
   flex: 1;
   justify-items: center;
-}
-
-.tut-bar-center > * {
-  grid-area: 1 / 1;
 }
 
 .tut-stage .tut-bar .timer {
@@ -262,8 +263,9 @@
   font-size: 15px;
 }
 
-/* カードに置かれた自チームのチップ（山の代わりに1枚）と、縁の光 */
-.tut-pile {
+/* カードに置かれた自チームのチップ（山の代わりに1枚）と、帯から飛んでくるチップの置き場所（カードの下の真ん中） */
+.tut-pile,
+.tut-fly {
   position: absolute;
   bottom: 10px;
   left: 50%;
@@ -271,6 +273,7 @@
   margin-left: -15px;
 }
 
+/* カードの縁の光 */
 .tut-glow {
   position: absolute;
   inset: -2px;
@@ -283,12 +286,7 @@
 
 /* 帯からカードへ飛ぶチップ。地の形は着いて消えた姿 */
 .tut-fly {
-  position: absolute;
-  bottom: 10px;
-  left: 50%;
   z-index: 2;
-  width: 30px;
-  margin-left: -15px;
   opacity: 0;
   pointer-events: none;
   animation: tut-fly 0.6s var(--ease-throw) var(--at, 0s) both;
@@ -311,10 +309,6 @@
   font-weight: 900;
   line-height: 1.15;
   text-align: center;
-}
-
-.tut-stage .tut-home .button {
-  position: relative;
 }
 
 .tut-stage .tut-lobby .room-code {
@@ -340,7 +334,7 @@
   animation: tut-wake 0.5s ease-out var(--at, 0s) both;
 }
 
-/* 司会者のシートの下の端。BETスタートを押すと下へ引っ込む */
+/* 司会者のシートの下の端。BETスタートを押すと消える */
 .tut-host {
   position: absolute;
   inset: auto 0 0;
@@ -358,11 +352,16 @@
   font-weight: 900;
 }
 
-.tut-stage .tut-host .button {
-  position: relative;
-}
-
 /* ---- コマ: 賭ける ---- */
+
+/*
+ * 帯から飛ぶチップ（.tut-fly）は、カードの中から帯の上を通る。カード（.card は container-type を持つ）が重なりの文脈を
+ * 作るブラウザでも帯に隠れないよう、盤面ごと帯より上に重ねる（このコマでは、盤面に重なるものは飛ぶチップだけ）
+ */
+.tut-stage[data-scene="bet"] .tut-grid {
+  position: relative;
+  z-index: 1;
+}
 
 /* 残り時間を --from から --secs 秒、1秒ずつ数え下げる（どちらも TutorialScenes.tsx が渡す） */
 @property --tut-sec {
@@ -712,10 +711,13 @@
 
 /* ---- 動きを減らす設定 ---- */
 
-/* 作り物の画面は動かさず、コマの終わりの形で見せる。進み具合の帯は満ちていく（時間で次のコマへ進むことを見せる） */
+/*
+ * 作り物の画面は動かさず、コマの終わりの形で見せる。進み具合の帯は満ちていく（時間で次のコマへ進むことを見せる）。
+ * 当たりと外れのカードの動き（.tut-stage .card.tut-hit など）より強く書く
+ */
 @media (prefers-reduced-motion: reduce) {
   .tut-overlay[data-entering],
-  .tut-dialog .tut-stage *,
+  .tut-dialog .tut-stage :is(*, .card.tut-hit, .card.tut-miss),
   .tut-dialog .tut-stage *::before,
   .tut-dialog .tut-stage *::after {
     animation: none;

@@ -47,10 +47,8 @@ const MISS_CHIP = 50;
 const STAKED = START - HIT_CHIP - MISS_CHIP;
 const PAID = payout(HIT_CHIP, PROMISE.odds);
 const SETTLED = STAKED + PAID;
-/** 3コマ目のタイマーは、制限時間から数え下ろす（tutorial.css の .tut-countdown。秒はここから渡す）。 */
-const COUNTDOWN = { "--from": LIMIT, "--secs": 7 } as CSSProperties;
-/** チーム2の残高（動かない）。 */
-const RIVAL = 1200;
+/** チーム2の残高（動かない）。自チームの賭けたあとの残高より少なくし、札の順位（コインの多い順）が開示の前もあとも合う。 */
+const RIVAL = 800;
 
 /** 1曲目の上の帯の、ラウンドの表示。 */
 const FIRST_ROUND = `ラウンド 1/${SONGS}`;
@@ -312,13 +310,17 @@ function Flight({ chip, when, onLand }: { chip: number; when: number; onLand: ()
   );
 }
 
-/** 3コマ目。チップを選んでカードをタップすると、チップが飛んで山になる。残り時間が減っていく。 */
-function Bet({ cue }: { cue: (sound: Cue) => void }) {
+/**
+ * 3コマ目。チップを選んでカードをタップすると、チップが飛んで山になる。残り時間は、制限時間からコマの長さ（`ms`）だけ
+ * 数え下ろす（tutorial.css の .tut-countdown。秒はここから渡す）。
+ */
+function Bet({ cue, ms }: { cue: (sound: Cue) => void; ms: number }) {
+  const countdown = { "--from": LIMIT, "--secs": ms / 1000 } as CSSProperties;
   return (
     <>
       <Bar round={FIRST_ROUND}>
         <span className="timer">
-          <span className="tut-countdown" style={COUNTDOWN} />
+          <span className="tut-countdown" style={countdown} />
           <small>秒</small>
         </span>
       </Bar>
@@ -386,11 +388,10 @@ function Reveal({ cue }: { cue: (sound: Cue) => void }) {
   );
 }
 
-/** 最終結果の順位。 */
+/** 最終結果の順位。チームは、ロビーと開示のコマと同じ2つ。 */
 const RANKING = [
   { name: "チーム1", coins: 4850 },
   { name: "チーム2", coins: 3200 },
-  { name: "チーム3", coins: 1900 },
 ];
 
 /** 5コマ目。王冠が落ちてきて、優勝したチームの札と、順位が並ぶ。 */
@@ -432,32 +433,36 @@ function Final({ cue }: { cue: (sound: Cue) => void }) {
   );
 }
 
+/** 鳴っている音をすべて止め、忘れる。 */
+function stopAll(stops: Set<() => void>): void {
+  for (const stop of stops) stop();
+  stops.clear();
+}
+
 /**
  * コマの作り物の画面。読み上げず、押せない（Tutorial.tsx が aria-hidden の枠に入れる）。コマごとに作り直す（key）ので、
  * 鳴らした音は、止めたとき、コマを移ったとき、閉じたときに止める。`audible` でなければ鳴らさない。
  */
 export function TutorialSceneView({
   scene,
+  ms,
   audible,
   paused,
 }: {
   scene: TutorialScene;
+  /** コマを見せる長さ（ms）。 */
+  ms: number;
   audible: boolean;
   paused: boolean;
 }): JSX.Element {
   const playing = useRef(new Set<() => void>());
   // 鳴っている音は、止めたとき（動きが止まっても音だけ続かないように）と、コマを移ったとき（key）に止める
   useEffect(() => {
-    if (!paused) return;
-    const stops = playing.current;
-    for (const stop of stops) stop();
-    stops.clear();
+    if (paused) stopAll(playing.current);
   }, [paused]);
   useEffect(() => {
     const stops = playing.current;
-    return () => {
-      for (const stop of stops) stop();
-    };
+    return () => stopAll(stops);
   }, []);
   const cue = (sound: Cue) => {
     if (audible) playing.current.add(SOUNDS[sound]());
@@ -468,7 +473,7 @@ export function TutorialSceneView({
     case "title":
       return <Title />;
     case "bet":
-      return <Bet cue={cue} />;
+      return <Bet cue={cue} ms={ms} />;
     case "reveal":
       return <Reveal cue={cue} />;
     case "final":

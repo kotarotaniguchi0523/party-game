@@ -255,6 +255,10 @@
     "reason": "行き先を出すための試しのチップ。行き先は列の位置だけを使い、操作番号（揺らぎの種）と返事待ちかは列の位置を変えない（同じ動き）",
     "where": "src/client/chip-layout.ts:321:65 true -> false"
   },
+  "533duhxdmi": {
+    "reason": "見た印は有るか無いかだけを読む（hasSeen は値を見ない）ので、置く値が空の文字でも同じ動き",
+    "where": "src/client/tutorial.ts:150:35 \"1\" -> \"\""
+  },
   "5b3grrws7t": {
     "reason": "メッセージの処理の中で投げうるのは、保存したあとの配信（端末へ送る）だけで、そのとき覚えている状態は保存してある状態と同じ。読み直しても同じ状態になる（同じ動き）。読み直しは、保存の前に投げるようになったときの守り",
     "where": "src/server/room/service/room-service.ts:215:9 load(log); -> ;"
@@ -274,10 +278,6 @@
   "dcydu1m2p": {
     "reason": "u フラグを外しても、ASCII だけの式（サロゲートペアや \\p{} を使わない）は同じ文字に当たる。u は lint（require-unicode-regexp）で付けている",
     "where": "src/client/report.ts:118:23 /[?#]/u -> /[?#]/"
-  },
-  "g3fbskubk7": {
-    "reason": "見た印は有るか無いかだけを読む（hasSeen は値を見ない）ので、置く値が空の文字でも同じ動き",
-    "where": "src/client/tutorial.ts:138:35 \"1\" -> \"\""
   },
   "gcxmcet1cl": {
     "reason": "決めていない見た目: 決まった形の山に手で置いた金貨の傾きと高さ（立てかけた金貨の傾きの向き、寝た金貨とチップの沈み）。置くものの種類と数、key、足もとの高さ、チップの傾きの順は test/coin-layout.test.ts で確かめる",

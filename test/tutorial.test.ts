@@ -442,4 +442,44 @@ describe("見たことの印", () => {
     // Assert
     expect(heard).toEqual(["a"]);
   });
+
+  it("この画面では出さないと決めると、印は置かずに、読み込み直すまで見たことにして知らせる", () => {
+    // Arrange
+    const storage = new FakeStorage();
+    const flag = createSeenFlag(TUTORIAL_SEEN_KEY);
+    const heard: string[] = [];
+    flag.subscribe(() => {
+      heard.push("a");
+    });
+
+    // Act
+    withLocalStorage(storage, () => flag.skipThisPage());
+    const seen = withLocalStorage(storage, () => flag.hasSeen());
+    const reloaded = withLocalStorage(storage, () => createSeenFlag(TUTORIAL_SEEN_KEY).hasSeen());
+
+    // Assert
+    expect(seen).toBe(true);
+    expect(heard).toEqual(["a"]);
+    expect(storage.items.has(TUTORIAL_SEEN_KEY)).toBe(false);
+    expect(reloaded).toBe(false);
+  });
+
+  it("出さないと決めたあとにもう一度決めても、印は変わらないので知らせない", () => {
+    // Arrange
+    const flag = createSeenFlag(TUTORIAL_SEEN_KEY);
+    const heard: string[] = [];
+    flag.subscribe(() => {
+      heard.push("a");
+    });
+
+    // Act
+    withLocalStorage(new FakeStorage(), () => {
+      flag.skipThisPage();
+      flag.skipThisPage();
+      flag.markSeen();
+    });
+
+    // Assert
+    expect(heard).toEqual(["a"]);
+  });
 });
