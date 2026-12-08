@@ -20,8 +20,19 @@ export class HomePage {
     await this.page.waitForLoadState("networkidle");
   }
 
-  /** 部屋番号の欄に、1文字ずつ打つ。 */
-  async type(text: string): Promise<void> {
+  /**
+   * 部屋番号の欄に、1文字ずつ打つ。打ち終えたら参加するが押せるようになるまで待ち、押せないままなら消して打ち直す（3回まで）。
+   * 動き出す前に打った文字は捨てられる。networkidle で待っても、ほかのテストと並べて開発サーバーが混んでいると、
+   * 読み終えてから動き出すまでのあいだに打ってしまうことがある（CI で参加するが押せないまま落ちた）。
+   */
+  async type(text: string, tries = 3): Promise<void> {
+    await this.roomCode.clear();
     await this.roomCode.pressSequentially(text);
+    try {
+      await this.join.and(this.page.locator(":enabled")).waitFor({ timeout: 3000 });
+    } catch (error) {
+      if (tries <= 1) throw error;
+      await this.type(text, tries - 1);
+    }
   }
 }
