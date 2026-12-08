@@ -730,11 +730,11 @@ export type Intent = { kind: string; a: number; b: number; c: number; d: boolean
 export type History = { settings: number; intents: Intent[] };
 
 /**
- * 司会者を1人に限ること、チームを2〜5つにすること、チームなしで参加できることの出どころ。requirements.md（司会者は
- * 何人でも同時に）より新しい決定で、ルームのオラクルの法則はこちらに従う。
+ * 司会者を1人に限ること、チームを2〜5つにすること、チームなしで参加できることの出どころ。requirements.md にも
+ * 12/8 の決定として書いてある。
  */
 export const DECIDED_12_8 =
-  "docs/screens.md の司会者モード（司会者はルームに1人だけ）と、リポジトリの持ち主（GitHub kotarotaniguchi0523）の 2026-12-08 の決定（PR #5: チームは2〜5つ、チームなしの参加）";
+  "docs/requirements.md の 12/8 決定（司会者モードの状態、F17、未決事項 20・24）と docs/screens.md の司会者モード（司会者はルームに1人だけ、チームは2〜5つ、チームなしの参加）";
 
 /** 進める操作を多めに引いて、曲の流れの奥まで届くようにする。 */
 export const KINDS = [
