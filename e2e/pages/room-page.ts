@@ -38,6 +38,8 @@ export class RoomPage {
   readonly winnerCoins: Locator;
   /** 演出の層に置かれた canvas（PixiJS）。 */
   readonly effectCanvases: Locator;
+  /** 結果の画面の下の受け皿（払い出した金貨の山）。 */
+  readonly coinSpill: Locator;
 
   private readonly page: Page;
 
@@ -57,8 +59,9 @@ export class RoomPage {
     this.closed = page.getByRole("status").filter({ hasText: "BET受付終了" });
     this.answers = page.getByRole("list", { name: "正解ワード" });
     this.winnerCoins = page.getByText("最終コイン");
-    // 演出の層は読み上げない（aria-hidden）絵なので、画面のクラスで探す
+    // 演出の層と受け皿は読み上げない（aria-hidden）絵なので、画面のクラスで探す
     this.effectCanvases = page.locator(".coin-layer canvas");
+    this.coinSpill = page.locator(".spill");
   }
 
   /** 上の帯の、いまのラウンドの表示（「ラウンド 2/5」）。 */
