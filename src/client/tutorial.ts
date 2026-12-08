@@ -106,7 +106,10 @@ export function reducePlayback(playback: Playback, action: PlaybackAction): Play
 /** 見たことの印を置く場所（localStorage）。形を変えたら版を上げ、もう一度見せる。 */
 export const TUTORIAL_SEEN_KEY = "party-game:tutorial-seen:v1";
 
-/** 見たことの印。トップが useSyncExternalStore で読む。 */
+/**
+ * 見たことの印。トップが useSyncExternalStore で読む。Jotai の store はルームごとに作る（src/client/atoms.ts）ので
+ * トップにはなく、端末に置く参加証（src/client/pass.ts）と同じく、localStorage を読み書きする関数で持つ。
+ */
 export type SeenFlag = {
   /** 見た（閉じた）ことがあるか、この画面では出さないと決めた。最初の訪問では false で、トップが自動で開く。 */
   hasSeen: () => boolean;
@@ -126,7 +129,9 @@ export type SeenFlag = {
 export function createSeenFlag(key: string): SeenFlag {
   let closed = false;
   const listeners = new Set<() => void>();
+  // 閉じたあとにもう一度閉じても（トップは打つたびに skipThisPage を呼ぶ）、印は変わらないので知らせない
   const close = () => {
+    if (closed) return;
     closed = true;
     for (const listener of listeners) listener();
   };

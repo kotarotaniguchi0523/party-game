@@ -463,4 +463,23 @@ describe("見たことの印", () => {
     expect(storage.items.has(TUTORIAL_SEEN_KEY)).toBe(false);
     expect(reloaded).toBe(false);
   });
+
+  it("出さないと決めたあとにもう一度決めても、印は変わらないので知らせない", () => {
+    // Arrange
+    const flag = createSeenFlag(TUTORIAL_SEEN_KEY);
+    const heard: string[] = [];
+    flag.subscribe(() => {
+      heard.push("a");
+    });
+
+    // Act
+    withLocalStorage(new FakeStorage(), () => {
+      flag.skipThisPage();
+      flag.skipThisPage();
+      flag.markSeen();
+    });
+
+    // Assert
+    expect(heard).toEqual(["a"]);
+  });
 });

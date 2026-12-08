@@ -47,8 +47,8 @@ const MISS_CHIP = 50;
 const STAKED = START - HIT_CHIP - MISS_CHIP;
 const PAID = payout(HIT_CHIP, PROMISE.odds);
 const SETTLED = STAKED + PAID;
-/** チーム2の残高（動かない）。 */
-const RIVAL = 1200;
+/** チーム2の残高（動かない）。自チームの賭けたあとの残高より少なくし、札の順位（コインの多い順）が開示の前もあとも合う。 */
+const RIVAL = 800;
 
 /** 1曲目の上の帯の、ラウンドの表示。 */
 const FIRST_ROUND = `ラウンド 1/${SONGS}`;
