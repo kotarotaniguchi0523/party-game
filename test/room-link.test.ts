@@ -570,6 +570,20 @@ describe("端末とルームのつながり", () => {
       expect(terminal.socket.reconnects).toBe(1);
     });
 
+    it("返事を待っているあいだに切れた知らせが来たら、4秒たってもつなぎ直しを重ねない（PartySocket に任せる）", () => {
+      // Arrange
+      const terminal = synced(lobbyRoom());
+      terminal.store.set(atoms.updateMember, { teamId: "t3" });
+
+      // Act
+      terminal.closed(RECONNECT_CODE);
+      terminal.timers.advance(4000);
+
+      // Assert
+      expect(terminal.store.get(atoms.connection)).toBe("reconnecting");
+      expect(terminal.socket.reconnects).toBe(0);
+    });
+
     it("返事が届いて待つものがなくなったら、見張りを外す", () => {
       // Arrange
       const room = bettingRoom();

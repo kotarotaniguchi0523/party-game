@@ -111,7 +111,8 @@ export function linkRoom(memberId: string, { socket, after, clock, show, report 
     if (waiting) {
       overdue ??= after(REPLY_MS, () => {
         overdue = undefined;
-        wake();
+        // 切れた知らせが来て、つなぎ直している途中なら PartySocket に任せる（途中のつなぎ直しを止めない）
+        if (store.get(atoms.connection) !== "reconnecting") wake();
       });
     } else {
       unset();
