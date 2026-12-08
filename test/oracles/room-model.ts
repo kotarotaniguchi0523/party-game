@@ -10,7 +10,8 @@
  */
 import * as fc from "fast-check";
 import type { createRoomCore, restoreRoomCore, RoomCore, RoomDeps } from "../../src/server/room/service/room-core";
-import type { parseStored } from "../../src/server/room/service/stored";
+import type { DatasetSource } from "../../src/server/room/service/ports";
+import type { datasetsOf, parseStored } from "../../src/server/room/service/stored";
 import type { Outgoing } from "../../src/server/room/usecase/commands";
 import type { Dataset } from "../../src/shared/dataset";
 import { DEMO_DATASET } from "../../src/shared/demo";
@@ -81,7 +82,16 @@ export type Step =
   | { t: "auth"; member: number; good: boolean }
   | { t: "restoreBad"; corrupt: Corruption };
 /** 戻せない保存: 機械の版が違う、局面が動いていない（終わった）、機械の印がない。 */
-const CORRUPTIONS = ["roomVersion", "demoVersion", "roomStatus", "demoStatus", "noMachine"] as const;
+/** 壊し方。保存の局面（版、終わった局面、機械の印）と、ルームと一緒に置くデータ（形の合わないもの、検査に通らない前の版）。 */
+const CORRUPTIONS = [
+  "roomVersion",
+  "demoVersion",
+  "roomStatus",
+  "demoStatus",
+  "noMachine",
+  "noData",
+  "brokenData",
+] as const;
 export type Corruption = (typeof CORRUPTIONS)[number];
 export type Plan = { settings: Settings; steps: Step[] };
 
@@ -626,10 +636,14 @@ export function step(model: State, action: Step): StepResult {
       return none([refusal(model, action.member, action.message)]);
     case "inUse": {
       const limit = model.members.length === 0 ? EMPTY_MS : STALE_MS;
-      return none([], model.phase !== "closed" && action.idleMs < limit);
+      return none([], {
+        inUse: model.phase !== "closed" && action.idleMs < limit,
+        idleLimit: limit,
+        phase: model.phase,
+      });
     }
     case "auth":
-      return none([], action.good);
+      return none([], { ok: action.good, snapshot: snap(model) });
     case "restoreBad":
       // 機械の版が違う保存や、局面にならない保存は戻さない。デモの分は、デモを開いているときだけ保存に入る
       return none([], action.corrupt.startsWith("demo") && !model.demo ? "ok" : null);
@@ -1035,7 +1049,13 @@ type Production = {
   createRoomCore: typeof createRoomCore;
   restoreRoomCore: typeof restoreRoomCore;
   parseStored: typeof parseStored;
+  datasetsOf: typeof datasetsOf;
 };
+
+/** ルームを作ったときに一緒に置くデータの版と、そのあと上げた版（1つ目のデータセットを外した）。 */
+const DATA_VERSION = "作ったときの版";
+const sourceOf = (loaded: readonly Dataset[], upgraded: boolean): DatasetSource =>
+  upgraded ? { version: "上げた版", datasets: loaded.slice(1) } : { version: DATA_VERSION, datasets: loaded };
 
 /** 本物のルームと、DO が置いてあるものを読むときの検査。読み込みで投げた例外も観察にするため、駆動の中で呼ぶ。 */
 export const loadProduction = async (): Promise<Production> => ({
@@ -1067,6 +1087,10 @@ export class Room {
   core: RoomCore;
   /** 置いてある保存（最後に書いたもの）。 */
   stored: string;
+  /** ルームを作ったときに一緒に置いたデータ（版とデータセット。DO の create）。 */
+  readonly data: string;
+  /** 戻すたびに、データの版を上げたあとか、読み込み済みのデータセットをそのまま使ったか。 */
+  readonly reloads: { upgraded: boolean; reused: boolean }[] = [];
   /** 保存しようとしたときの、保存の要否と、置いてあるものと同じだったか（操作ごとに足していく）。 */
   readonly commits: { dirty: boolean; same: boolean }[] = [];
   /** 直前の1歩で送ったメッセージ（読み替える前のもの）。 */
@@ -1083,6 +1107,7 @@ export class Room {
     this.core = production.createRoomCore(deps, { code: "1234", settings });
     // 作ったルームはすぐ書く（DO の create）
     this.stored = canonical(this.core.save());
+    this.data = canonical({ version: DATA_VERSION, datasets: deps.datasets });
   }
 
   /** メッセージを観察の形にする。メンバーの ID は参加順の番号に読み替える。 */
@@ -1160,11 +1185,14 @@ export class Room {
   }
 
   /** 置いてある保存から戻す（DO が起きたとき）。戻したときに締めた分は、次に保存するまで置いてあるものに入らない。 */
-  restore(): void {
-    // DO と同じく、置いてあるものは形を確かめてから戻す（service/stored.ts）
+  restore(upgraded = false): void {
+    // DO と同じく、置いてあるものは形を確かめ、一緒に置いたデータからこのルームのデータセットを決めてから戻す（service/stored.ts）
     const stored = this.production.parseStored({ saved: JSON.parse(this.stored), touchedAt: this.clock.now });
-    const restored = stored && this.production.restoreRoomCore(this.deps, stored.saved);
+    const current = sourceOf(this.deps.datasets, upgraded);
+    const own = this.production.datasetsOf(JSON.parse(this.data), current);
+    const restored = stored && own && this.production.restoreRoomCore({ ...this.deps, datasets: own }, stored.saved);
     if (!restored) throw new Error("保存したルームを戻せなかった");
+    this.reloads.push({ upgraded, reused: own === current.datasets });
     this.core = restored;
   }
 
@@ -1178,8 +1206,15 @@ export class Room {
     if (layer && (corrupt === "roomVersion" || corrupt === "demoVersion")) layer.machine.version = "0";
     if (layer && (corrupt === "roomStatus" || corrupt === "demoStatus")) layer.status = "done";
     if (corrupt === "noMachine") delete saved.room.machine;
+    const data = corrupt === "noData" ? { version: DATA_VERSION } : JSON.parse(this.data);
+    // 前の版のデータで、オッズが1以下のワードがある（いまの検査に通らない）
+    if (corrupt === "brokenData") {
+      data.version = "前の版";
+      data.datasets[0].words[0].odds = 0.5;
+    }
+    const own = this.production.datasetsOf(data, sourceOf(this.deps.datasets, false));
     // 戻せない保存は null（undefined などほかの値は、戻せない印として認めない）
-    const restored = this.production.restoreRoomCore(this.deps, saved);
+    const restored = own && this.production.restoreRoomCore({ ...this.deps, datasets: own }, saved);
     return restored === null ? null : isRoomCore(restored) ? "ok" : String(restored);
   }
 
@@ -1263,12 +1298,16 @@ export class Room {
         return this.commit(this.normalize(core.handle("nobody", message)));
       }
       case "inUse":
-        return { out: [], result: core.inUse(action.idleMs) };
-      case "auth":
         return {
           out: [],
-          result: core.authenticate(by(action.member), action.good ? this.tokens[action.member]! : "wrong"),
+          result: { inUse: core.inUse(action.idleMs), idleLimit: core.idleLimit(), phase: core.phase },
         };
+      case "auth": {
+        // つないだ端末には、合言葉を確かめてから今の局面を送る（DO の接続）
+        const ok = core.authenticate(by(action.member), action.good ? this.tokens[action.member]! : "wrong");
+        const [snapshot] = this.normalize([{ to: "all", message: core.snapshot() }]);
+        return { out: [], result: { ok, snapshot } };
+      }
       case "restoreBad":
         return { out: [], result: this.restoreBroken(action.corrupt) };
     }

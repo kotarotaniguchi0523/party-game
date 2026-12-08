@@ -119,6 +119,12 @@ export const constructed = [
   },
   { name: "開示で払い戻す", enters: ["当たり"], build: build(1, OPENING, BETS, LOCK, [intent("go")]) },
   { name: "中断で戻す", enters: ["中断"], build: build(1, OPENING, BETS, [intent("admin", 0, 6)]) },
+  // 締め切ったあと（受付終了）でも、開示の前なら中断してチップを戻せる
+  {
+    name: "締めてから中断",
+    enters: ["中断", "締めてから中断"],
+    build: build(1, OPENING, BETS, LOCK, [intent("admin", 0, 6)]),
+  },
   {
     name: "開示の取り消し",
     enters: ["開示の取り消し"],
@@ -145,6 +151,16 @@ export const constructed = [
     name: "当てて終了し最終結果",
     enters: ["最終結果"],
     build: build(1, OPENING, BETS, LOCK, [intent("go"), intent("admin", 0, 11)]),
+  },
+  {
+    // 当たりの戻り（夏 50 → 110）と外れ（涙 50 と 10）がちょうど打ち消し、その曲でいちばん増えたチームが 0 で終了する
+    // （増えたチームはないので、1曲でいちばん増えたチームは出さない）
+    name: "当てても増えずに終了",
+    enters: ["最終結果", "当てても増えずに終了"],
+    build: build(1, OPENING, [intent("place", 0, 0, 1), intent("place", 0, 1, 1), intent("place", 0, 1, 0)], LOCK, [
+      intent("go"),
+      intent("admin", 0, 11),
+    ]),
   },
   { name: "古い版番号", enters: ["古い版"], build: build(1, OPENING, [intent("stale", 0, 6)]) },
   {
@@ -336,6 +352,7 @@ export const states = [
   "猶予を過ぎて締める",
   "当たり",
   "中断",
+  "締めてから中断",
   "開示の取り消し",
   "救済",
   "デモで置く",
@@ -348,6 +365,7 @@ export const states = [
   "曲名表示の取り消し",
   "ちょうど10は救済しない",
   "曲数を流し終えて最終結果",
+  "当てても増えずに終了",
   "デモ中にチームを足す",
   "デモをやり直す",
   "チームの上限",
@@ -416,6 +434,15 @@ function reachedHostAndTeams(
   }
 }
 
+/** 最終結果で入った局面を `reached` に足す。 */
+function reachedFinal(final: RoomView["final"], reached: Set<string>): void {
+  if (!final || final.bestHits.length === 0) return;
+  reached.add("最終結果");
+  // 当たりはあったが、どのチームも増えなかった（いちばん増えたチームの増減がちょうど 0 か負）
+  if (final.bestRound === null) reached.add("当てても増えずに終了");
+  if (new Set(final.bestHits.map((hit) => hit.teamId)).size > 1) reached.add("最高配当の同点");
+}
+
 /** 履歴が入った局面。本物の出力（trace）から決める。 */
 export function reachedOf(plan: Plan, trace: readonly Observation[]): string[] {
   const steps = stepsOf(trace);
@@ -453,6 +480,7 @@ export function reachedOf(plan: Plan, trace: readonly Observation[]): string[] {
       (prev?.bets.length ?? 0) > 0
     ) {
       reached.add("中断");
+      if (prev?.phase === "locked") reached.add("締めてから中断");
     }
     if (
       action.t === "admin" &&
@@ -469,8 +497,7 @@ export function reachedOf(plan: Plan, trace: readonly Observation[]): string[] {
     ) {
       reached.add("救済");
     }
-    if (obs.final && obs.final.bestHits.length > 0) reached.add("最終結果");
-    if (obs.final && new Set(obs.final.bestHits.map((hit) => hit.teamId)).size > 1) reached.add("最高配当の同点");
+    reachedFinal(obs.final, reached);
     if (
       action.t === "admin" &&
       action.action.kind === "undo" &&

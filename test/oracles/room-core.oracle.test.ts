@@ -63,13 +63,17 @@ const MAX_INTENTS = 40;
 
 // ---- Arrange: 履歴と、保存から戻す場所 ----
 
-/** 履歴（意図の並び）と、片方のルームだけ保存から戻す場所（具体的な操作の番号。操作の数より大きければ最後）。 */
-type CoreHistory = { history: History; at: number };
-type CorePlan = { plan: Plan; at: number };
+/**
+ * 履歴（意図の並び）と、片方のルームだけ保存から戻す場所（具体的な操作の番号。操作の数より大きければ最後）。
+ * `upgraded` なら、そのときにはデータの新しい版を上げてある（ルームは一緒に置いた前の版のデータで戻す）。
+ */
+type CoreHistory = { history: History; at: number; upgraded: boolean };
+type CorePlan = { plan: Plan; at: number; upgraded: boolean };
 
 const arbitrary = fc.record({
   history: historyArb([...KINDS, ...CORE_KINDS], MAX_INTENTS),
   at: fc.nat({ max: MAX_INTENTS }),
+  upgraded: fc.boolean(),
 });
 
 const build =
@@ -77,6 +81,7 @@ const build =
   (base: CoreHistory): CoreHistory => ({
     history: { settings, intents: [...intents.flat(), ...base.history.intents].slice(0, MAX_INTENTS) },
     at,
+    upgraded: base.upgraded,
   });
 
 const constructed = [
@@ -129,6 +134,25 @@ const constructed = [
     build: build(1, 0, [intent("go"), intent("demo"), ...[0, 1, 2, 3, 4].map((b) => intent("restoreBad", 0, b))]),
   },
   { name: "先の版番号", enters: ["先の版番号"], build: build(1, 0, OPENING, [intent("stale", 0, 4, 0, true)]) },
+  {
+    // データの新しい版を上げたあとに起きても、ルームは作ったときのデータセットで続ける
+    name: "版を上げてから戻す",
+    enters: ["保存して戻す", "版を上げてから戻す"],
+    build: (base: CoreHistory) => ({ ...build(1, 8, OPENING, BETS)(base), upgraded: true }),
+  },
+  {
+    // 最終結果から閉じたルームの部屋番号は、操作したばかりでも使っていない
+    name: "閉じた部屋番号",
+    enters: ["使っていない部屋番号", "閉じた部屋番号"],
+    build: build(1, 0, OPENING, [
+      intent("go"),
+      intent("alarm"),
+      intent("go"),
+      intent("admin", 0, 11),
+      intent("go", 0),
+      intent("inUse", 0, 0),
+    ]),
+  },
 ];
 const states = [
   "締切を過ぎて戻す",
@@ -141,13 +165,15 @@ const states = [
   "使っていない部屋番号",
   "戻せない保存",
   "先の版番号",
+  "版を上げてから戻す",
+  "閉じた部屋番号",
 ];
 
 const histories = { arbitrary, runs: 40, fixedSeeds: [20_261_206], constructed, states, bases: 2 };
 
-function resolveCore({ history, at }: CoreHistory): CorePlan {
+function resolveCore({ history, at, upgraded }: CoreHistory): CorePlan {
   const plan = resolve(history);
-  return { plan, at: Math.min(at, plan.steps.length) };
+  return { plan, at: Math.min(at, plan.steps.length), upgraded };
 }
 
 // ---- Act: 2つの本物の RoomCore に流し、片方だけ途中で保存から戻す ----
@@ -190,19 +216,23 @@ function runStep(room: Room, action: Plan["steps"][number]): Seen {
   };
 }
 
-async function driver({ plan, at }: CorePlan, observe: (checkpoint: string, value: unknown) => void) {
+async function driver({ plan, at, upgraded }: CorePlan, observe: (checkpoint: string, value: unknown) => void) {
   const room = await loadProduction();
   const kept = new Room(room, plan.settings);
   const restored = new Room(room, plan.settings);
   observe("data", kept.core.data());
   for (const [i, action] of plan.steps.entries()) {
-    if (i === at) restored.restore();
+    if (i === at) restored.restore(upgraded);
     // 断りと入口は、ほかの操作と同じく戻さなかったほうで見る
     observe("kept", { ...runStep(kept, action), projection: kept.view() });
     observe("restored", runStep(restored, action));
   }
   // ルームを作ったときのデータセット（DO はこれを保存と一緒に置く）。戻したあとも同じ
-  observe("datasets", { kept: kept.core.datasets, restored: restored.core.datasets });
+  observe("datasets", {
+    kept: kept.core.datasets,
+    restored: restored.core.datasets,
+    reloads: [...kept.reloads, ...restored.reloads],
+  });
 }
 
 const seenOf = (trace: readonly Observation[], checkpoint: string) =>
@@ -242,11 +272,12 @@ function cleanOf(plan: Plan): (boolean | null)[] {
 type Model = { expected: Expected[]; clean: (boolean | null)[]; at: number };
 const model = ({ plan, at }: CorePlan): Model => ({ expected: expectedOf(plan), clean: cleanOf(plan), at });
 
-function reachedOf({ plan, at }: CorePlan, trace: readonly Observation[]): string[] {
+function reachedOf({ plan, at, upgraded }: CorePlan, trace: readonly Observation[]): string[] {
   const reached = new Set<string>();
   const modelStates = statesOf(plan);
   if (at < plan.steps.length) {
     reached.add("保存して戻す");
+    if (upgraded) reached.add("版を上げてから戻す");
     const current = at > 0 ? modelStates[at - 1]! : initialState(plan.settings);
     if (step(current, { t: "restore" }).accepted) reached.add("締切を過ぎて戻す");
   }
@@ -256,8 +287,12 @@ function reachedOf({ plan, at }: CorePlan, trace: readonly Observation[]): strin
     if (action.t === "crowd" && (seen.result as string[]).includes("full")) reached.add("満員");
     if (action.t === "join" && seen.result === "started") reached.add("始まってから参加");
     if (action.t === "refuse") reached.add("保存できず断る");
-    if (action.t === "auth" && seen.result === false) reached.add("合わない合言葉");
-    if (action.t === "inUse" && seen.result === false) reached.add("使っていない部屋番号");
+    if (action.t === "auth" && !(seen.result as { ok: boolean }).ok) reached.add("合わない合言葉");
+    if (action.t === "inUse") {
+      const { inUse, phase } = seen.result as { inUse: boolean; phase: string };
+      if (!inUse) reached.add("使っていない部屋番号");
+      if (phase === "closed") reached.add("閉じた部屋番号");
+    }
     if (action.t === "restoreBad" && seen.result === null) reached.add("戻せない保存");
     if (
       action.t === "admin" &&
@@ -434,15 +469,16 @@ oracleProperty(
       "src/server/room/usecase/saved.ts",
       "src/server/room/service/stored.ts",
       "src/server/room/usecase/view.ts",
+      "src/server/room/workflow/room-machine.ts",
       "src/shared/rules.ts",
     ],
     id: "room-core: 断りと入口",
     law: law(
-      "refuse は送った人にだけ、賭けなら bet.rejected（同じ opId、invalid）、名前とチームと司会者のオン・オフなら今の局面（serverNow はいまの時刻）、司会者の操作なら admin.rejected（いまの版番号、invalid）を返し、局面も残高も変えない。参加はロビーでなければ started、100人で full、ないチームは invalid。合言葉は参加のときに渡したものだけ通す。部屋番号は、閉じたか、誰もいないまま10分、ほかは12時間操作がなければ使っていない。機械の版が違う保存、終わった局面の保存、機械の印のない保存は戻さない。端末に渡すデータセットの知らせ（room.data）は、答えを空にしたほかはルームを作ったときのデータセットと同じ。ルームは、戻したあとも作ったときのデータセットを返す。",
+      "refuse は送った人にだけ、賭けなら bet.rejected（同じ opId、invalid）、名前とチームと司会者のオン・オフなら今の局面（serverNow はいまの時刻）、司会者の操作なら admin.rejected（いまの版番号、invalid）を返し、局面も残高も変えない。参加はロビーでなければ started、100人で full、ないチームは invalid。合言葉は参加のときに渡したものだけ通す。つないだ端末に送る局面（snapshot）は今の局面。部屋番号は、閉じたか、誰もいないまま10分、ほかは12時間操作がなければ使っていない（その長さ idleLimit と、いまの局面 phase も返す）。機械の版が違う保存、終わった局面の保存、機械の印のない保存、一緒に置いたデータが形に合わないか検査に通らない保存は戻さない。端末に渡すデータセットの知らせ（room.data）は、答えを空にしたほかはルームを作ったときのデータセットと同じ。ルームは、戻したあとも作ったときのデータセットを返し、データの版がそのときのままなら読み込み済みのデータセットをそのまま使う（版を上げたあとなら、一緒に置いたデータを検査し直して使う）。",
       "保存の失敗そのもの（DO の書き込みの例外）は扱わず、refuse は今の局面に対して呼ぶ。部屋番号の時間は、ちょうど、1ms 前だけを見る。断った司会者のオン・オフに今の局面を返すのは、名前とチームの断り方にそろえたもので、決めた記録はまだない（持ち主に確かめる）。",
       `${REQUIREMENTS}。司会者のオン・オフがあることは ${DECIDED_12_8}`,
     ),
-    check: ({ plan }, trace, { expected }) => {
+    check: ({ plan, at, upgraded }, trace, { expected }) => {
       const data = trace.find((each) => each.checkpoint === "data")!.value as Extract<
         ServerMessage,
         { type: "room.data" }
@@ -464,7 +500,21 @@ oracleProperty(
         differs("data", "答えは入らない", withAnswers, DATASETS);
       if (dataVerdict) return dataVerdict;
       const own = trace.find((each) => each.checkpoint === "datasets")!.value;
-      const ownVerdict = differs("datasets", "作ったときのデータセット", own, { kept: DATASETS, restored: DATASETS });
+      // 戻すたびの記録。履歴の中の「戻す」は版を上げずに戻し、片方だけ戻す場所（at）では upgraded のとおり
+      const fresh = { upgraded: false, reused: true };
+      const restoresIn = (from: number, to?: number) =>
+        plan.steps.slice(from, to).flatMap((action) => (action.t === "restore" ? [fresh] : []));
+      const reloads = [
+        ...restoresIn(0),
+        ...(at < plan.steps.length
+          ? [...restoresIn(0, at), { upgraded, reused: !upgraded }, ...restoresIn(at)]
+          : restoresIn(0)),
+      ];
+      const ownVerdict = differs("datasets", "作ったときのデータセット", own, {
+        kept: DATASETS,
+        restored: DATASETS,
+        reloads,
+      });
       if (ownVerdict) return ownVerdict;
       const gated = [...seenOf(trace, "kept").entries()].filter(([i]) => GATES.has(plan.steps[i]!.t));
       for (const [i, seen] of gated) {
@@ -512,6 +562,54 @@ oracleProperty(
           "kept",
           (seen) => Array.isArray(seen.result) && seen.result.includes("full"),
           (seen) => ({ ...seen, result: ["ok"] }),
+        ),
+      },
+      {
+        name: "版を上げたあとは新しい版のデータで戻す",
+        law: "作ったときのデータセット",
+        history: { constructed: "版を上げてから戻す" },
+        corrupt: (trace) =>
+          trace.map((each) =>
+            each.checkpoint === "datasets"
+              ? { ...each, value: { ...(each.value as object), restored: DATASETS.slice(1) } }
+              : each,
+          ),
+      },
+      {
+        name: "同じ版でもデータを読み直す",
+        law: "作ったときのデータセット",
+        history: { constructed: "受付中に戻して続ける" },
+        corrupt: (trace) =>
+          trace.map((each) => {
+            if (each.checkpoint !== "datasets") return each;
+            const value = each.value as { reloads: { upgraded: boolean; reused: boolean }[] };
+            return {
+              ...each,
+              value: { ...value, reloads: value.reloads.map((reload) => ({ ...reload, reused: false })) },
+            };
+          }),
+      },
+      {
+        name: "閉じた部屋番号を使っていることにする",
+        law: "断りと入口",
+        history: { constructed: "閉じた部屋番号" },
+        corrupt: corruptAt(
+          "kept",
+          (seen) => (seen.result as { phase?: string } | null)?.phase === "closed",
+          (seen) => ({ ...seen, result: { ...(seen.result as object), inUse: true } }),
+        ),
+      },
+      {
+        name: "つないだ端末に前の局面を送る",
+        law: "断りと入口",
+        history: { constructed: "合言葉と部屋番号" },
+        corrupt: corruptAt(
+          "kept",
+          (seen) => typeof (seen.result as { ok?: unknown } | null)?.ok === "boolean",
+          (seen) => ({
+            ...seen,
+            result: { ...(seen.result as object), snapshot: { to: "all", type: "room.snapshot", phase: "closed" } },
+          }),
         ),
       },
       {
