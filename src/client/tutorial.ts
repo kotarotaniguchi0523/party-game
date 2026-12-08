@@ -98,7 +98,7 @@ export function reducePlayback(playback: Playback, action: PlaybackAction): Play
       return withHolds(playback, isPaused(playback) ? [] : ["user"], action.now);
     case "elapse":
       if (action.step !== playback.step || isPaused(playback)) return playback;
-      if (isLastStep(playback)) return { ...playback, played: TUTORIAL_STEPS[LAST]!.ms, since: action.now };
+      if (isLastStep(playback)) return { ...playback, played: TUTORIAL_STEPS[LAST]!.ms };
       return reducePlayback(playback, { type: "go", step: playback.step + 1, now: action.now });
   }
 }
