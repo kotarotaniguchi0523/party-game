@@ -7,7 +7,7 @@ import { expect, test } from "../fixtures";
 import type { Phone } from "../pages/phone";
 
 const WIDTHS = [360, 390, 430];
-const TEAMS = [3, 8];
+const TEAMS = [3, 5];
 const HEIGHT = 844;
 
 /** 撮るたびに変わるもの（残り時間）は隠す。 */

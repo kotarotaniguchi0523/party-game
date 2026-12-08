@@ -8,6 +8,10 @@ export class RoomPage {
   // 上の帯
   /** 残り時間（BET受付中だけ出る）。 */
   readonly timer: Locator;
+  /** 司会者の操作のシートを開くボタン（司会者モードのときだけ出る）。 */
+  readonly hostOpen: Locator;
+  /** 司会者モードをオンにしようとしたら、ほかの人がオンだったときに出る「司会者を代わりますか？」。 */
+  readonly takeOver: Locator;
   /** 切れてつなぎ直しているあいだの知らせ。 */
   readonly reconnecting: Locator;
   /** 上の帯の、自チームの残高の数字。 */
@@ -45,6 +49,8 @@ export class RoomPage {
     this.page = page;
     const topbar = page.getByRole("banner");
     this.timer = page.getByRole("timer");
+    this.hostOpen = topbar.getByRole("button", { name: "司会", exact: true });
+    this.takeOver = page.getByRole("alertdialog", { name: "司会者を代わりますか？" });
     this.reconnecting = page.getByRole("status").filter({ hasText: "つなぎ直しています" });
     // 残高の数字は札（listitem）の中の名前のない数字なので、画面のクラスで探す
     this.myCoins = topbar.locator(".standing[data-mine] .standing-coins");
@@ -74,6 +80,15 @@ export class RoomPage {
   /** 開く。参加証はもう置いてある（参加したか、偽のサーバーが置いた）。 */
   async open(code: string): Promise<void> {
     await this.page.goto(`/room/${code}`);
+  }
+
+  /**
+   * 右上のメニューで司会者モードをオンにしようとする。ほかの人がオンにしていれば、代わるかを聞かれる
+   * （{@link takeOver}）。オンになったかは、聞かれたことに答えるまで決まらないので確かめない。
+   */
+  async askHostMode(): Promise<void> {
+    await this.page.getByRole("button", { name: "メニュー" }).click();
+    await this.page.getByRole("switch", { name: "司会者モード" }).click({ force: true });
   }
 
   /** 右上のメニューで、司会者モードをオンにする。 */
