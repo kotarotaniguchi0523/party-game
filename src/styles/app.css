@@ -1887,9 +1887,13 @@ button {
  * 斜めから見た金貨の上の面の楕円の高さと1枚の厚みは、絵 coin-tilt / coin-edge の比（src/client/coin-layout.ts の COIN_VIEW と同じ）。
  * --coin を小さくした札（.lobby-team）でも比が崩れないよう、:root でなくここで --coin から計算する
  */
-.hoard-host {
+.hoard-host,
+.spill {
   --coin-face: calc(var(--coin) * 40 / 96);
   --coin-thickness: calc(var(--coin) * 10 / 96);
+}
+
+.hoard-host {
   position: relative;
   isolation: isolate;
   min-height: calc(var(--hoard-height) * var(--coin));
@@ -1988,6 +1992,179 @@ button {
 .hoard-chip {
   width: calc(var(--w) * var(--coin));
   height: calc(var(--h) * var(--coin));
+}
+
+/* ---- 払い出しの受け皿（CoinSpill、置き方は src/client/spill-layout.ts） ---- */
+
+/*
+ * パチンコの下皿のように、結果の画面の下の端に貼りつける。床（::before）に金貨の柱と寝た金貨を並べ、手前の縁（::after）で足もとを隠す。
+ * 上には払い出し口の分（金貨 1 枚分）を空ける。結果を隠しすぎないよう、金貨はほかの飾りより小さくする。
+ * 飾りなのでタップを通す（後ろの盤面は、結果の画面では押しても何もしない）
+ */
+.spill {
+  --coin: clamp(20px, 6vw, 28px);
+  --lip: calc(0.4 * var(--coin) + env(safe-area-inset-bottom));
+  --floor: calc(0.3 * var(--coin) + env(safe-area-inset-bottom));
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  height: calc((var(--spill-height) + 1) * var(--coin) + var(--floor));
+  overflow: hidden;
+  pointer-events: none;
+  background: linear-gradient(to top, rgb(0 0 0 / 0.55), rgb(0 0 0 / 0.25) 45%, transparent);
+}
+
+/* 床の影と、金の縁を付けた手前の縁 */
+.spill::before,
+.spill::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+}
+
+.spill::before {
+  height: calc(var(--floor) + 0.6 * var(--coin));
+  background: radial-gradient(60% 100% at 50% 100%, rgb(0 0 0 / 0.55), transparent);
+}
+
+.spill::after {
+  height: var(--lip);
+  border-top: 2px solid var(--gold);
+  background: linear-gradient(to bottom, var(--gold-dark), #3a2608 70%);
+  box-shadow: 0 -3px 8px rgb(0 0 0 / 0.45);
+}
+
+.spill-pillar,
+.spill-coin {
+  position: absolute;
+  bottom: calc(var(--floor) + var(--y) * var(--coin));
+  left: calc(50% + var(--x) * var(--coin));
+  translate: -50% 0;
+  transform-origin: 50% 100%;
+}
+
+.spill-coin {
+  rotate: var(--r);
+}
+
+/* 払い出し口。注いでいるあいだだけ、真ん中の上に出す */
+.spill-spout {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: calc(1.5 * var(--coin));
+  height: calc(0.5 * var(--coin));
+  border-radius: 0 0 calc(0.3 * var(--coin)) calc(0.3 * var(--coin));
+  background: linear-gradient(to bottom, var(--gold-dark), var(--gold) 55%, #3a2608 56%);
+  box-shadow: 0 3px 6px rgb(0 0 0 / 0.5);
+  translate: -50% -100%;
+  opacity: 0;
+}
+
+/* 注いで落ちていく金貨（柱ごとに1枚を、積むあいだ繰り返す）。払い出し口から柱のいちばん上へ落ちる */
+.spill-pillar::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  aspect-ratio: 1;
+  background: var(--asset-coin) center / 80% auto no-repeat;
+  opacity: 0;
+}
+
+/*
+ * 注ぐ動き。柱は --at 秒から --grow 秒で、1枚の厚みずつ伸ばす（steps）。1枚目が積まれるまでは隠す（visibility。jump-end なので、
+ * 待つあいだ止めた形でも、--at が 0 の柱は隠れたまま）。
+ * 寝た金貨は --at 秒に上から落ちて、少し跳ねて --coin-drop 秒で止まる。前の演出を待つあいだ（waiting）は、どれも始めの形で止めておく
+ */
+.spill[data-pour] > .spill-pillar {
+  animation: spill-grow calc(var(--grow) * 1s) steps(var(--n), jump-end) calc(var(--at) * 1s) both;
+}
+
+.spill[data-pour] > .spill-pillar::before {
+  --drop: 0.3;
+  animation:
+    spill-drop-x calc(var(--drop) * 1s) linear calc(var(--at) * 1s) calc(var(--grow) / var(--drop)),
+    spill-drop-y calc(var(--drop) * 1s) var(--ease-fall) calc(var(--at) * 1s) calc(var(--grow) / var(--drop));
+}
+
+.spill[data-pour] > .spill-coin {
+  animation: spill-land calc(var(--coin-drop) * 1s) calc(var(--at) * 1s) both;
+}
+
+.spill[data-pour] > .spill-spout {
+  animation: spill-spout calc(var(--seconds) * 1s + 0.6s) linear both;
+}
+
+.spill[data-pour="waiting"] > *,
+.spill[data-pour="waiting"] > *::before {
+  animation-play-state: paused;
+}
+
+@keyframes spill-grow {
+  from {
+    height: var(--coin-face);
+    visibility: hidden;
+  }
+}
+
+@keyframes spill-drop-x {
+  from {
+    translate: calc(-1 * var(--x) * var(--coin)) 0;
+    opacity: 1;
+  }
+  to {
+    translate: 0 0;
+    opacity: 1;
+  }
+}
+
+@keyframes spill-drop-y {
+  from {
+    transform: translateY(calc(-1 * (var(--spill-height) + 0.5) * var(--coin)));
+  }
+  to {
+    transform: translateY(-40%);
+  }
+}
+
+@keyframes spill-land {
+  from {
+    opacity: 0;
+    translate: -50% calc(-2.5 * var(--coin));
+    animation-timing-function: var(--ease-fall);
+  }
+  20% {
+    opacity: 1;
+  }
+  70% {
+    translate: -50% 0;
+    animation-timing-function: ease-out;
+  }
+  85% {
+    translate: -50% calc(-0.15 * var(--coin));
+    animation-timing-function: ease-in;
+  }
+  to {
+    translate: -50% 0;
+  }
+}
+
+@keyframes spill-spout {
+  from {
+    opacity: 0;
+    translate: -50% -100%;
+  }
+  8%,
+  92% {
+    opacity: 1;
+    translate: -50% 0;
+  }
+  to {
+    opacity: 0;
+    translate: -50% -100%;
+  }
 }
 
 /* ---- 順位表 ---- */
@@ -3224,6 +3401,14 @@ html:active-view-transition-type(reveal, final)::view-transition-new(.stage):onl
   .sheet[data-exiting],
   .sheet-overlay[data-exiting],
   .confirm-overlay[data-exiting] {
+    animation: none;
+  }
+
+  /* 受け皿は注がずに、積み終わった形で出す（注ぐ動きの指定と同じ強さで、あとに書く） */
+  .spill[data-pour] > .spill-pillar,
+  .spill[data-pour] > .spill-pillar::before,
+  .spill[data-pour] > .spill-coin,
+  .spill[data-pour] > .spill-spout {
     animation: none;
   }
 
