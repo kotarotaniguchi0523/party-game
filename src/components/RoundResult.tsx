@@ -30,41 +30,43 @@ export function RoundResult(): JSX.Element {
   // コインの雨が終わったら払い出す
   const [rained, setRained] = useState(false);
   return (
-    <main className="screen result">
-      <header className="result-head">
-        <Sparkles />
-        <p className="result-round">ラウンド {round} の結果</p>
-        <ViewTransition name="song-title">
-          <h1 className="song-title">{table.song?.title}</h1>
-        </ViewTransition>
-        <p className="song-artist">{table.dataset?.artist.name}</p>
-        {win && win.tier !== "none" && (
-          <p className="my-win" data-tier={win.tier}>
-            {TIER_TEXT[win.tier]} <strong>{formatDelta(win.coins)}</strong>枚
-          </p>
-        )}
-      </header>
-      <CoinHoard className="result-hoard" seed={`round-${round}`} level={level} team={myColor}>
-        <h2 className="ribbon">的中ワード</h2>
-        <ul className="answers" aria-label="正解ワード">
-          {hits.map((word, index) => (
-            <li key={word.id} style={{ animationDelay: `${index * 0.4}s` }}>
-              <span className="answer-word">{word.text}</span>
-              <span className="answer-odds">×{word.odds}</span>
-            </li>
-          ))}
-        </ul>
-      </CoinHoard>
-      <ResultPlates deltas={result?.deltas ?? {}} />
-      <CardGrid live={false} />
+    <>
+      <main className="screen result">
+        <header className="result-head">
+          <Sparkles />
+          <p className="result-round">ラウンド {round} の結果</p>
+          <ViewTransition name="song-title">
+            <h1 className="song-title">{table.song?.title}</h1>
+          </ViewTransition>
+          <p className="song-artist">{table.dataset?.artist.name}</p>
+          {win && win.tier !== "none" && (
+            <p className="my-win" data-tier={win.tier}>
+              {TIER_TEXT[win.tier]} <strong>{formatDelta(win.coins)}</strong>枚
+            </p>
+          )}
+        </header>
+        <CoinHoard className="result-hoard" seed={`round-${round}`} level={level} team={myColor}>
+          <h2 className="ribbon">的中ワード</h2>
+          <ul className="answers" aria-label="正解ワード">
+            {hits.map((word, index) => (
+              <li key={word.id} style={{ animationDelay: `${index * 0.4}s` }}>
+                <span className="answer-word">{word.text}</span>
+                <span className="answer-odds">×{word.odds}</span>
+              </li>
+            ))}
+          </ul>
+        </CoinHoard>
+        <ResultPlates deltas={result?.deltas ?? {}} />
+        <CardGrid live={false} />
+        {win && fanfare && <CoinRain tier={win.tier} paid={win.paid} onSettled={() => setRained(true)} />}
+      </main>
       <CoinSpill
         seed={`round-${round}-spill`}
         level={level}
         pour={Boolean(win && fanfare && win.tier !== "none")}
         started={rained}
       />
-      {win && fanfare && <CoinRain tier={win.tier} paid={win.paid} onSettled={() => setRained(true)} />}
-    </main>
+    </>
   );
 }
 

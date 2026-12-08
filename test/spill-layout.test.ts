@@ -2,7 +2,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 import { noise, round } from "../src/client/chip-layout";
 import { HOARD_MAX, pillarHeight } from "../src/client/coin-layout";
-import { layoutSpill } from "../src/client/spill-layout";
+import { COIN_DROP, layoutSpill } from "../src/client/spill-layout";
 import type { Spill, SpillItem } from "../src/client/spill-layout";
 import { expectFills } from "./fixtures";
 
@@ -62,7 +62,7 @@ describe("layoutSpill", () => {
     );
   });
 
-  it("どの大きさでも、真ん中から金貨 5.6 枚分の幅、4 枚分の高さに収まり、4 秒で積み終わる（360px の画面で横にはみ出さない）", () => {
+  it("どの大きさでも、真ん中から金貨 5.6 枚分の幅、4 枚分の高さに収まり、4 秒で注ぎ終わる（360px の画面で横にはみ出さない）", () => {
     fc.assert(
       // Arrange: fast-check が種と大きさを作る
       fc.property(fc.string(), fc.integer({ min: 1, max: HOARD_MAX + 2 }), (seed, level) => {
@@ -147,9 +147,21 @@ describe("layoutSpill", () => {
       expect(pillars.map((item) => item.at)).toEqual(pillars.map((_, i) => round(i * 0.14)));
       expect(slots).toEqual(slots.toSorted((left, right) => Math.abs(left) - Math.abs(right) || left - right));
       expect(pillars.map((item) => item.grow)).toEqual(pillars.map((item) => round(item.n * 0.035)));
-      expect(spill.seconds).toBe(round(Math.max(...pillars.map((item) => item.at + item.grow))));
     },
   );
+
+  it.for(LEVELS)("大きさ %i: 注ぎ終わるのは、どの柱も積み終わり、どの寝た金貨も落ちて止まったとき", (level) => {
+    // Act
+    const spill = layoutSpill("seconds", level);
+
+    // Assert
+    const ends = [
+      ...pillarsOf(spill).map((item) => item.at + item.grow),
+      ...coinsOf(spill).map((item) => item.at + COIN_DROP),
+    ];
+
+    expect(spill.seconds).toBe(round(Math.max(...ends)));
+  });
 
   it.for(LEVELS)("大きさ %i: 山の高さは、いちばん高い柱の上の端", (level) => {
     // Act
@@ -188,7 +200,7 @@ describe("layoutSpill", () => {
     expectFills(tilts, -18, 18, 1);
   });
 
-  it("揺らぎは種と物の名前で決まり、物ごとに違う（柱の横の揺らぎ、寝た金貨の場所）", () => {
+  it("揺らぎは種と物の名前で決まり、物ごとに違う（柱の横の揺らぎ、寝た金貨の場所と、奥行きと別の傾き）", () => {
     // Act
     const spill = layoutSpill("names", HOARD_MAX);
 
@@ -200,6 +212,9 @@ describe("layoutSpill", () => {
     );
     expect(coinsOf(spill).map((item) => item.x)).toEqual(
       coinsOf(spill).map((item) => round((noise(`names:${item.key}`)[0] - 0.5) * 2 * HOARD_MAX)),
+    );
+    expect(coinsOf(spill).map((item) => item.rotation)).toEqual(
+      coinsOf(spill).map((item) => round((noise(`names:${item.key.replace("c", "r")}`)[0] - 0.5) * 36)),
     );
   });
 });

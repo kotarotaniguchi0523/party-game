@@ -28,34 +28,44 @@ export function FinalResult(): JSX.Element {
   // 紙吹雪が終わったら払い出す
   const [celebrated, setCelebrated] = useState(false);
   return (
-    <main className="screen final">
-      <StageDressing />
-      {phase === "closed" && <p className="closed-note">このルームは閉じました。結果だけ見られます。</p>}
-      <CoinHoard seed="final" level={level} team={mine?.color}>
-        <section className="winner" data-celebrate={celebrate || undefined}>
-          <Sparkles />
-          <p className="winner-label gold-text">優勝{winners.length > 1 && <small>（同点）</small>}</p>
-          {/* チームの色の楕円の札を月桂冠で囲み、後ろに赤いリボンを渡す */}
-          <div className="winner-plaque" style={teamStyle(winners[0]?.color ?? 0)}>
-            {winners.map(({ team }) => (
-              <h1 key={team.id} className="winner-name">
-                {team.name}
-              </h1>
-            ))}
-            <p className="winner-coins">
-              <small>最終コイン</small>
-              <span>
-                <strong>{formatCoins(winners[0]?.team.coins ?? 0)}</strong>枚
-              </span>
-            </p>
-          </div>
-        </section>
-      </CoinHoard>
-      <RankingTable />
-      <Awards />
+    <>
+      <main className="screen final">
+        <StageDressing />
+        {phase === "closed" && <p className="closed-note">このルームは閉じました。結果だけ見られます。</p>}
+        <CoinHoard seed="final" level={level} team={mine?.color}>
+          <Winner celebrate={celebrate} />
+        </CoinHoard>
+        <RankingTable />
+        <Awards />
+        {celebrate && <Celebration won={myStanding?.rank === 1} onSettled={() => setCelebrated(true)} />}
+      </main>
       <CoinSpill seed="final-spill" level={level} pour={celebrate} started={celebrated} />
-      {celebrate && <Celebration won={myStanding?.rank === 1} onSettled={() => setCelebrated(true)} />}
-    </main>
+    </>
+  );
+}
+
+/** 優勝チーム。王冠の下に金の「優勝」、その下にチームの名前と最終コインを書いた札。同点なら名前を並べる。 */
+function Winner({ celebrate }: { celebrate: boolean }) {
+  const winners = useAtomValue(atoms.winners);
+  return (
+    <section className="winner" data-celebrate={celebrate || undefined}>
+      <Sparkles />
+      <p className="winner-label gold-text">優勝{winners.length > 1 && <small>（同点）</small>}</p>
+      {/* チームの色の楕円の札を月桂冠で囲み、後ろに赤いリボンを渡す */}
+      <div className="winner-plaque" style={teamStyle(winners[0]?.color ?? 0)}>
+        {winners.map(({ team }) => (
+          <h1 key={team.id} className="winner-name">
+            {team.name}
+          </h1>
+        ))}
+        <p className="winner-coins">
+          <small>最終コイン</small>
+          <span>
+            <strong>{formatCoins(winners[0]?.team.coins ?? 0)}</strong>枚
+          </span>
+        </p>
+      </div>
+    </section>
   );
 }
 

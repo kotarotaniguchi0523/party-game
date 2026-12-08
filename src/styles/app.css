@@ -2074,7 +2074,7 @@ button {
 
 /*
  * 注ぐ動き。柱は --at 秒から --grow 秒で、1枚の厚みずつ伸ばす（steps）。始まるまでは隠す（visibility）。
- * 寝た金貨は --at 秒に上から落ちて、少し跳ねる。前の演出を待つあいだ（waiting）は、どれも始めの形で止めておく
+ * 寝た金貨は --at 秒に上から落ちて、少し跳ねて --coin-drop 秒で止まる。前の演出を待つあいだ（waiting）は、どれも始めの形で止めておく
  */
 .spill[data-pour] > .spill-pillar {
   animation: spill-grow calc(var(--grow) * 1s) steps(var(--n), jump-start) calc(var(--at) * 1s) both;
@@ -2088,7 +2088,7 @@ button {
 }
 
 .spill[data-pour] > .spill-coin {
-  animation: spill-land 0.5s calc(var(--at) * 1s) both;
+  animation: spill-land calc(var(--coin-drop) * 1s) calc(var(--at) * 1s) both;
 }
 
 .spill[data-pour] > .spill-spout {
@@ -3361,9 +3361,15 @@ html:active-view-transition-type(reveal, final)::view-transition-new(.stage):onl
   .sheet[data-entering],
   .sheet[data-exiting],
   .sheet-overlay[data-exiting],
-  .confirm-overlay[data-exiting],
-  .spill > *,
-  .spill > *::before {
+  .confirm-overlay[data-exiting] {
+    animation: none;
+  }
+
+  /* 受け皿は注がずに、積み終わった形で出す（注ぐ動きの指定と同じ強さで、あとに書く） */
+  .spill[data-pour] > .spill-pillar,
+  .spill[data-pour] > .spill-pillar::before,
+  .spill[data-pour] > .spill-coin,
+  .spill[data-pour] > .spill-spout {
     animation: none;
   }
 
