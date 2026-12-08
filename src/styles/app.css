@@ -2100,8 +2100,9 @@ button {
   animation: spill-spout calc(var(--seconds) * 1s + 0.6s) linear both;
 }
 
-.spill[data-pour="waiting"] > *,
-.spill[data-pour="waiting"] > *::before {
+/* 注ぐ動きの指定（animation の一括指定で play-state も running に戻す）と同じ強さにして、あとに書く */
+.spill[data-pour="waiting"] > :is(.spill-pillar, .spill-coin, .spill-spout),
+.spill[data-pour="waiting"] > .spill-pillar::before {
   animation-play-state: paused;
 }
 
