@@ -81,7 +81,6 @@ export type Step =
   | { t: "inUse"; idleMs: number }
   | { t: "auth"; member: number; good: boolean }
   | { t: "restoreBad"; corrupt: Corruption };
-/** 戻せない保存: 機械の版が違う、局面が動いていない（終わった）、機械の印がない。 */
 /** 壊し方。保存の局面（版、終わった局面、機械の印）と、ルームと一緒に置くデータ（形の合わないもの、検査に通らない前の版）。 */
 const CORRUPTIONS = [
   "roomVersion",
@@ -165,6 +164,10 @@ export type Msg =
   | { to: "all" | number; type: "admin.rejected"; version: number; reason: string }
   | { to: "all" | number; type: "host.busy"; hostId: number }
   | { to: "all" | number; type: "other"; raw: unknown };
+
+/** 局面そのものの見え方（ViewProjection から、局面から求めるアラームの時刻と部屋の一覧を除いたもの）。 */
+export type SceneProjection = Omit<ViewProjection, "alarmAt" | "peek">;
+const sceneOf = ({ alarmAt: _alarmAt, peek: _peek, ...scene }: ViewProjection): SceneProjection => scene;
 
 export type ViewProjection = {
   phase: Phase;
@@ -643,7 +646,8 @@ export function step(model: State, action: Step): StepResult {
       });
     }
     case "auth":
-      return none([], { ok: action.good, snapshot: snap(model) });
+      // 合言葉が通った端末にだけ、今の局面を送る
+      return none([], { ok: action.good, snapshot: action.good ? sceneOf(project(model)) : null });
     case "restoreBad":
       // 機械の版が違う保存や、局面にならない保存は戻さない。デモの分は、デモを開いているときだけ保存に入る
       return none([], action.corrupt.startsWith("demo") && !model.demo ? "ok" : null);
@@ -1091,6 +1095,8 @@ export class Room {
   readonly data: string;
   /** 戻すたびに、データの版を上げたあとか、読み込み済みのデータセットをそのまま使ったか。 */
   readonly reloads: { upgraded: boolean; reused: boolean }[] = [];
+  /** データの新しい版を上げたか（上げたあとは、どの戻しも新しい版のもとで起きる）。 */
+  private upgraded = false;
   /** 保存しようとしたときの、保存の要否と、置いてあるものと同じだったか（操作ごとに足していく）。 */
   readonly commits: { dirty: boolean; same: boolean }[] = [];
   /** 直前の1歩で送ったメッセージ（読み替える前のもの）。 */
@@ -1147,7 +1153,11 @@ export class Room {
   }
 
   view(): ViewProjection {
-    const v: RoomView = this.core.view();
+    return { ...this.scene(this.core.view()), alarmAt: this.core.alarmAt(), peek: this.core.peek() };
+  }
+
+  /** 局面を観察の形にする。メンバーの ID は参加順の番号に読み替える。 */
+  private scene(v: RoomView): SceneProjection {
     return {
       phase: v.phase,
       version: v.version,
@@ -1167,8 +1177,6 @@ export class Room {
       bets: v.bets.map((b) => this.bet(b)),
       answers: v.answers,
       demo: v.demo && { phase: v.demo.phase, coins: v.demo.coins, bets: v.demo.bets.map((b) => this.bet(b)) },
-      alarmAt: this.core.alarmAt(),
-      peek: this.core.peek(),
     };
   }
 
@@ -1184,8 +1192,13 @@ export class Room {
     return { out, result: null };
   }
 
-  /** 置いてある保存から戻す（DO が起きたとき）。戻したときに締めた分は、次に保存するまで置いてあるものに入らない。 */
-  restore(upgraded = false): void {
+  /**
+   * 置いてある保存から戻す（DO が起きたとき）。戻したときに締めた分は、次に保存するまで置いてあるものに入らない。
+   * `upgrade` なら、その前にデータの新しい版を上げる（そのあとの戻しも、新しい版のもとで起きる）。
+   */
+  restore(upgrade = false): void {
+    this.upgraded ||= upgrade;
+    const { upgraded } = this;
     // DO と同じく、置いてあるものは形を確かめ、一緒に置いたデータからこのルームのデータセットを決めてから戻す（service/stored.ts）
     const stored = this.production.parseStored({ saved: JSON.parse(this.stored), touchedAt: this.clock.now });
     const current = sourceOf(this.deps.datasets, upgraded);
@@ -1303,9 +1316,11 @@ export class Room {
           result: { inUse: core.inUse(action.idleMs), idleLimit: core.idleLimit(), phase: core.phase },
         };
       case "auth": {
-        // つないだ端末には、合言葉を確かめてから今の局面を送る（DO の接続）
+        // DO の接続と同じく、合言葉が通った端末にだけ今の局面（snapshot）を送る
         const ok = core.authenticate(by(action.member), action.good ? this.tokens[action.member]! : "wrong");
-        const [snapshot] = this.normalize([{ to: "all", message: core.snapshot() }]);
+        const message = ok ? core.snapshot() : null;
+        // 局面でない知らせが来たら、そのまま見せて食い違いにする
+        const snapshot = message?.type === "room.snapshot" ? this.scene(message.view) : message;
         return { out: [], result: { ok, snapshot } };
       }
       case "restoreBad":

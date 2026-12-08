@@ -81,7 +81,7 @@ const build =
   (base: CoreHistory): CoreHistory => ({
     history: { settings, intents: [...intents.flat(), ...base.history.intents].slice(0, MAX_INTENTS) },
     at,
-    upgraded: base.upgraded,
+    upgraded: false,
   });
 
 const constructed = [
@@ -90,6 +90,21 @@ const constructed = [
     name: "締切を過ぎてから戻す",
     enters: ["締切を過ぎて戻す"],
     build: build(1, 10, OPENING, BETS, [intent("tick", 0, 4), intent("place", 0, 0, 0), intent("alarm")]),
+  },
+  // 同じく締切 + 猶予を過ぎてから戻し、次の操作の前に、局面を運ぶ断り（司会者のオン・オフ、名前）と合言葉と部屋番号を通す
+  {
+    name: "締めて戻した直後に局面を聞く",
+    enters: ["締切を過ぎて戻す", "戻した直後に局面を聞く"],
+    build: build(1, 10, OPENING, BETS, [
+      intent("tick", 0, 4),
+      intent("refuse", 0, 4, 0, true),
+      intent("refuse", 0, 5),
+      intent("refuse", 0, 2),
+      intent("auth", 0, 0, 0, true),
+      intent("inUse", 0, 0),
+      intent("place", 0, 0, 0),
+      intent("auth", 0, 0, 0, true),
+    ]),
   },
   {
     name: "受付中に戻して続ける",
@@ -130,8 +145,8 @@ const constructed = [
   },
   {
     name: "戻せない保存",
-    enters: ["戻せない保存"],
-    build: build(1, 0, [intent("go"), intent("demo"), ...[0, 1, 2, 3, 4].map((b) => intent("restoreBad", 0, b))]),
+    enters: ["戻せない保存", "形の合わないデータ", "検査に通らないデータ"],
+    build: build(1, 0, [intent("go"), intent("demo"), ...[0, 1, 2, 3, 4, 5, 6].map((b) => intent("restoreBad", 0, b))]),
   },
   { name: "先の版番号", enters: ["先の版番号"], build: build(1, 0, OPENING, [intent("stale", 0, 4, 0, true)]) },
   {
@@ -167,6 +182,9 @@ const states = [
   "先の版番号",
   "版を上げてから戻す",
   "閉じた部屋番号",
+  "形の合わないデータ",
+  "検査に通らないデータ",
+  "戻した直後に局面を聞く",
 ];
 
 const histories = { arbitrary, runs: 40, fixedSeeds: [20_261_206], constructed, states, bases: 2 };
@@ -180,6 +198,8 @@ function resolveCore({ history, at, upgraded }: CoreHistory): CorePlan {
 
 /** 締めの知らせを出し終える操作（RoomCore.handle とアラーム）。 */
 const FLUSHES = new Set(["place", "undo", "update", "admin", "alarm"]);
+/** 断るときに今の局面を運ぶ知らせ（名前とチーム、司会者のオン・オフ）。 */
+const SCENE_REFUSALS = new Set(["member.update", "host.claim", "host.release"]);
 
 type Seen = {
   out: Msg[];
@@ -231,7 +251,7 @@ async function driver({ plan, at, upgraded }: CorePlan, observe: (checkpoint: st
   observe("datasets", {
     kept: kept.core.datasets,
     restored: restored.core.datasets,
-    reloads: [...kept.reloads, ...restored.reloads],
+    reloads: { kept: kept.reloads, restored: restored.reloads },
   });
 }
 
@@ -279,7 +299,21 @@ function reachedOf({ plan, at, upgraded }: CorePlan, trace: readonly Observation
     reached.add("保存して戻す");
     if (upgraded) reached.add("版を上げてから戻す");
     const current = at > 0 ? modelStates[at - 1]! : initialState(plan.settings);
-    if (step(current, { t: "restore" }).accepted) reached.add("締切を過ぎて戻す");
+    if (step(current, { t: "restore" }).accepted) {
+      reached.add("締切を過ぎて戻す");
+      // 締めて戻してから、局面を進める次の操作の前に、局面を返す入口か局面を運ぶ断りを通した
+      const settling = plan.steps.slice(at);
+      const settled = settling.findIndex((action) => FLUSHES.has(action.t));
+      const asked = settling
+        .slice(0, settled === -1 ? undefined : settled)
+        .some(
+          (action) =>
+            action.t === "inUse" ||
+            action.t === "auth" ||
+            (action.t === "refuse" && SCENE_REFUSALS.has(action.message.type)),
+        );
+      if (asked) reached.add("戻した直後に局面を聞く");
+    }
   }
   for (const [i, seen] of seenOf(trace, "kept").entries()) {
     const action = plan.steps[i]!;
@@ -293,7 +327,11 @@ function reachedOf({ plan, at, upgraded }: CorePlan, trace: readonly Observation
       if (!inUse) reached.add("使っていない部屋番号");
       if (phase === "closed") reached.add("閉じた部屋番号");
     }
-    if (action.t === "restoreBad" && seen.result === null) reached.add("戻せない保存");
+    if (action.t === "restoreBad" && seen.result === null) {
+      reached.add("戻せない保存");
+      if (action.corrupt === "noData") reached.add("形の合わないデータ");
+      if (action.corrupt === "brokenData") reached.add("検査に通らないデータ");
+    }
     if (
       action.t === "admin" &&
       action.ahead &&
@@ -332,6 +370,13 @@ const corruptAt =
 /** 知らせの宛先と種類だけ。 */
 const addressed = (raw: Outgoing[]) => raw.map(({ to, message }) => ({ to, type: message.type }));
 
+/** inUse と auth の戻り値から局面（phase と snapshot）を除く。戻した直後はまだ締切を見ていないので比べない。 */
+const withoutScene = (result: unknown) => {
+  if (typeof result !== "object" || result === null) return result;
+  const { phase: _phase, snapshot: _snapshot, ...rest } = result as Record<string, unknown>;
+  return rest;
+};
+
 oracleProperty(
   guarded({
     ...common,
@@ -346,24 +391,32 @@ oracleProperty(
     id: "room-core: 戻しても同じ",
     law: law(
       "どこで置いてある保存から戻しても、そのあとのどの操作にも、戻さなかったルームと同じ知らせ（serverNow を除く）と戻り値を返す。操作とアラームのあとは、view、peek、alarmAt、保存の要否、書いた保存の中身も同じ。",
-      "戻した直後から次の操作かアラームまでの view、peek、alarmAt は比べない（締切を過ぎていれば、戻したほうはもう受付終了に見える）。名前とチームの変更を断る知らせ（refuse）が運ぶ局面も同じ理由で比べず、宛先と種類だけを比べる。serverNow は比べない。",
+      "戻した直後から次の操作かアラームまでの view、peek、alarmAt は比べない（締切を過ぎていれば、戻したほうはもう受付終了に見える）。同じ理由で、その間の inUse が返す局面（phase）と auth が返す局面（snapshot）も比べず、名前とチーム、司会者のオン・オフを断る知らせ（refuse）は局面を運ぶので宛先と種類だけを比べる。serverNow は比べない。",
     ),
-    check: ({ plan }, trace) => {
+    check: ({ plan, at }, trace) => {
       const kept = seenOf(trace, "kept");
       const restored = seenOf(trace, "restored");
+      // 戻してから、次に局面を進める操作（FLUSHES）を終えるまで
+      let settling = false;
       for (const [i, a] of kept.entries()) {
         const b = restored[i]!;
         const taken = plan.steps[i]!;
+        if (i === at) settling = true;
         const where = `${i} 歩目（${JSON.stringify(taken)}）`;
-        // 名前とチームの変更を断る知らせは今の局面（view）を運ぶ。戻した直後の view は比べないので、宛先と種類だけを比べる
+        // 名前とチーム、司会者のオン・オフを断る知らせは今の局面（view）を運ぶ。戻した直後の view は比べないので、宛先と種類だけを比べる
         const told =
-          taken.t === "refuse" && taken.message.type === "member.update" ? addressed : (raw: Outgoing[]) => raw;
+          settling && taken.t === "refuse" && SCENE_REFUSALS.has(taken.message.type)
+            ? addressed
+            : (raw: Outgoing[]) => raw;
+        const returned =
+          settling && (taken.t === "inUse" || taken.t === "auth") ? withoutScene : (result: unknown) => result;
         const verdict =
           differs("restored", "同じ知らせ", told(b.raw), told(a.raw), where) ??
-          differs("restored", "同じ戻り値", b.result, a.result, where) ??
+          differs("restored", "同じ戻り値", returned(b.result), returned(a.result), where) ??
           differs("restored", "同じ保存の要否", b.commits, a.commits, where) ??
           differs("restored", "同じ局面と保存", b.after, a.after === null ? null : { ...a.after }, where);
         if (verdict) return verdict;
+        if (FLUSHES.has(taken.t)) settling = false;
       }
       return pass;
     },
@@ -377,6 +430,29 @@ oracleProperty(
           (seen) => seen.raw.some((outgoing) => outgoing.message.type === "room.snapshot"),
           (seen) => ({ ...seen, raw: seen.raw.filter((outgoing) => outgoing.message.type !== "room.snapshot") }),
         ),
+      },
+      {
+        // 戻した直後の局面は比べないが、次の操作のあとの局面は比べる
+        name: "チップを置いたあとも戻したほうは前の局面を送る",
+        law: "同じ戻り値",
+        history: { constructed: "締めて戻した直後に局面を聞く" },
+        corrupt: (trace) => {
+          // 2つ目の auth（チップを置いたあと）の局面をずらす
+          const [, afterPlace] = seenOf(trace, "restored").filter(
+            (seen) => typeof (seen.result as { snapshot?: unknown } | null)?.snapshot === "object",
+          );
+          return corruptAt(
+            "restored",
+            (seen) => seen === afterPlace,
+            (seen) => {
+              const result = seen.result as { snapshot: { version: number } };
+              return {
+                ...seen,
+                result: { ...result, snapshot: { ...result.snapshot, version: result.snapshot.version - 1 } },
+              };
+            },
+          )(trace);
+        },
       },
       {
         name: "戻すと合言葉を忘れる",
@@ -500,20 +576,19 @@ oracleProperty(
         differs("data", "答えは入らない", withAnswers, DATASETS);
       if (dataVerdict) return dataVerdict;
       const own = trace.find((each) => each.checkpoint === "datasets")!.value;
-      // 戻すたびの記録。履歴の中の「戻す」は版を上げずに戻し、片方だけ戻す場所（at）では upgraded のとおり
-      const fresh = { upgraded: false, reused: true };
-      const restoresIn = (from: number, to?: number) =>
-        plan.steps.slice(from, to).flatMap((action) => (action.t === "restore" ? [fresh] : []));
-      const reloads = [
-        ...restoresIn(0),
-        ...(at < plan.steps.length
-          ? [...restoresIn(0, at), { upgraded, reused: !upgraded }, ...restoresIn(at)]
-          : restoresIn(0)),
-      ];
+      // 戻すたびの記録。版を上げる前は読み込み済みのデータセットを使い、上げたあと（片方だけ戻す場所 at で upgraded なら、
+      // そこから先のどの戻しも）は一緒に置いたデータを検査し直す
+      const reload = (raised: boolean) => ({ upgraded: raised, reused: !raised });
+      const restoresIn = (raised: boolean, from: number, to?: number) =>
+        plan.steps.slice(from, to).flatMap((action) => (action.t === "restore" ? [reload(raised)] : []));
+      const restoredReloads =
+        at < plan.steps.length
+          ? [...restoresIn(false, 0, at), reload(upgraded), ...restoresIn(upgraded, at)]
+          : restoresIn(false, 0);
       const ownVerdict = differs("datasets", "作ったときのデータセット", own, {
         kept: DATASETS,
         restored: DATASETS,
-        reloads,
+        reloads: { kept: restoresIn(false, 0), restored: restoredReloads },
       });
       if (ownVerdict) return ownVerdict;
       const gated = [...seenOf(trace, "kept").entries()].filter(([i]) => GATES.has(plan.steps[i]!.t));
@@ -582,11 +657,9 @@ oracleProperty(
         corrupt: (trace) =>
           trace.map((each) => {
             if (each.checkpoint !== "datasets") return each;
-            const value = each.value as { reloads: { upgraded: boolean; reused: boolean }[] };
-            return {
-              ...each,
-              value: { ...value, reloads: value.reloads.map((reload) => ({ ...reload, reused: false })) },
-            };
+            const value = each.value as { reloads: { restored: { upgraded: boolean; reused: boolean }[] } };
+            const restored = value.reloads.restored.map((reload) => ({ ...reload, reused: false }));
+            return { ...each, value: { ...value, reloads: { ...value.reloads, restored } } };
           }),
       },
       {
@@ -605,11 +678,27 @@ oracleProperty(
         history: { constructed: "合言葉と部屋番号" },
         corrupt: corruptAt(
           "kept",
-          (seen) => typeof (seen.result as { ok?: unknown } | null)?.ok === "boolean",
-          (seen) => ({
-            ...seen,
-            result: { ...(seen.result as object), snapshot: { to: "all", type: "room.snapshot", phase: "closed" } },
-          }),
+          (seen) => typeof (seen.result as { snapshot?: unknown } | null)?.snapshot === "object",
+          (seen) => {
+            const result = seen.result as { snapshot: { version: number } };
+            return {
+              ...seen,
+              result: { ...result, snapshot: { ...result.snapshot, version: result.snapshot.version - 1 } },
+            };
+          },
+        ),
+      },
+      {
+        name: "誰もいない部屋と人のいる部屋の待つ長さを入れ替える",
+        law: "断りと入口",
+        history: { constructed: "合言葉と部屋番号" },
+        corrupt: corruptAt(
+          "kept",
+          (seen) => typeof (seen.result as { idleLimit?: unknown } | null)?.idleLimit === "number",
+          (seen) => {
+            const result = seen.result as { idleLimit: number };
+            return { ...seen, result: { ...result, idleLimit: result.idleLimit === 600_000 ? 43_200_000 : 600_000 } };
+          },
         ),
       },
       {
