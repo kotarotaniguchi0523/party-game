@@ -93,9 +93,8 @@ export class RoomPage {
 
   /** 右上のメニューで、司会者モードをオンにする。 */
   async turnOnHostMode(): Promise<void> {
-    await this.page.getByRole("button", { name: "メニュー" }).click();
     // オン・オフはサーバーが持つので、押したあと、サーバーの返事が届いて「司会」ボタンが出るまで待つ
-    await this.page.getByRole("switch", { name: "司会者モード" }).click({ force: true });
+    await this.askHostMode();
     await this.hostOpen.waitFor();
     await this.page.keyboard.press("Escape");
   }
