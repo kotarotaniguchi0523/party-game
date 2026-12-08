@@ -10,6 +10,7 @@
  */
 import * as fc from "fast-check";
 import type { createRoomCore, restoreRoomCore, RoomCore, RoomDeps } from "../../src/server/room/service/room-core";
+import type { parseStored } from "../../src/server/room/service/stored";
 import type { Outgoing } from "../../src/server/room/usecase/commands";
 import type { Dataset } from "../../src/shared/dataset";
 import { DEMO_DATASET } from "../../src/shared/demo";
@@ -404,6 +405,22 @@ const STRANGER = -1;
 const snap = (model: State, to: "all" | number = "all"): Msg => ({ to, type: "room.snapshot", phase: model.phase });
 
 /** 操作の前に締める。締めたなら全員への局面（戻したときに締めた分も、ここで知らせる）。 */
+/** 保存できなかった操作を断る知らせ。種類を足したら、ここで断り方を決める（型の検査で止まる）。 */
+function refusal(model: State, to: number, message: ClientMessage): Msg {
+  switch (message.type) {
+    case "bet.place":
+    case "bet.undo":
+      return { to, type: "bet.rejected", opId: message.opId, reason: "invalid" };
+    case "admin":
+      return { to, type: "admin.rejected", version: model.version, reason: "invalid" };
+    // 名前とチーム、司会者のオン・オフは、今の局面で戻させる
+    case "member.update":
+    case "host.claim":
+    case "host.release":
+      return snap(model, to);
+  }
+}
+
 function closeFirst(model: State): { model: State; out: Msg[] } {
   if (model.pendingClose) {
     return { model: { ...model, pendingClose: false }, out: [snap({ ...model, phase: "locked" })] };
@@ -604,19 +621,10 @@ export function step(model: State, action: Step): StepResult {
       const { model: s1, out } = closeFirst(model);
       return { state: s1, out: [...out, snap(s1, STRANGER)], result: null, accepted: s1 !== model };
     }
-    case "refuse": {
+    case "refuse":
       // 保存できなかった操作は、送った人にだけ今ある却下の知らせで断る（デザインドック9章 dirty）
-      const { message } = action;
-      const to = action.member;
-      if (message.type === "bet.place" || message.type === "bet.undo") {
-        return none([{ to, type: "bet.rejected", opId: message.opId, reason: "invalid" }]);
-      }
-      if (message.type === "admin") {
-        return none([{ to, type: "admin.rejected", version: model.version, reason: "invalid" }]);
-      }
-      // 名前とチーム、司会者のオン・オフは、今の局面で戻させる
-      return none([snap(model, to)]);
-    }
+      return none([refusal(model, action.member, action.message)]);
+
     case "inUse": {
       const limit = model.members.length === 0 ? EMPTY_MS : STALE_MS;
       return none([], model.phase !== "closed" && action.idleMs < limit);
@@ -703,6 +711,13 @@ export function expectedOf(plan: Plan): Expected[] {
 /** 1歩の意図。kind で操作を選び、a〜c で相手、ワード、額などを選ぶ。具体的な操作は resolve がモデルの局面から決める。 */
 export type Intent = { kind: string; a: number; b: number; c: number; d: boolean };
 export type History = { settings: number; intents: Intent[] };
+
+/**
+ * 司会者を1人に限ること、チームを2〜5つにすること、チームなしで参加できることの出どころ。requirements.md（司会者は
+ * 何人でも同時に）より新しい決定で、ルームのオラクルの法則はこちらに従う。
+ */
+export const DECIDED_12_8 =
+  "docs/screens.md の司会者モード（司会者はルームに1人だけ）と、リポジトリの持ち主（GitHub kotarotaniguchi0523）の 2026-12-08 の決定（PR #5: チームは2〜5つ、チームなしの参加）";
 
 /** 進める操作を多めに引いて、曲の流れの奥まで届くようにする。 */
 export const KINDS = [
@@ -1016,8 +1031,24 @@ export function resolve(history: History): Plan {
 
 // ---- 駆動（Act） ----
 
-/** 本物のルームの入口（src/server/room/service/room-core.ts）。オラクルが駆動の中で読み込んで渡す。 */
-type Production = { createRoomCore: typeof createRoomCore; restoreRoomCore: typeof restoreRoomCore };
+/** 本物のルームの入口（src/server/room/service/room-core.ts）と、置いてあるものの検査（service/stored.ts）。オラクルが駆動の中で読み込んで渡す。 */
+type Production = {
+  createRoomCore: typeof createRoomCore;
+  restoreRoomCore: typeof restoreRoomCore;
+  parseStored: typeof parseStored;
+};
+
+/**
+ * キーの並びをそろえた JSON。DO から読むときの検査（stored.ts）はキーを並べ替えて返すので、保存の中身が同じかは並びによらずに比べる。
+ */
+const canonical = (value: unknown): string =>
+  JSON.stringify(value, (_key, inner: unknown) =>
+    typeof inner === "object" && inner !== null && !Array.isArray(inner)
+      ? Object.fromEntries(
+          Object.entries(inner).toSorted(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)),
+        )
+      : inner,
+  );
 
 /** 戻したものがルームか（undefined などほかの値は、戻せない印としても、戻したルームとしても認めない）。 */
 const isRoomCore = (value: unknown): value is RoomCore =>
@@ -1046,7 +1077,7 @@ export class Room {
     this.deps = deps;
     this.core = production.createRoomCore(deps, { code: "1234", settings });
     // 作ったルームはすぐ書く（DO の create）
-    this.stored = JSON.stringify(this.core.save());
+    this.stored = canonical(this.core.save());
   }
 
   /** メッセージを観察の形にする。メンバーの ID は参加順の番号に読み替える。 */
@@ -1117,7 +1148,7 @@ export class Room {
    */
   private commit(out: Msg[]): { out: Msg[]; result: null } {
     const { dirty } = this.core;
-    const payload = JSON.stringify(this.core.save());
+    const payload = canonical(this.core.save());
     this.commits.push({ dirty, same: payload === this.stored });
     this.stored = payload;
     return { out, result: null };
@@ -1125,7 +1156,9 @@ export class Room {
 
   /** 置いてある保存から戻す（DO が起きたとき）。戻したときに締めた分は、次に保存するまで置いてあるものに入らない。 */
   restore(): void {
-    const restored = this.production.restoreRoomCore(this.deps, JSON.parse(this.stored));
+    // DO と同じく、置いてあるものは形を確かめてから戻す（service/stored.ts）
+    const stored = this.production.parseStored({ saved: JSON.parse(this.stored), touchedAt: this.clock.now });
+    const restored = stored && this.production.restoreRoomCore(this.deps, stored.saved);
     if (!restored) throw new Error("保存したルームを戻せなかった");
     this.core = restored;
   }

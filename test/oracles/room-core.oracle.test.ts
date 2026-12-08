@@ -45,6 +45,7 @@ import {
   BETS,
   CORE_KINDS,
   DATASETS,
+  DECIDED_12_8,
   expectedOf,
   historyArb,
   initialState,
@@ -188,8 +189,11 @@ function runStep(room: Room, action: Plan["steps"][number]): Seen {
   };
 }
 
-/** 本物の RoomCore。読み込みで投げた例外も観察にするため、駆動の中で読み込む。 */
-const production = async () => import("../../src/server/room/service/room-core");
+/** 本物の RoomCore と、DO が置いてあるものを読むときの検査（stored.ts）。読み込みで投げた例外も観察にするため、駆動の中で読み込む。 */
+const production = async () => ({
+  ...(await import("../../src/server/room/service/room-core")),
+  ...(await import("../../src/server/room/service/stored")),
+});
 
 async function driver({ plan, at }: CorePlan, observe: (checkpoint: string, value: unknown) => void) {
   const room = await production();
@@ -271,11 +275,8 @@ function reachedOf({ plan, at }: CorePlan, trace: readonly Observation[]): strin
   return [...reached];
 }
 
-const law = (statement: string, limits: string) => ({
-  statement,
-  authority: "docs/requirements.md（例外7、18、19、34、40、46）",
-  limits,
-});
+const REQUIREMENTS = "docs/requirements.md（例外7、18、19、34、40、46）";
+const law = (statement: string, limits: string, authority = REQUIREMENTS) => ({ statement, authority, limits });
 const common = {
   histories,
   resolve: resolveCore,
@@ -309,6 +310,7 @@ oracleProperty(
       "src/server/room/domain/room.ts",
       "src/server/room/usecase/commands.ts",
       "src/server/room/usecase/saved.ts",
+      "src/server/room/service/stored.ts",
       "src/server/room/usecase/view.ts",
     ],
     id: "room-core: 戻しても同じ",
@@ -368,6 +370,7 @@ oracleProperty(
       "src/server/room/domain/room.ts",
       "src/server/room/usecase/commands.ts",
       "src/server/room/usecase/saved.ts",
+      "src/server/room/service/stored.ts",
       "src/server/room/usecase/view.ts",
     ],
     id: "room-core: 変わったときだけ書く",
@@ -434,6 +437,7 @@ oracleProperty(
       "src/server/room/domain/room.ts",
       "src/server/room/usecase/commands.ts",
       "src/server/room/usecase/saved.ts",
+      "src/server/room/service/stored.ts",
       "src/server/room/usecase/view.ts",
       "src/shared/rules.ts",
     ],
@@ -441,6 +445,7 @@ oracleProperty(
     law: law(
       "refuse は送った人にだけ、賭けなら bet.rejected（同じ opId、invalid）、名前とチームと司会者のオン・オフなら今の局面（serverNow はいまの時刻）、司会者の操作なら admin.rejected（いまの版番号、invalid）を返し、局面も残高も変えない。参加はロビーでなければ started、100人で full、ないチームは invalid。合言葉は参加のときに渡したものだけ通す。部屋番号は、閉じたか、誰もいないまま10分、ほかは12時間操作がなければ使っていない。機械の版が違う保存、終わった局面の保存、機械の印のない保存は戻さない。端末に渡すデータセットの知らせ（room.data）は、答えを空にしたほかはルームを作ったときのデータセットと同じ。ルームは、戻したあとも作ったときのデータセットを返す。",
       "保存の失敗そのもの（DO の書き込みの例外）は扱わず、refuse は今の局面に対して呼ぶ。部屋番号の時間は、ちょうど、1ms 前だけを見る。",
+      `${REQUIREMENTS}。司会者のオン・オフは ${DECIDED_12_8}`,
     ),
     check: ({ plan }, trace, { expected }) => {
       const data = trace.find((each) => each.checkpoint === "data")!.value as Extract<

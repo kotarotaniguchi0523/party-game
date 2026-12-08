@@ -25,6 +25,7 @@
  * - 大きいほど: level が 1〜HOARD_MAX - 1 なら、level + 1 の受け皿は物も柱の金貨の合計も多く、山が高く、注ぎ終わりが遅い。
  *   HOARD_MAX を超える level は HOARD_MAX と同じ。同じ入力ならいつも同じ。
  * - 列と数: 柱の場所と数、枚数の幅、寝た金貨の数と場所と傾きの幅、描く順が説明 1、2、4 のとおり。名前は重ならない。
+ *   寝た金貨の傾きは、横の場所とも奥行きとも別の揺らぎから取る。
  * - 注ぐ順: 柱は払い出し口に近い順（同じ近さなら左から）に k 番目が 0.14k 秒に注ぎ始め、1枚 0.035 秒で積み、落とす数は
  *   積む長さを 0.3 秒で割って切り上げたもの。寝た金貨は i 枚目が「最後の柱の注ぎ始め × i ÷ 枚数」秒に落ち始め、
  *   どれも 0.5 秒で止まって、注ぎ終わりより前に止まる。注ぎ終わりは上のとおり。
@@ -33,8 +34,8 @@
  * 決まる値（柱の枚数）は、その幅と、枚数から決まる関係（積む長さ、落とす数、山の高さ、注ぎ終わり）で判定する。柱は、
  * 揺らぎを除いた場所（x を 0.5 の刻みに丸めたもの）でモデルの列と突き合わせる。
  *
- * 限界: 揺らぎの分布（幅の中でどう散るか、両端まで届くか）と、揺らぎをどの名前の noise から取るかは、1つの履歴では判定
- * できないので test/spill-layout.test.ts で確かめる。seed は fast-check の文字列（UTF-16 の単位）で、level は整数だけ。
+ * 限界: 揺らぎの分布（幅の中でどう散るか、両端まで届くか）と、柱の枚数と横のずれを同じ名前の揺らぎのどちらの値から
+ * 取るかは、本物の noise を読まずには判定できないので test/spill-layout.test.ts で確かめる。seed は fast-check の文字列（UTF-16 の単位）で、level は整数だけ。
  */
 import { guarded } from "./crash";
 import { differs, oracleProperty, pass } from "@tanstack/oracles";
@@ -164,12 +165,27 @@ const outsideOf = (key: string, value: number, low: number, high: number) =>
 const corrupt = (checkpoint: string, change: (spill: Spill) => Spill) => (trace: readonly Observation[]) =>
   trace.map((each) => (each.checkpoint === checkpoint ? { ...each, value: change(each.value as Spill) } : each));
 
+/** 幅 [low, high] の中で value がいる割合（0〜1）。 */
+const share = (value: number, low: number, high: number) => (value - low) / (high - low);
+/**
+ * 寝た金貨の傾きを、横の場所か奥行きと同じ揺らぎから取っていれば、その名前を返す（どの金貨も、幅の中の割合が傾きと同じ）。
+ * 割合の差は丸め（奥行きは 0.1 の幅で小数3桁）の分だけ許す。別の揺らぎなら、4枚以上がそろって重なることはまずない。
+ */
+const sharedNoise = (coins: readonly Coin[], size: number) => {
+  const tilts = coins.map((coin) => share(coin.rotation, -18, 18));
+  const same = (place: (coin: Coin) => number) => coins.every((coin, i) => Math.abs(tilts[i]! - place(coin)) < 0.006);
+  return [
+    ...(same((coin) => share(coin.x, -size, size)) ? ["横の場所"] : []),
+    ...(same((coin) => share(coin.y, -0.12, -0.02)) ? ["奥行き"] : []),
+  ];
+};
+
 const law = (statement: string) => ({
   statement,
   authority:
     "src/client/spill-layout.ts の冒頭の説明 1〜4、docs/screens.md の金貨の受け皿、styles の .spill（360px に収まる大きさ）",
   limits:
-    "揺らぎの分布（幅の中でどう散るか、両端まで届くか）と、揺らぎをどの名前の noise から取るかは判定しない（test/spill-layout.test.ts）。",
+    "揺らぎの分布（幅の中でどう散るか、両端まで届くか）と、柱の枚数と横のずれを同じ名前の揺らぎのどちらの値から取るか（どちらも一様なので、本物の noise を読まずには区別できない）は判定しない（test/spill-layout.test.ts）。",
 });
 
 // ---- Assert ----
@@ -205,7 +221,7 @@ oracleProperty(
         name: "高さを1枚分低く返す",
         law: "収まる",
         history: { constructed: "いちばん大きい受け皿" },
-        corrupt: corrupt("spill", (spill) => ({ ...spill, height: spill.height - 0.1 })),
+        corrupt: corrupt("spill", (spill) => ({ ...spill, height: round3(spill.height - 10 / 96) })),
       },
       {
         name: "大きさ 0 で寝た金貨を1枚置く",
@@ -286,7 +302,7 @@ oracleProperty(
   guarded({
     id: "spill-layout: 列と数",
     law: law(
-      "level を 1〜HOARD_MAX に丸めた大きさ s で: items は奥の列の柱（y が 0.32 で、場所が -s + 1.5 から 1 ずつ 2s - 2 本）、手前の列の柱（y が 0 で、-s から 1 ずつ 2s + 1 本）、寝た金貨 2 + 2s 枚の順に並び、名前は重ならない。柱は場所から横に ±0.04 だけずれ、枚数は 4 + 4s を場所の |x| 1 ごとに 6% 減らした数の 0.8〜1.2 倍を丸めたもの。寝た金貨は x が -s〜s、y が -0.12〜-0.02、傾きが ±18 度。",
+      "level を 1〜HOARD_MAX に丸めた大きさ s で: items は奥の列の柱（y が 0.32 で、場所が -s + 1.5 から 1 ずつ 2s - 2 本）、手前の列の柱（y が 0 で、-s から 1 ずつ 2s + 1 本）、寝た金貨 2 + 2s 枚の順に並び、名前は重ならない。柱は場所から横に ±0.04 だけずれ、枚数は 4 + 4s を場所の |x| 1 ごとに 6% 減らした数の 0.8〜1.2 倍を丸めたもの。寝た金貨は x が -s〜s、y が -0.12〜-0.02、傾きが ±18 度で、傾きは横の場所とも奥行きとも別の揺らぎ（どの金貨も幅の中の割合が傾きと同じ、にはならない）。",
     ),
     owns: ["src/client/spill-layout.ts"],
     work: WORK,
@@ -328,6 +344,7 @@ oracleProperty(
         ) ??
         differs("spill", "列", new Set(keys).size, keys.length, "名前が重なる") ??
         differs("spill", "揺らぎの幅", [...pillarOut, ...coinOut], []) ??
+        differs("spill", "傾きの揺らぎ", sharedNoise(coins, expected.size), [], "傾きと同じ揺らぎの場所") ??
         pass
       );
     },
@@ -339,6 +356,17 @@ oracleProperty(
         corrupt: corrupt("spill", (spill) => ({
           ...spill,
           items: [...pillarsOf(spill).filter((item) => item.y === 0), ...spill.items.filter((item) => item.y !== 0)],
+        })),
+      },
+      {
+        name: "傾きを横の場所と同じ揺らぎから取る",
+        law: "傾きの揺らぎ",
+        history: { constructed: "いちばん大きい受け皿" },
+        corrupt: corrupt("spill", (spill) => ({
+          ...spill,
+          items: spill.items.map((item) =>
+            item.kind === "coin" ? { ...item, rotation: round3((item.x / HOARD_MAX) * 18) } : item,
+          ),
         })),
       },
       {
@@ -358,7 +386,7 @@ oracleProperty(
   guarded({
     id: "spill-layout: 注ぐ順",
     law: law(
-      "柱は払い出し口に近い順（場所の |x| が小さい順、同じなら左から）に、k 番目が 0.14k 秒（小数3桁）に注ぎ始め、積む長さは枚数 × 0.035 秒、落とす数は積む長さを 0.3 秒で割って切り上げた数（落とす数 × 0.3 が積む長さ以上で、1つ少ないと足りない）。寝た金貨は i 枚目（0 から）が 最後の柱の注ぎ始め × i ÷ 枚数 秒に落ち始める。注ぎ終わりは、どの柱についても 注ぎ始め + 0.3 + 積む長さ のいちばん遅いもので、どの寝た金貨もそれより前に、落ち始めから 0.5 秒で止まる。柱の金貨は 0.3 秒、寝た金貨は 0.5 秒で落ちる（COIN_FALL、COIN_DROP）。",
+      "柱は払い出し口に近い順（場所の |x| が小さい順、同じなら左から）に、k 番目が 0.14k 秒（小数3桁）に注ぎ始め、積む長さは枚数 × 0.035 秒、落とす数は積む長さを 0.3 秒で割って切り上げた数（落とす数 × 0.3 が積む長さ以上で、1つ少ないと足りない）。寝た金貨は i 枚目（0 から）が 最後の柱の注ぎ始め × i ÷ 枚数 秒に落ち始める。注ぎ終わりは、どの柱についても 注ぎ始め + 0.3 + 積む長さ のいちばん遅いもので、どの寝た金貨もそれより前に、落ち始めから 0.5 秒で止まる。CoinSpill が styles に渡す落ちる長さは、柱の金貨が 0.3 秒（COIN_FALL）、寝た金貨が 0.5 秒（COIN_DROP）。",
     ),
     owns: ["src/client/spill-layout.ts"],
     work: WORK,

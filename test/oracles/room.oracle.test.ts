@@ -52,7 +52,7 @@ import { guarded } from "./crash";
 import { differs, oracleProperty, pass } from "@tanstack/oracles";
 import type { Observation } from "@tanstack/oracles";
 import type { RoomView } from "../../src/shared/protocol";
-import { BETS, expectedOf, historyArb, intent, KINDS, OPENING, resolve, Room } from "./room-model";
+import { BETS, DECIDED_12_8, expectedOf, historyArb, intent, KINDS, OPENING, resolve, Room } from "./room-model";
 import type { Expected, History, Intent, Msg, Plan, Step, ViewProjection } from "./room-model";
 
 const MAX_INTENTS = 40;
@@ -357,8 +357,11 @@ export const states = [
 
 export type Observed = { out: Msg[]; result: unknown; view: ViewProjection; final: RoomView["final"] };
 
-/** 本物の RoomCore。読み込みで投げた例外も観察にするため、駆動の中で読み込む。 */
-const production = async () => import("../../src/server/room/service/room-core");
+/** 本物の RoomCore と、DO が置いてあるものを読むときの検査（stored.ts）。読み込みで投げた例外も観察にするため、駆動の中で読み込む。 */
+const production = async () => ({
+  ...(await import("../../src/server/room/service/room-core")),
+  ...(await import("../../src/server/room/service/stored")),
+});
 
 export async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) => void): Promise<void> {
   const room = new Room(await production(), plan.settings);
@@ -542,15 +545,10 @@ export const histories = {
   bases: 2,
 };
 
-const law = (
-  statement: string,
-  limits = "スナップショットは局面だけを見る。serverNow は比べない。データセットは test/datasets.ts のものと歌手C だけ。",
-  authority = "docs/requirements.md（ルームの状態、例外の表、コインの持ち方、F6〜F22）",
-) => ({ statement, authority, limits });
-
-/** 司会者を1人に限ることと、チームを2〜5つにすることは、requirements.md（司会者は何人でも同時に）より新しい決定に従う。 */
-const DECIDED_12_8 =
-  "docs/screens.md の司会者モード（司会者はルームに1人だけ）と、リポジトリの持ち主（GitHub kotarotaniguchi0523）の 2026-12-08 の決定（PR #5: チームは2〜5つ、チームなしの参加）";
+const REQUIREMENTS = "docs/requirements.md（ルームの状態、例外の表、コインの持ち方、F6〜F22）";
+const LIMITS =
+  "スナップショットは局面だけを見る。serverNow は比べない。データセットは test/datasets.ts のものと歌手C だけ。";
+const law = (statement: string, limits = LIMITS, authority = REQUIREMENTS) => ({ statement, authority, limits });
 
 // ---- Assert ----
 
@@ -810,12 +808,16 @@ oracleProperty(
       "src/server/room/workflow/drive.ts",
       "src/server/room/usecase/commands.ts",
       "src/server/room/usecase/view.ts",
+      "src/server/room/usecase/saved.ts",
       "src/server/room/service/room-core.ts",
+      "src/server/room/service/stored.ts",
       "src/shared/rules.ts",
     ],
     id: "room: 進行",
     law: law(
       "どの操作のあとも、局面、版番号（局面か歌手が変わったときだけ上がる）、設定、チーム、メンバーの名前とチーム、司会者、歌手、曲、流した曲、締切時刻、アラームの時刻、答え（結果発表のときだけ）、デモの局面、部屋の一覧（peek）がモデルと同じ。賭け以外の操作には、モデルと同じ結果（参加の結果、司会者の操作の受け付けと却下の理由、司会者モードのオン・オフの配り方といまの司会者の知らせ、名前の変更の配り方、アラームで締めた知らせ）を返す。部屋の知らない ID からの操作は、名前とチームなら送った ID に今の局面を返すだけで、メンバーのいない開始は断る。",
+      LIMITS,
+      `${REQUIREMENTS}。司会者とチームの数は ${DECIDED_12_8}`,
     ),
     check: eachStep(
       (obs, i, plan) => ({
@@ -919,6 +921,20 @@ oracleProperty(
 );
 
 /** 歩ごとの観察と、その前の view（最初の歩の前は、誰もいない部屋）。 */
+/** 締切 + 猶予を過ぎていて、操作の前に全員へ送る受付終了の局面。 */
+const isLock = (message: Msg) => message.type === "room.snapshot" && message.phase === "locked";
+
+/** 賭けの返事の宛先と、どの操作への返事か（断りなら opId、送り直しなら置いたチップの opId。ほかの知らせは種類）。 */
+const replyOf = (message: Msg) => ({
+  to: message.to,
+  opId:
+    message.type === "bet.rejected"
+      ? message.opId
+      : message.type === "bet.applied"
+        ? (message.op as { bet?: { opId: string } }).bet?.opId
+        : message.type,
+});
+
 const withBefore = (trace: readonly Observation[]) => {
   const steps = stepsOf(trace);
   return steps.map((obs, i) => ({ obs, before: steps[i - 1]?.view ?? null }));
@@ -963,7 +979,7 @@ oracleProperty(
             ? differs(
                 "step",
                 "司会者でない人の操作",
-                { out: obs.out.filter((message) => message.type.startsWith("admin.")), version: obs.view.version },
+                { out: obs.out.filter((message) => !isLock(message)), version: obs.view.version },
                 {
                   out: [
                     { to: action.member, type: "admin.rejected", version: before?.version ?? 0, reason: "notHost" },
@@ -1084,13 +1100,11 @@ oracleProperty(
                 "step",
                 "チームなしは賭けない",
                 {
-                  all: obs.out.filter((message) => message.to === "all"),
+                  all: obs.out.filter((message) => message.to === "all" && !isLock(message)),
                   added: chips.map((chip) => chip.opId).filter((opId) => !chipsBefore.has(opId)),
+                  replies: obs.out.filter((message) => message.to !== "all").map((message) => replyOf(message)),
                 },
-                {
-                  all: obs.out.filter((message) => message.type === "room.snapshot" && message.phase === "locked"),
-                  added: [],
-                },
+                { all: [], added: [], replies: [{ to: action.member, opId: action.opId }] },
                 `${where}: どのチームにも入っていない人のチップを受け付けた`,
               )
             : undefined);
