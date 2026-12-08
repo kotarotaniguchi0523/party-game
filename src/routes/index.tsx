@@ -55,6 +55,15 @@ function lazyTutorial() {
   };
 }
 
+/**
+ * トップを触った（押す、打つ、選ぶ。スクロールは除く）。読み込みを待つあいだに触っていたら、ページを読み込み直すまで
+ * 遊び方のアニメを自動で開かない（している途中で画面を奪わない。トップを離れて戻っても出さない。次の訪問でまた出す）。
+ * 遊び方のアニメ（ポータルで body に出る）の中の操作は、React では main を通るが、トップを触ったことにしない。
+ */
+function touched(event: SyntheticEvent<HTMLElement>): void {
+  if (event.target instanceof Node && event.currentTarget.contains(event.target)) tutorialSeen.skipThisPage();
+}
+
 function Unavailable({ onUnavailable }: LazyTutorialProps): null {
   useEffect(onUnavailable, [onUnavailable]);
   return null;
@@ -80,20 +89,13 @@ function Home() {
     () => false,
   );
   const [replay, setReplay] = useState(false);
-  // 読み込みを待つあいだにトップを触っていたら（押す、打つ、選ぶ）、この訪問では自動で開かない（している途中で画面を奪わない）。
-  // 読めなかったときも、この訪問では自動で開かない。どれも次の訪問でまた出す
-  const [busy, setBusy] = useState(false);
-  // 遊び方のアニメ（ポータルで body に出る）の中の操作は、React では main を通るが、トップを触ったことにしない
-  const touched = (event: SyntheticEvent<HTMLElement>) => {
-    if (event.target instanceof Node && event.currentTarget.contains(event.target)) setBusy(true);
-  };
   const [tutorial, setTutorial] = useState(lazyTutorial);
   // 「アニメで見る」で開こうとして、遊び方のアニメを読めなかった。ボタンの下に知らせ、押し直したら消す。
   // 押し直しても、ブラウザは読めなかった JS を覚えていて読み直さないことがあるので、知らせでは読み込み直しを勧める
   const [unavailable, setUnavailable] = useState(false);
   const { View: Tutorial } = tutorial;
   return (
-    <main className="page" onPointerDownCapture={touched} onKeyDownCapture={touched} onFocusCapture={touched}>
+    <main className="page" onClickCapture={touched} onKeyDownCapture={touched} onFocusCapture={touched}>
       <header className="hero">
         <StageDressing chandelier />
         <Sparkles />
@@ -185,7 +187,7 @@ function Home() {
           </p>
         </DisclosurePanel>
       </Disclosure>
-      {((firstVisit && !busy) || replay) && (
+      {(firstVisit || replay) && (
         <Suspense>
           <Tutorial
             audible={replay}
@@ -194,7 +196,8 @@ function Home() {
               setReplay(false);
             }}
             onUnavailable={() => {
-              setBusy(true);
+              // 読めなかったら、ページを読み込み直すまで自動では開かない（開き直すたびに読みに行かない）
+              tutorialSeen.skipThisPage();
               // 知らせるのは「アニメで見る」を押したときだけ（自動で開けなかったのは、黙ってやめる）
               setUnavailable(replay);
               setReplay(false);

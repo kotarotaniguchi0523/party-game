@@ -146,8 +146,11 @@
   touch-action: manipulation;
 }
 
-/* 止めているあいだは、作り物の動きをその場で止める */
-.tut-dialog[data-paused] .tut-stage *,
+/*
+ * 止めているあいだは、作り物の動きをその場で止める。当たりと外れのカード（.tut-stage .card.tut-hit など）は
+ * animation の一括指定で止め方を戻してしまうので、それより強く書く
+ */
+.tut-dialog[data-paused] .tut-stage :is(*, .card.tut-hit, .card.tut-miss),
 .tut-dialog[data-paused] .tut-stage *::before,
 .tut-dialog[data-paused] .tut-stage *::after {
   animation-play-state: paused;
@@ -699,10 +702,13 @@
 
 /* ---- 動きを減らす設定 ---- */
 
-/* 作り物の画面は動かさず、コマの終わりの形で見せる。進み具合の帯は満ちていく（時間で次のコマへ進むことを見せる） */
+/*
+ * 作り物の画面は動かさず、コマの終わりの形で見せる。進み具合の帯は満ちていく（時間で次のコマへ進むことを見せる）。
+ * 当たりと外れのカードの動き（.tut-stage .card.tut-hit など）より強く書く
+ */
 @media (prefers-reduced-motion: reduce) {
   .tut-overlay[data-entering],
-  .tut-dialog .tut-stage *,
+  .tut-dialog .tut-stage :is(*, .card.tut-hit, .card.tut-miss),
   .tut-dialog .tut-stage *::before,
   .tut-dialog .tut-stage *::after {
     animation: none;

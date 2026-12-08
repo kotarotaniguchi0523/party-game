@@ -108,10 +108,12 @@ export const TUTORIAL_SEEN_KEY = "party-game:tutorial-seen:v1";
 
 /** 見たことの印。トップが useSyncExternalStore で読む。 */
 export type SeenFlag = {
-  /** 見た（閉じた）ことがある。最初の訪問では false で、トップが自動で開く。 */
+  /** 見た（閉じた）ことがあるか、この画面では出さないと決めた。最初の訪問では false で、トップが自動で開く。 */
   hasSeen: () => boolean;
   /** 見た印を置き、読んでいる画面に知らせる。 */
   markSeen: () => void;
+  /** 印は置かずに、この画面のあいだ（ページを読み込み直すまで）は見たことにし、読んでいる画面に知らせる。 */
+  skipThisPage: () => void;
   /** 印が変わったら `listener` を呼ぶ。返す関数でやめる。 */
   subscribe: (listener: () => void) => () => void;
 };
@@ -119,10 +121,15 @@ export type SeenFlag = {
 /**
  * `key` に置く、見たことの印を作る。保存を切っている端末では localStorage に触るだけで例外になるので、
  * 閉じたことは手元にも持ち、その画面のあいだは出し直さない（次に開いたときは、もう一度出る）。
+ * 手元の印はトップを離れて戻っても残るので、トップが自動で開くのをやめたこと（skipThisPage）もここに持つ。
  */
 export function createSeenFlag(key: string): SeenFlag {
   let closed = false;
   const listeners = new Set<() => void>();
+  const close = () => {
+    closed = true;
+    for (const listener of listeners) listener();
+  };
   return {
     hasSeen: () => {
       if (closed) return true;
@@ -133,14 +140,14 @@ export function createSeenFlag(key: string): SeenFlag {
       }
     },
     markSeen: () => {
-      closed = true;
       try {
         localStorage.setItem(key, "1");
       } catch {
         // 手元の印だけで足りる
       }
-      for (const listener of listeners) listener();
+      close();
     },
+    skipThisPage: close,
     subscribe: (listener) => {
       listeners.add(listener);
       return () => {
