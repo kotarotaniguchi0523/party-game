@@ -22,8 +22,9 @@ export default defineConfig({
         plugins: [
           datasetsPlugin(),
           // 経路の表（test/worker/router.test.ts）が読む経路とサーバー関数を、アプリのサーバー側と同じに変換する。
+          // ただしサーバー関数の URL の頭（process.env.TSS_SERVER_FN_BASE）は workerd に渡らず undefined になるので、URL は確かめられない。
           // vite.config.ts の設定は渡さない（importProtection は画面側だけ、prerender はビルドだけに効き、サーバー側の変換は変わらない）。
-          // 経路の設定（router）を vite.config.ts に足すときは、ここにも同じものを渡す。
+          // 経路（router）やサーバー関数（serverFns）の設定を vite.config.ts に足すときは、ここにも同じものを渡す。
           // Vitest を既定の mode（test）で動かす限り、開発サーバーもビルドも動かさない（Start の Testing の手引き。試験段階）。
           // 経路の表（routeTree.gen.ts）は起動のときに1回だけ作り直し、見張っている間は作り直さないので、経路のファイルを足したり
           // 動かしたりしたら Vitest を起動し直す

@@ -92,7 +92,7 @@ export default defineConfig({
     datasetsPlugin(),
     // Worker の設定は cloudflare.config.ts から読む。Start のサーバー側（ssr）を Worker の中で動かす
     cloudflare({ viteEnvironment: { name: "ssr" } }),
-    // 経路の設定（router）を足すときは、vitest.config.ts の worker の層の tanstackStart() にも足す
+    // 経路（router）やサーバー関数（serverFns）の設定を足すときは、vitest.config.ts の worker の層の tanstackStart() にも足す
     tanstackStart({
       prerender: { enabled: true },
       // *.server.ts のほかに、Worker でしか使わないモジュールも画面から読めないようにする
