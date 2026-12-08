@@ -269,7 +269,7 @@
   },
   "g3fbskubk7": {
     "reason": "見た印は有るか無いかだけを読む（hasSeen は値を見ない）ので、置く値が空の文字でも同じ動き",
-    "where": "src/client/tutorial.ts:138:35 \"1\" -> \"\""
+    "where": "src/client/tutorial.ts:144:35 \"1\" -> \"\""
   },
   "gcxmcet1cl": {
     "reason": "決めていない見た目: 決まった形の山に手で置いた金貨の傾きと高さ（立てかけた金貨の傾きの向き、寝た金貨とチップの沈み）。置くものの種類と数、key、足もとの高さ、チップの傾きの順は test/coin-layout.test.ts で確かめる",
