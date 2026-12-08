@@ -26,9 +26,13 @@
  * - 残高と賭け: どの操作のあとも、チームごとの残高、いまの曲のチップ、デモの残高とチップがモデルと同じ。開示は当たりに額 × オッズ、
  *   中断と取り消しは戻し、救済は次の曲名表示で 100、開始で初期コインを配る。デモの中のチップは本番を変えない。
  * - 負にならない: どの操作のあとも、どのチームの残高も（デモも）0 以上。
- * - 進行: 局面、版番号、歌手、曲、流した曲、締切時刻、アラームの時刻、答え、設定、チーム、メンバーの名前、デモの局面と、
- *   賭け以外の操作への返事（参加の結果、司会者の操作の受付と却下、名前の変更）がモデルと同じ。部屋の知らない ID からの
- *   名前とチームの変更には今の局面を返すだけ、メンバーのいない開始は断る。
+ * - 進行: 局面、版番号、歌手、曲、流した曲、締切時刻、アラームの時刻、答え、設定、チーム、メンバーの名前とチーム、司会者、
+ *   デモの局面と、賭け以外の操作への返事（参加の結果、司会者の操作の受付と却下、司会者モードのオン・オフ、名前の変更）が
+ *   モデルと同じ。部屋の知らない ID からの名前とチームの変更には今の局面を返すだけ、メンバーのいない開始は断る。
+ * - 司会者は1人: 司会者（view の hostId）は、いないか、参加したメンバーの1人。司会者の操作を受け付けるのは、その操作の前に
+ *   司会者だった人からだけで、ほかの人からの操作は版番号によらず notHost で断る（12/8 決定）。
+ * - チームの決まり: チームはいつも2〜5つ（12/8 決定）。どのチームにも入っていない人のチップは受け付けず、どのチップも
+ *   （デモも）ルームにあるチームのもの。
  * - 最終結果: 最終結果と閉じた局面でだけ、最高配当のワードと1曲でいちばん増えたチームを出す。曲をまたいで同じ値なら先の曲。
  *   最高配当は、同じ曲の中で同じオッズを当てたチームをみな出す（同点）。
  *
@@ -36,6 +40,9 @@
  * 並びで、resolve がモデルの局面から具体的な操作を作る（進める操作を多めに引き、曲の流れの奥まで届かせる）。駆動は本物の
  * RoomCore を偽の時計と連番の ID で動かし、端末に届くメッセージと view を、メンバーを参加順の番号に読み替えて記録する。
  * 司会者の操作には、端末と同じく受け取った局面の版番号を付ける。
+ *
+ * 「司会者は1人」と「チームの決まり」は、モデルを使わずに観察だけで判定する不変条件で、モデルと本物が同じ間違い（たとえば
+ * 6つ目のチームを足せる）をしたときにも断る、もう1つの書き方。
  *
  * 限界: スナップショットのメッセージは局面だけを見る（中身は同じ歩の view で比べる）。serverNow は比べない。
  * 1曲の増減が同じ曲の中で並んだときの最終結果の選び方は決まっていないので、どれも許す。
@@ -768,6 +775,7 @@ const progressOf = (v: ViewProjection) => ({
   settings: v.settings,
   teams: v.teams.map((t) => [t.id, t.name]),
   members: v.members,
+  hostId: v.hostId,
   artistId: v.artistId,
   songId: v.songId,
   played: v.played,
@@ -795,7 +803,7 @@ oracleProperty(
     ],
     id: "room: 進行",
     law: law(
-      "どの操作のあとも、局面、版番号（局面か歌手が変わったときだけ上がる）、設定、チーム、メンバーの名前とチーム、歌手、曲、流した曲、締切時刻、アラームの時刻、答え（結果発表のときだけ）、デモの局面、部屋の一覧（peek）がモデルと同じ。賭け以外の操作には、モデルと同じ結果（参加の結果、司会者の操作の受け付けと却下の理由、名前の変更の配り方、アラームで締めた知らせ）を返す。部屋の知らない ID からの操作は、名前とチームなら送った ID に今の局面を返すだけで、メンバーのいない開始は断る。",
+      "どの操作のあとも、局面、版番号（局面か歌手が変わったときだけ上がる）、設定、チーム、メンバーの名前とチーム、司会者、歌手、曲、流した曲、締切時刻、アラームの時刻、答え（結果発表のときだけ）、デモの局面、部屋の一覧（peek）がモデルと同じ。賭け以外の操作には、モデルと同じ結果（参加の結果、司会者の操作の受け付けと却下の理由、司会者モードのオン・オフの配り方といまの司会者の知らせ、名前の変更の配り方、アラームで締めた知らせ）を返す。部屋の知らない ID からの操作は、名前とチームなら送った ID に今の局面を返すだけで、メンバーのいない開始は断る。",
     ),
     check: eachStep(
       (obs, i, plan) => ({
@@ -892,6 +900,188 @@ oracleProperty(
         corrupt: corruptStep(
           (obs) => (obs.final?.bestHits.length ?? 0) > 1,
           (obs) => ({ ...obs, final: { ...obs.final!, bestHits: obs.final!.bestHits.slice(0, 1) } }),
+        ),
+      },
+    ],
+  }),
+);
+
+/** 歩ごとの観察と、その前の view（最初の歩の前は、誰もいない部屋）。 */
+const withBefore = (trace: readonly Observation[]) => {
+  const steps = stepsOf(trace);
+  return steps.map((obs, i) => ({ obs, before: steps[i - 1]?.view ?? null }));
+};
+
+oracleProperty(
+  guarded({
+    ...common,
+    owns: [
+      "src/server/room/domain/room.ts",
+      "src/server/room/workflow/room-machine.ts",
+      "src/server/room/workflow/drive.ts",
+      "src/server/room/usecase/commands.ts",
+      "src/server/room/usecase/view.ts",
+      "src/server/room/service/room-core.ts",
+    ],
+    id: "room: 司会者は1人",
+    law: law(
+      "どの操作のあとも、司会者（view の hostId）は null か、参加したメンバーの1人。司会者の操作（admin）を受け付ける（admin.accepted を返す）のは、その操作の前に司会者だった人からだけ。その前に司会者でなかった人の司会者の操作は、版番号が古くても新しくても、送った人にだけ admin.rejected（notHost）で断り、版番号を変えない（締切 + 猶予を過ぎていれば受付終了にするのは、ほかの操作と同じ）。いまの司会者の知らせ（host.busy）は、その前の司会者を指す。",
+      "モデルは使わない（どの局面でも成り立つ不変条件）。司会者の判定は、司会者モードのオンとオフ（host.claim、host.release）と司会者の操作だけで見る。",
+    ),
+    model: () => 0,
+    check: (plan, trace) => {
+      for (const [i, { obs, before }] of withBefore(trace).entries()) {
+        const action = plan.steps[i]!;
+        const where = `${i} 歩目（${JSON.stringify(action)}）`;
+        const host = before?.hostId ?? null;
+        const { hostId, members } = obs.view;
+        const verdict =
+          differs(
+            "step",
+            "司会者は1人",
+            hostId === null || (Number.isInteger(hostId) && hostId >= 0 && hostId < members.length),
+            true,
+            `${where}: 司会者 ${hostId} がメンバーにいない`,
+          ) ??
+          (action.t === "admin" && obs.out.some((message) => message.type === "admin.accepted")
+            ? differs("step", "司会者は1人", action.member, host, `${where}: 司会者でない人の操作を受け付けた`)
+            : undefined) ??
+          (action.t === "admin" && action.member !== host
+            ? differs(
+                "step",
+                "司会者でない人の操作",
+                { out: obs.out.filter((message) => message.type.startsWith("admin.")), version: obs.view.version },
+                {
+                  out: [
+                    { to: action.member, type: "admin.rejected", version: before?.version ?? 0, reason: "notHost" },
+                  ],
+                  version: before?.version ?? 0,
+                },
+                where,
+              )
+            : undefined) ??
+          differs(
+            "step",
+            "司会者は1人",
+            obs.out
+              .flatMap((message) => (message.type === "host.busy" ? [message.hostId] : []))
+              .filter((id) => id !== host),
+            [],
+            `${where}: いまの司会者の知らせが、その前の司会者を指さない`,
+          );
+        if (verdict) return verdict;
+      }
+      return pass;
+    },
+    calibrations: [
+      {
+        name: "代わられた司会者の操作を受け付ける",
+        law: "司会者は1人",
+        history: { constructed: "司会者を代わる" },
+        corrupt: corruptStep(
+          (obs) => obs.out.some((message) => message.type === "admin.rejected" && message.reason === "notHost"),
+          (obs) => ({ ...obs, out: [{ to: 0, type: "admin.accepted" }] }),
+        ),
+      },
+      {
+        name: "司会者でない人の操作を stale で断る",
+        law: "司会者でない人の操作",
+        history: { constructed: "司会者を代わる" },
+        corrupt: corruptStep(
+          (obs) => obs.out.some((message) => message.type === "admin.rejected" && message.reason === "notHost"),
+          (obs) => ({
+            ...obs,
+            out: obs.out.map((message) =>
+              message.type === "admin.rejected" ? { ...message, reason: "stale" } : message,
+            ),
+          }),
+        ),
+      },
+    ],
+  }),
+);
+
+oracleProperty(
+  guarded({
+    ...common,
+    owns: [
+      "src/server/room/domain/ledger.ts",
+      "src/server/room/domain/room.ts",
+      "src/server/room/workflow/demo-machine.ts",
+      "src/server/room/workflow/room-machine.ts",
+      "src/server/room/workflow/drive.ts",
+      "src/server/room/usecase/commands.ts",
+      "src/server/room/usecase/view.ts",
+      "src/server/room/service/room-core.ts",
+    ],
+    id: "room: チームの決まり",
+    law: law(
+      "どの操作のあとも、チームは2〜5つで、部屋の一覧（peek）のチームと同じ。どのチームにも入っていない人（その操作の前の view で teamId が null）の bet.place は全員への bet.applied にならず、送った人にだけ断る。どのチップも、本番もデモも、ルームにあるチームのもの。",
+      "モデルは使わない（どの局面でも成り立つ不変条件）。",
+    ),
+    model: () => 0,
+    check: (plan, trace) => {
+      for (const [i, { obs, before }] of withBefore(trace).entries()) {
+        const action = plan.steps[i]!;
+        const where = `${i} 歩目（${JSON.stringify(action)}）`;
+        const teams = obs.view.teams.map((t) => t.id);
+        const chips = [...obs.view.bets, ...(obs.view.demo?.bets ?? [])];
+        const teamless = action.t === "place" && before?.members[action.member]?.teamId === null;
+        const verdict =
+          differs(
+            "step",
+            "チームの数",
+            teams.length >= 2 && teams.length <= 5,
+            true,
+            `${where}: チームが ${teams.length} つ`,
+          ) ??
+          differs(
+            "step",
+            "チームの数",
+            obs.view.peek.teams.map((t) => t.id),
+            teams,
+            where,
+          ) ??
+          differs(
+            "step",
+            "チームのチップ",
+            chips.filter((chip) => !teams.includes(chip.teamId)).map((chip) => chip.opId),
+            [],
+            `${where}: ルームにないチームのチップ`,
+          ) ??
+          (teamless
+            ? differs(
+                "step",
+                "チームなしは賭けない",
+                obs.out.filter((message) => message.type === "bet.applied" || message.to === "all"),
+                obs.out.filter((message) => message.type === "room.snapshot" && message.phase === "locked"),
+                `${where}: どのチームにも入っていない人のチップを受け付けた`,
+              )
+            : undefined);
+        if (verdict) return verdict;
+      }
+      return pass;
+    },
+    calibrations: [
+      {
+        name: "下限より少なく減らす",
+        law: "チームの数",
+        history: { constructed: "チームを下限まで減らす" },
+        corrupt: corruptStep(
+          (obs) => obs.view.teams.length === 2,
+          (obs) => ({ ...obs, view: { ...obs.view, teams: obs.view.teams.slice(0, 1) } }),
+        ),
+      },
+      {
+        name: "チームなしの人のチップを受け付ける",
+        law: "チームなしは賭けない",
+        history: { constructed: "チームなしで参加" },
+        corrupt: corruptStep(
+          (obs) => obs.out.some((message) => message.type === "bet.rejected"),
+          (obs) => ({
+            ...obs,
+            out: [{ to: "all", type: "bet.applied", op: { kind: "place" }, teamId: "t1", coins: 0, demo: false }],
+          }),
         ),
       },
     ],

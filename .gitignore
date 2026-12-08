@@ -176,3 +176,5 @@ test-results/
 playwright-report/
 # mutator（ミューテーションテスト）の作り置きと報告。mutator.accepted.json はコミットする
 .mutator/
+# 抜けの検査（oracle-gaps）が走っているあいだだけ直下に作る写し
+.oracle-gaps-*/

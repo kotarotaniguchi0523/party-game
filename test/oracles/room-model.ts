@@ -611,8 +611,11 @@ export function step(model: State, action: Step): StepResult {
       if (message.type === "bet.place" || message.type === "bet.undo") {
         return none([{ to, type: "bet.rejected", opId: message.opId, reason: "invalid" }]);
       }
-      if (message.type === "member.update") return none([snap(model, to)]);
-      return none([{ to, type: "admin.rejected", version: model.version, reason: "invalid" }]);
+      if (message.type === "admin") {
+        return none([{ to, type: "admin.rejected", version: model.version, reason: "invalid" }]);
+      }
+      // 名前とチーム、司会者のオン・オフは、今の局面で戻させる
+      return none([snap(model, to)]);
     }
     case "inUse": {
       const limit = model.members.length === 0 ? EMPTY_MS : STALE_MS;
@@ -978,6 +981,8 @@ export function resolve(history: History): Plan {
             { type: "bet.undo", opId: `r${n}`, target: pick([...opIds, "nope"], i.c) },
             { type: "member.update", nickname: pick(NICKNAMES, i.c) },
             { type: "admin", expectedVersion: model.version, action: adminAction(model, pick(ADMIN_KINDS, i.c), i) },
+            { type: "host.claim", takeover: i.d },
+            { type: "host.release" },
           ];
           action = { t: "refuse", member, message: pick(messages, i.b) };
         }
