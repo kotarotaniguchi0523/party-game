@@ -354,6 +354,15 @@
 
 /* ---- コマ: 賭ける ---- */
 
+/*
+ * 帯から飛ぶチップ（.tut-fly）は、カードの中から帯の上を通る。カード（.card は container-type を持つ）が重なりの文脈を
+ * 作るブラウザでも帯に隠れないよう、盤面ごと帯より上に重ねる（このコマでは、盤面に重なるものは飛ぶチップだけ）
+ */
+.tut-stage[data-scene="bet"] .tut-grid {
+  position: relative;
+  z-index: 1;
+}
+
 /* 残り時間を --from から --secs 秒、1秒ずつ数え下げる（どちらも TutorialScenes.tsx が渡す） */
 @property --tut-sec {
   syntax: "<integer>";
