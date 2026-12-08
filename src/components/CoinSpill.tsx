@@ -2,7 +2,7 @@ import { memo, useEffect, useMemo, useRef } from "react";
 import type { CSSProperties } from "react";
 import { prefersReducedMotion } from "../client/dom";
 import { playJingle } from "../client/effects/sound";
-import { COIN_DROP, layoutSpill } from "../client/spill-layout";
+import { COIN_DROP, COIN_FALL, layoutSpill } from "../client/spill-layout";
 import type { SpillItem } from "../client/spill-layout";
 
 /**
@@ -21,7 +21,7 @@ function Item({ item }: { item: SpillItem }) {
     return (
       <i
         className="hoard-pillar spill-pillar"
-        style={{ ...place, "--n": item.n, "--grow": item.grow } as CSSProperties}
+        style={{ ...place, "--n": item.n, "--grow": item.grow, "--drops": item.drops } as CSSProperties}
       />
     );
   }
@@ -84,7 +84,14 @@ export const CoinSpill = memo(function CoinSpill({
       ref={host}
       aria-hidden
       data-pour={pourOf(pour, started)}
-      style={{ "--spill-height": height, "--seconds": seconds, "--coin-drop": COIN_DROP } as CSSProperties}
+      style={
+        {
+          "--spill-height": height,
+          "--seconds": seconds,
+          "--coin-drop": COIN_DROP,
+          "--coin-fall": COIN_FALL,
+        } as CSSProperties
+      }
     >
       {pour && <i className="spill-spout" />}
       {items.map((item) => (

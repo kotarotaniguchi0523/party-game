@@ -1888,9 +1888,8 @@ button {
 /* ---- 金貨の山の飾り（CoinHoard、置き方は src/client/coin-layout.ts） ---- */
 
 /*
- * 中身の後ろに敷く。高い柱が入る分だけ高さを取り、はみ出した金貨は画面の端で切る（横に揺れない）。
  * 斜めから見た金貨の上の面の楕円の高さと1枚の厚みは、絵 coin-tilt / coin-edge の比（src/client/coin-layout.ts の COIN_VIEW と同じ）。
- * --coin を小さくした札（.lobby-team）でも比が崩れないよう、:root でなくここで --coin から計算する
+ * --coin を小さくした札（.lobby-team）や受け皿（.spill）でも比が崩れないよう、:root でなくここで --coin から計算する
  */
 .hoard-host,
 .spill {
@@ -1898,6 +1897,7 @@ button {
   --coin-thickness: calc(var(--coin) * 10 / 96);
 }
 
+/* 中身の後ろに敷く。高い柱が入る分だけ高さを取り、はみ出した金貨は画面の端で切る（横に揺れない） */
 .hoard-host {
   position: relative;
   isolation: isolate;
@@ -2066,7 +2066,10 @@ button {
   opacity: 0;
 }
 
-/* 注いで落ちていく金貨（柱ごとに1枚を、積むあいだ繰り返す）。払い出し口から柱のいちばん上へ落ちる */
+/*
+ * 注いで落ちていく金貨（柱ごとに1枚を、--drops 回繰り返す）。払い出し口から柱のいちばん上へ落ちる。
+ * 始めの高さは、伸びていく柱の上の端（top の 100% は柱のいまの高さ）から、受け皿の上の端の払い出し口までを引いて決める。
+ */
 .spill-pillar::before {
   content: "";
   position: absolute;
@@ -2076,22 +2079,24 @@ button {
   aspect-ratio: 1;
   background: var(--asset-coin) center / 80% auto no-repeat;
   opacity: 0;
+  translate: 0 -40%;
 }
 
 /*
- * 注ぐ動き。柱は --at 秒から --grow 秒で、1枚の厚みずつ伸ばす（steps）。1枚目が積まれるまでは隠す（visibility。jump-end なので、
- * 待つあいだ止めた形でも、--at が 0 の柱は隠れたまま）。
+ * 注ぐ動き。柱の金貨は --at 秒から、払い出し口から --coin-fall 秒で落ちるのを --drops 回繰り返す。
+ * 柱は1枚目が着いたとき（--at + --coin-fall 秒）から --grow 秒で、1枚の厚みずつ伸ばす（steps）。着くまでは隠し（visibility）、
+ * 着いたらすぐ1枚を見せる（jump-start。始まる前は、止めた形でも 0 枚で隠れている）。
  * 寝た金貨は --at 秒に上から落ちて、少し跳ねて --coin-drop 秒で止まる。前の演出を待つあいだ（waiting）は、どれも始めの形で止めておく
  */
 .spill[data-pour] > .spill-pillar {
-  animation: spill-grow calc(var(--grow) * 1s) steps(var(--n), jump-end) calc(var(--at) * 1s) both;
+  animation: spill-grow calc(var(--grow) * 1s) steps(var(--n), jump-start) calc((var(--at) + var(--coin-fall)) * 1s)
+    both;
 }
 
 .spill[data-pour] > .spill-pillar::before {
-  --drop: 0.3;
   animation:
-    spill-drop-x calc(var(--drop) * 1s) linear calc(var(--at) * 1s) calc(var(--grow) / var(--drop)),
-    spill-drop-y calc(var(--drop) * 1s) var(--ease-fall) calc(var(--at) * 1s) calc(var(--grow) / var(--drop));
+    spill-drop-x calc(var(--coin-fall) * 1s) linear calc(var(--at) * 1s) var(--drops),
+    spill-drop-y calc(var(--coin-fall) * 1s) var(--ease-fall) calc(var(--at) * 1s) var(--drops);
 }
 
 .spill[data-pour] > .spill-coin {
@@ -2102,8 +2107,17 @@ button {
   animation: spill-spout calc(var(--seconds) * 1s + 0.6s) linear both;
 }
 
-.spill[data-pour="waiting"] > *,
-.spill[data-pour="waiting"] > *::before {
+/*
+ * 柱は1枚目が着くまで隠れている（visibility）ので、注いでいるあいだは、落ちる金貨はそれを受け継がずに見せる（落ちていないときは opacity で隠れている）。
+ * 待つあいだは受け継いで隠れたまま（--at が 0 の柱の金貨は、止めた形でも落ち始めの形で見えてしまう）
+ */
+.spill[data-pour="pouring"] > .spill-pillar::before {
+  visibility: visible;
+}
+
+/* 注ぐ動きの指定（animation の一括指定で play-state も running に戻す）と同じ強さにして、あとに書く */
+.spill[data-pour="waiting"] > :is(.spill-pillar, .spill-coin, .spill-spout),
+.spill[data-pour="waiting"] > .spill-pillar::before {
   animation-play-state: paused;
 }
 
@@ -2116,21 +2130,21 @@ button {
 
 @keyframes spill-drop-x {
   from {
-    translate: calc(-1 * var(--x) * var(--coin)) 0;
+    translate: calc(-1 * var(--x) * var(--coin)) -40%;
     opacity: 1;
   }
   to {
-    translate: 0 0;
+    translate: 0 -40%;
     opacity: 1;
   }
 }
 
 @keyframes spill-drop-y {
   from {
-    transform: translateY(calc(-1 * (var(--spill-height) + 0.5) * var(--coin)));
+    top: calc(100% - (var(--spill-height) + 0.5 - var(--y)) * var(--coin));
   }
   to {
-    transform: translateY(-40%);
+    top: 0;
   }
 }
 

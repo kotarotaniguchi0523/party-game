@@ -27,8 +27,9 @@ export function RoundResult(): JSX.Element {
   const fanfare = useAtomValue(atoms.fanfare);
   const myColor = useAtomValue(atoms.myColor);
   const level = HOARD[win?.tier ?? "none"];
-  // コインの雨が終わったら払い出す
-  const [rained, setRained] = useState(false);
+  // コインの雨が終わったら払い出す。結果の画面のまま次の曲の開示を受けたら（つなぎ直したとき）、その曲の雨をまた待つので、
+  // 雨が終わった曲を覚え、雨と受け皿は曲ごとに作り直す
+  const [rained, setRained] = useState<number | null>(null);
   return (
     <>
       <main className="screen result">
@@ -58,13 +59,14 @@ export function RoundResult(): JSX.Element {
         </CoinHoard>
         <ResultPlates deltas={result?.deltas ?? {}} />
         <CardGrid live={false} />
-        {win && fanfare && <CoinRain tier={win.tier} paid={win.paid} onSettled={() => setRained(true)} />}
+        {win && fanfare && <CoinRain key={round} tier={win.tier} paid={win.paid} onSettled={() => setRained(round)} />}
       </main>
       <CoinSpill
+        key={round}
         seed={`round-${round}-spill`}
         level={level}
         pour={Boolean(win && fanfare && win.tier !== "none")}
-        started={rained}
+        started={rained === round}
       />
     </>
   );

@@ -39,7 +39,7 @@ export function FinalResult(): JSX.Element {
         <Awards />
       </main>
       <CoinSpill seed="final-spill" level={level} pour={celebrate} started={celebrated} />
-      {/* 演出の層は受け皿より上に出す（.final は isolation で重なりを閉じるので、その外に置く） */}
+      {/* 演出の層は受け皿より上に出す（.final は isolation で重なりを閉じるので、その外に置く）。結果発表のコインの雨と同じく、上の帯よりも上に出る */}
       {celebrate && <Celebration won={myStanding?.rank === 1} onSettled={() => setCelebrated(true)} />}
     </>
   );
@@ -115,7 +115,8 @@ function Awards(): JSX.Element {
  * 最終結果の演出。最終結果に進んだのを受けたときに1回だけ流す（atoms.finale）。描き直しや、司会者のシートを開け閉めしても流し直さない。
  * 王冠が落ちてきて月桂冠が開く（CSS）のに合わせて、優勝チームのメンバーには光と紙吹雪とコインの雨、ほかのメンバーには少しの紙吹雪を降らせる。
  * どこかをタップしたら早送りし、王冠と月桂冠も止まった形にする。
- * 演出が終わったら（早送り、描けない、動きを減らす設定で流さないときも）`onSettled` を呼ぶ（開発の StrictMode では2回呼ぶことがある）。
+ * 演出が終わったら（早送り、画面を隠した、描けない、優勝の札がない、動きを減らす設定で流さないときも）`onSettled` を呼ぶ
+ * （開発の StrictMode では2回呼ぶことがある。受け皿は、画面を隠したときにも呼ばれるのを当てにして、積み終わった形にする）。
  * 画面を離れて片付けたときは呼ばない。
  */
 function Celebration({ won, onSettled }: { won: boolean; onSettled: () => void }) {

@@ -2,7 +2,7 @@
  * 結果の画面の下の受け皿（CoinSpill）を、本物のブラウザで流す。画面は撮らない。サーバーは偽物（e2e/fake-server.ts）。
  * 確かめるのは、前の演出（ラウンド結果はコインの雨、最終結果は紙吹雪）のあいだは山を隠して待ち、終わってから注ぎ始め、
  * タップで早送りすると積み終わった山がそのまま残ること。置き方と積む順は test/spill-layout.test.ts で確かめる。
- * 動きを減らす設定では注がないので、このファイルだけ動きを許す（ほかは e2e/playwright.config.ts で減らしている）。
+ * 動きを減らす設定では注がないので、このファイルでは動きを許す（e2e/playwright.config.ts は動きを減らし、要るファイルだけが許す）。
  */
 import type { Locator } from "@playwright/test";
 import { CODE, viewOf } from "../fake-server";
@@ -17,8 +17,22 @@ const running = async (spill: Locator) =>
       element.getAnimations({ subtree: true }).filter((animation) => animation.playState !== "finished").length,
   );
 
-/** 受け皿の柱。 */
-const pillarsOf = (spill: Locator) => spill.locator(".spill-pillar");
+/** 前の演出のあいだは、受け皿の山を隠して待つ（真ん中の、最初に積む柱も）。 */
+const expectWaiting = async (spill: Locator) => {
+  const pillars = spill.locator(".spill-pillar");
+  await expect(spill).toHaveAttribute("data-pour", "waiting");
+  await expect(pillars).not.toHaveCount(0);
+  await expect(pillars.filter({ visible: true })).toHaveCount(0);
+};
+
+/** どの柱も積み終わって見え、動きは残っていない。受け皿は画面の下の端に見えたまま。 */
+const expectStacked = async (spill: Locator) => {
+  const pillars = spill.locator(".spill-pillar");
+  await expect.poll(async () => running(spill)).toBe(0);
+  await expect(pillars.first()).toBeVisible();
+  await expect(pillars.filter({ visible: false })).toHaveCount(0);
+  await expect(spill).toBeInViewport();
+};
 
 test("ラウンド結果: コインの雨が終わってから受け皿に金貨を注ぎ、早送りすると積み終わった山が残る", async ({
   phone,
@@ -31,12 +45,9 @@ test("ラウンド結果: コインの雨が終わってから受け皿に金貨
   await server.push(viewOf(3, "revealed"));
   await expect(phone.room.effectCanvases).toHaveCount(1);
   const spill = phone.room.coinSpill;
-  const pillars = pillarsOf(spill);
 
-  // Assert: コインの雨のあいだは、受け皿の山を隠して待つ（真ん中の、最初に積む柱も）
-  await expect(spill).toHaveAttribute("data-pour", "waiting");
-  await expect(pillars).not.toHaveCount(0);
-  await expect(pillars.filter({ visible: true })).toHaveCount(0);
+  // Assert: コインの雨のあいだは、受け皿の山を隠して待つ
+  await expectWaiting(spill);
 
   // Act: コインの雨を早送りで終える（2回目のタップで終わる）
   await phone.room.tapScreen();
@@ -49,11 +60,8 @@ test("ラウンド結果: コインの雨が終わってから受け皿に金貨
   // Act: 注いでいるところを早送りする
   await phone.room.tapScreen();
 
-  // Assert: どの柱も積み終わって見え、動きは残っていない。受け皿は画面の下の端に見えたまま
-  await expect.poll(async () => running(spill)).toBe(0);
-  await expect(pillars.first()).toBeVisible();
-  await expect(pillars.filter({ visible: false })).toHaveCount(0);
-  await expect(spill).toBeInViewport();
+  // Assert: 積み終わった山が、画面の下の端に残る
+  await expectStacked(spill);
 });
 
 test("最終結果: 紙吹雪が終わってから受け皿に金貨を注ぎ、早送りすると積み終わった山が残る", async ({
@@ -68,12 +76,9 @@ test("最終結果: 紙吹雪が終わってから受け皿に金貨を注ぎ、
   await expect(phone.room.winnerCoins).toBeVisible();
   await expect(phone.room.effectCanvases).toHaveCount(1);
   const spill = phone.room.coinSpill;
-  const pillars = pillarsOf(spill);
 
-  // Assert: 紙吹雪のあいだは、受け皿の山を隠して待つ（真ん中の、最初に積む柱も）
-  await expect(spill).toHaveAttribute("data-pour", "waiting");
-  await expect(pillars).not.toHaveCount(0);
-  await expect(pillars.filter({ visible: true })).toHaveCount(0);
+  // Assert: 紙吹雪のあいだは、受け皿の山を隠して待つ
+  await expectWaiting(spill);
 
   // Act: 紙吹雪を早送りで終え、続けて注いでいるところも早送りする
   await phone.room.tapScreen();
@@ -81,9 +86,6 @@ test("最終結果: 紙吹雪が終わってから受け皿に金貨を注ぎ、
   await expect(spill).toHaveAttribute("data-pour", "pouring");
   await phone.room.tapScreen();
 
-  // Assert: どの柱も積み終わって見え、動きは残っていない
-  await expect.poll(async () => running(spill)).toBe(0);
-  await expect(pillars.first()).toBeVisible();
-  await expect(pillars.filter({ visible: false })).toHaveCount(0);
-  await expect(spill).toBeInViewport();
+  // Assert: 積み終わった山が、画面の下の端に残る
+  await expectStacked(spill);
 });
