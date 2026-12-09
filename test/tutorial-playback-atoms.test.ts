@@ -29,16 +29,17 @@ describe("再生の atom", () => {
     expect(store.get(atoms.playback)).toEqual(reducePlayback(start, { type: "go", step: 2, now: start.since + 10 }));
   });
 
-  it("測り直すと、最初のコマをその時刻から、頭から見せ直さずに（run はそのまま）始める", () => {
+  it("測り直すと、いまのコマをその時刻から測り、頭から見せ直さない（コマも run もそのまま）", () => {
     // Arrange
     const store = createStore();
-    const start = store.get(atoms.playback);
-    store.set(atoms.playback, { type: "hold", hold: "user", now: start.since + 5 });
+    const { since } = store.get(atoms.playback);
+    store.set(atoms.playback, { type: "go", step: 1, now: since + 5 });
+    const shown = store.get(atoms.playback);
 
     // Act
-    store.set(atoms.startPlaybackAt, start.since + 300);
+    store.set(atoms.startPlaybackAt, since + 300);
 
     // Assert
-    expect(store.get(atoms.playback)).toEqual({ ...start, since: start.since + 300 });
+    expect(store.get(atoms.playback)).toEqual({ ...shown, since: since + 300 });
   });
 });
