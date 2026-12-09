@@ -1,12 +1,25 @@
 import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
-import { useState, useTransition } from "react";
+import { Suspense, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import type { SyntheticEvent } from "react";
 import { Button, Disclosure, DisclosurePanel, Form, Heading, Input, Label, TextField } from "react-aria-components";
 import * as v from "valibot";
+import { unlockAudio } from "../client/effects/sound";
 import { RoomCodeParamSchema, typeRoomCode } from "../client/room-url";
+import { tutorialSeen } from "../client/tutorial";
 import { ButtonLink } from "../components/ButtonLink";
 import { Hoard, Sparkles, StageDressing } from "../components/Dressing";
 import { EDGE_HOARD, TOP_HOARD } from "../components/hoards";
+import { lazyTutorial } from "../components/lazy-tutorial";
 import { CHIPS } from "../shared/rules";
+
+/**
+ * トップを触った（押す、打つ、選ぶ。スクロールは除く）。読み込みを待つあいだに触っていたら、ページを読み込み直すまで
+ * 遊び方のアニメを自動で開かない（している途中で画面を奪わない。トップを離れて戻っても出さない。次の訪問でまた出す）。
+ * 遊び方のアニメ（ポータルで body に出る）の中の操作は、React では main を通るが、トップを触ったことにしない。
+ */
+function touched(event: SyntheticEvent<HTMLElement>): void {
+  if (event.target instanceof Node && event.currentTarget.contains(event.target)) tutorialSeen.skipThisPage();
+}
 
 // ビルド時に事前生成する（tanstackStart の prerender）
 export const Route = createFileRoute("/")({
@@ -21,8 +34,46 @@ function Home() {
   // 部屋番号のルームをのぞいて（/room/$code の loader）画面が出るまで、参加するボタンを待たせる
   const [entering, startEntering] = useTransition();
   const room = v.safeParse(RoomCodeParamSchema, code);
+  const typeCode = (input: string) => {
+    const { value, preload } = typeRoomCode(code, input);
+    setCode(value);
+    // 4桁そろったら、そのルームの loader（参加証を読むか、ルームをのぞくだけ）を先に流し、参加するで待つ時間を減らす
+    if (preload) void router.preloadRoute({ to: "/room/$code", params: { code: preload } });
+    return value;
+  };
+  const codeInput = useRef<HTMLInputElement>(null);
+  // 動き出す前（事前生成した HTML のうち）に打った部屋番号は、React が入力欄にそのまま残すが、code には入っていない
+  // （参加するが押せないまま、番号だけが見える）。動き出したときに欄の中身を拾い、打ったのと同じに扱う。
+  // 数字でない文字は code に入らず、React も欄を書き直さないので、拾った番号に欄をそろえる
+  const pickUpTyped = useEffectEvent(() => {
+    const input = codeInput.current;
+    if (!input || input.value === code) return;
+    // 打ったのは触ったこと。欄から指を離していても、遊び方のアニメを番号の上に出さない
+    tutorialSeen.skipThisPage();
+    input.value = typeCode(input.value);
+  });
+  // 遊び方のアニメは、初めての訪問で自動で開き、遊び方の「アニメで見る」で開き直せる。事前生成した HTML には出さない
+  const firstVisit = useSyncExternalStore(
+    tutorialSeen.subscribe,
+    () => !tutorialSeen.hasSeen(),
+    () => false,
+  );
+  const [replay, setReplay] = useState(false);
+  const [opening, startOpening] = useTransition();
+  const [tutorial, setTutorial] = useState(lazyTutorial);
+  // 「アニメで見る」で開こうとして、遊び方のアニメを読めなかった。ボタンの下に知らせ、押し直したら消す。
+  // 押し直しても、ブラウザは読めなかった JS を覚えていて読み直さないことがあるので、知らせでは読み込み直しを勧める
+  const [unavailable, setUnavailable] = useState(false);
+  const { View: Tutorial } = tutorial;
+  const main = useRef<HTMLElement>(null);
+  // 事前生成した HTML のうちに入力欄などを触っていたら（動き出す前なので touched は聞いていない）、触ったことにする
+  useEffect(() => {
+    const { activeElement } = document;
+    if (activeElement !== main.current && main.current?.contains(activeElement)) tutorialSeen.skipThisPage();
+    pickUpTyped();
+  }, []);
   return (
-    <main className="page">
+    <main ref={main} className="page" onClickCapture={touched} onKeyDownCapture={touched} onFocusCapture={touched}>
       <header className="hero">
         <StageDressing chandelier />
         <Sparkles />
@@ -60,14 +111,11 @@ function Home() {
             className="field"
             value={code}
             onChange={(input) => {
-              const { value, preload } = typeRoomCode(code, input);
-              setCode(value);
-              // 4桁そろったら、そのルームの loader（参加証を読むか、ルームをのぞくだけ）を先に流し、参加するで待つ時間を減らす
-              if (preload) void router.preloadRoute({ to: "/room/$code", params: { code: preload } });
+              typeCode(input);
             }}
           >
             <Label>部屋番号で参加</Label>
-            <Input inputMode="numeric" autoComplete="off" placeholder="4桁の番号" />
+            <Input ref={codeInput} inputMode="numeric" autoComplete="off" placeholder="4桁の番号" />
           </TextField>
           <Button type="submit" className="button glossy blue" isDisabled={!room.success} isPending={entering}>
             {entering ? "確かめています…" : "参加する"}
@@ -81,6 +129,28 @@ function Home() {
           </Button>
         </Heading>
         <DisclosurePanel className="rules-panel">
+          <Button
+            className="button small plain rules-anime"
+            isPending={opening}
+            onPress={() => {
+              unlockAudio();
+              // 前の知らせはすぐ消す（また読めなかったら、出し直して読み上げる）
+              setUnavailable(false);
+              // 開くのを Transition にして、アニメを読み込むあいだはトップをそのまま見せ、このボタンを待たせる
+              startOpening(() => {
+                // 裏で読めなかった部品は、出すと読めなかったと知らせるだけなので、押したここで読み直す
+                if (tutorial.failed()) setTutorial(lazyTutorial());
+                setReplay(true);
+              });
+            }}
+          >
+            アニメで見る
+          </Button>
+          {unavailable && (
+            <p className="form-error" role="alert">
+              アニメを読み込めませんでした。通信を確かめて、ページを読み込み直してください。
+            </p>
+          )}
           <ol>
             <li>カラオケで曲を流して、みんなで聞きます（歌いません）。</li>
             <li>司会者が曲名を出すと、ワードのカードとオッズ（×3.5 など）が出ます。</li>
@@ -97,6 +167,26 @@ function Home() {
           </p>
         </DisclosurePanel>
       </Disclosure>
+      {/* 境界はいつも置いておく（Transition で開くと、読み込むあいだ空の fallback に替えずに待つ） */}
+      <Suspense>
+        {(firstVisit || replay) && (
+          <Tutorial
+            audible={replay}
+            onClose={() => {
+              tutorialSeen.markSeen();
+              setReplay(false);
+            }}
+            onUnavailable={() => {
+              // 読めなかったら、ページを読み込み直すまで自動では開かない（開き直すたびに読みに行かない）
+              tutorialSeen.skipThisPage();
+              // 知らせるのは「アニメで見る」を押したときだけ（自動で開けなかったのは、黙ってやめる）
+              setUnavailable(replay);
+              setReplay(false);
+              setTutorial(lazyTutorial());
+            }}
+          />
+        )}
+      </Suspense>
     </main>
   );
 }

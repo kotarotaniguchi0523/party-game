@@ -53,7 +53,7 @@ export type RoomService = {
   create: (settings: Settings, requestId: string) => boolean;
   peek: () => RoomPeek | null;
   /** 参加する。保存できなければ投げる（サーバー関数は 500 を返す）。 */
-  join: (input: { nickname: string; teamId: string }, requestId: string) => JoinRoomResult;
+  join: (input: { nickname: string; teamId: string | null }, requestId: string) => JoinRoomResult;
 };
 
 /**
@@ -298,7 +298,7 @@ export function createRoomService(ports: RoomPorts): RoomService {
       return live?.core.peek() ?? null;
     },
 
-    join(input: { nickname: string; teamId: string }, requestId: string): JoinRoomResult {
+    join(input: { nickname: string; teamId: string | null }, requestId: string): JoinRoomResult {
       if (live === null) return { error: "notFound" };
       const result = live.core.join(input);
       if ("error" in result) return result;

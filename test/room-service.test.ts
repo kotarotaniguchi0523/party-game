@@ -73,11 +73,12 @@ function seat(room: Setup, nickname: string, teamId: string): { peer: FakePeer; 
   return { peer, pass: result.pass };
 }
 
-/** アリスとボブが入ったロビー。 */
+/** アリス（司会者）とボブが入ったロビー。 */
 function lobby() {
   const room = created();
   const alice = seat(room, "アリス", "t1");
   const bob = seat(room, "ボブ", "t2");
+  room.service.message(alice.peer, JSON.stringify({ type: "host.claim", takeover: false }));
   return { ...room, alice, bob };
 }
 
@@ -683,9 +684,9 @@ describe("メッセージ（message）", () => {
     { name: "文字でない", raw: new ArrayBuffer(4) },
     { name: "メッセージの形でない", raw: JSON.stringify({ type: "bet.place" }) },
   ])("形の合わないメッセージは捨て、枠は使う: $name", ({ raw }) => {
-    // Arrange
+    // Arrange: まだ何も送っていないボブの端末
     const room = lobby();
-    const { peer } = room.alice;
+    const { peer } = room.bob;
     room.clock.now += 1;
 
     // Act
@@ -966,6 +967,7 @@ describe("アラーム", () => {
     const room = woke("終了");
     const peer = room.outbox.attach();
     room.service.connect(peer, savedPass.alice, "req-connect");
+    say(room, peer, { type: "host.claim", takeover: false });
     go(room, peer, { kind: "close" });
     const closedAt = room.clock.now;
 

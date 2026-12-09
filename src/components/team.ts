@@ -10,3 +10,10 @@ export const formatCoins = (coins: number): string => NUMBER.format(coins);
 const SIGNED = new Intl.NumberFormat(undefined, { signDisplay: "exceptZero" });
 /** 増減した枚数（3桁ごとの区切りと、0 でなければ符号）。 */
 export const formatDelta = (delta: number): string => SIGNED.format(delta);
+
+/** チームを選ぶ欄で「どのチームにも入らない（司会だけ）」を表す値。チームの ID（t1 など）には使わない文字にする。 */
+export const NO_TEAM = "-";
+/** チームを選ぶ欄の値から、送るチームの ID（どのチームにも入らなければ null）。 */
+export const teamIdOf = (choice: string): string | null => (choice === NO_TEAM ? null : choice);
+/** チームの ID（どのチームにも入っていなければ null）から、チームを選ぶ欄の値。`teamIdOf` の逆。 */
+export const choiceOf = (teamId: string | null): string => teamId ?? NO_TEAM;

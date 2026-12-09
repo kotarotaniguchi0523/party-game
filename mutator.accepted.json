@@ -31,6 +31,10 @@
     "reason": "自分がメンバーにいないときの、どのチームの ID とも重ならない値が変わるだけ（同じ動き）",
     "where": "src/client/atoms.ts:348:33 \"\" -> \"Stryker was here!\""
   },
+  "1cp6qbu410w": {
+    "reason": "NO_TEAM はチームを選ぶ欄だけで使う目印で、チームの ID（t1 など）と重ならない文字なら何でもよい。空の文字にしても選ぶ欄と送る値は同じ（同じ動き）",
+    "where": "src/components/team.ts:15:24 \"-\" -> \"\""
+  },
   "1d5temsqu3d": {
     "reason": "u フラグを外しても、ASCII だけの式（サロゲートペアや \\p{} を使わない）は同じ文字に当たる。u は lint（require-unicode-regexp）で付けている",
     "where": "src/shared/report.ts:71:72 /^[\\w.-]+$/u -> /^[\\w.-]+$/"
@@ -110,10 +114,6 @@
   "1vlu3ai0joj": {
     "reason": "決めていない見た目: 決まった形の山に手で置いた金貨の傾きと高さ（立てかけた金貨の傾きの向き、寝た金貨とチップの沈み）。置くものの種類と数、key、足もとの高さ、チップの傾きの順は test/coin-layout.test.ts で確かめる",
     "where": "src/components/hoards.ts:48:30 -0.1 -> +0.1"
-  },
-  "1wd25ibtpld": {
-    "reason": "合言葉（tokens）は参加のとき、版番号はルームの局面か歌手が変わったときだけ変わり、どちらも room も変わるので書く必要（isDirty）は同じ（同じ動き）",
-    "where": "src/server/room/usecase/commands.ts:79:3 state.version !== written.version -> false"
   },
   "1wjmz286u0r": {
     "reason": "u フラグを外しても、ASCII だけの式（サロゲートペアや \\p{} を使わない）は同じ文字に当たる。u は lint（require-unicode-regexp）で付けている",
@@ -227,6 +227,10 @@
     "reason": "u フラグを外しても、ASCII だけの式（サロゲートペアや \\p{} を使わない）は同じ文字に当たる。u は lint（require-unicode-regexp）で付けている",
     "where": "src/client/report.ts:105:19 /(?:chrome|moz|safari|safari-web)-extension:\\/\\//u -> /(?:chrome|moz|safari|safari-web)-extension:\\/\\//"
   },
+  "2e86ho1k9f0": {
+    "reason": "合言葉（tokens）は参加のときだけ変わり、参加はメンバーを足すので room も変わる。tokens の比べを外しても書く必要（isDirty）は同じ（同じ動き）",
+    "where": "src/server/room/usecase/commands.ts:81:3 state.tokens !== written.tokens -> false"
+  },
   "2ep39lfq1hp": {
     "reason": "valibot の brand の名前は型だけのもので、実行時の値は変わらない",
     "where": "src/client/room-url.ts:9:67 \"RoomCode\" -> \"\""
@@ -242,6 +246,10 @@
   "4m2ylonv3b": {
     "reason": "行き先を出すための試しのチップ。行き先は列の位置だけを使い、操作番号（揺らぎの種）と返事待ちかは列の位置を変えない（同じ動き）",
     "where": "src/client/chip-layout.ts:321:65 true -> false"
+  },
+  "533duhxdmi": {
+    "reason": "見た印は有るか無いかだけを読む（hasSeen は値を見ない）ので、置く値が空の文字でも同じ動き",
+    "where": "src/client/tutorial.ts:150:35 \"1\" -> \"\""
   },
   "5b3grrws7t": {
     "reason": "メッセージの処理の中で投げうるのは、保存したあとの配信（端末へ送る）だけで、そのとき覚えている状態は保存してある状態と同じ。読み直しても同じ状態になる（同じ動き）。読み直しは、保存の前に投げるようになったときの守り",
@@ -306,10 +314,6 @@
   "sevulok4xp": {
     "reason": "Float32Array の範囲の外に書いても何も起きず、読む列は x を 8〜幅-8 に収めたあとの 1〜幅/10 だけ（0 番と、いちばん右の列は読まない）。範囲の確かめを外しても、ゆるめても、山は同じ（同じ動き）",
     "where": "src/client/effects/hit.ts:171:11 column + offset >= 0 && column + offset < heap.length -> (column + offset >= 0 || column + offset < heap.length)"
-  },
-  "u478u4wjc7": {
-    "reason": "届かない守り: 機械が受け付けた賭けは、受け付けたあとの台帳に必ずある（置いたチップか取り消しの記録）。届いたら壊れているので投げる、その文の中身",
-    "where": "src/server/room/usecase/commands.ts:196:34 `accepted bet is missing: ${message.opId}` -> ``"
   },
   "u8wmii8mby": {
     "reason": "ASCII だけの正規表現なので、u フラグを外しても当てはまる文字列は同じ（同じ動き）",

@@ -12,6 +12,7 @@ import { captureConsole } from "./fakes";
 import {
   admin,
   bettingRoom,
+  claimHost,
   createRoom,
   joinAs,
   lobbyRoom,
@@ -54,6 +55,13 @@ const after =
 function finishedRoom(): Seated {
   const room = startedRoom();
   room.go({ kind: "end" });
+  return room;
+}
+
+/** ボブが司会者を代わったロビー（断った操作のログはボブが送る）。 */
+function bobHosts(): Seated {
+  const room = lobbyRoom();
+  claimHost(room.core, room.bob);
   return room;
 }
 
@@ -361,15 +369,27 @@ describe("断ったメッセージのログ（検証の debug だけ）", () => 
     },
     {
       name: "古い版の司会者の操作",
-      arrange: () => lobbyRoom(),
+      arrange: bobHosts,
       message: () => ({ type: "admin", expectedVersion: 99, action: { kind: "startGame" } }),
       fields: { type: "admin", action: "startGame", reason: "stale" },
     },
     {
       name: "今はできない司会者の操作",
-      arrange: () => lobbyRoom(),
+      arrange: bobHosts,
       message: (room) => admin(room.core, { kind: "reveal" }),
       fields: { type: "admin", action: "reveal", reason: "invalid" },
+    },
+    {
+      name: "司会者でない人の操作",
+      arrange: () => lobbyRoom(),
+      message: (room) => admin(room.core, { kind: "addTeam" }),
+      fields: { type: "admin", action: "addTeam", reason: "notHost" },
+    },
+    {
+      name: "ほかの人が司会者のときに司会者モードをオンにする",
+      arrange: () => lobbyRoom(),
+      message: () => ({ type: "host.claim", takeover: false }),
+      fields: { type: "host.claim", reason: "busy" },
     },
     {
       name: "ないチームへの移動",
@@ -394,7 +414,7 @@ describe("断ったメッセージのログ（検証の debug だけ）", () => 
     { name: "受け付けた賭け", arrange: () => bettingRoom(), message: () => place("op1", "a-summer", 10) },
     {
       name: "受け付けた司会者の操作",
-      arrange: () => lobbyRoom(),
+      arrange: bobHosts,
       message: (room) => admin(room.core, { kind: "addTeam" }),
     },
     { name: "名前の変更", arrange: () => lobbyRoom(), message: () => ({ type: "member.update", nickname: "ボビー" }) },
@@ -452,6 +472,7 @@ describe("ログに入れないもの", () => {
     const host = seat("ひみつのホスト", "t1");
     const guest = seat("ないしょのゲスト", "t2");
     const steps: [string, () => ClientMessage][] = [
+      [host, () => ({ type: "host.claim", takeover: false })],
       [host, () => admin(core, { kind: "demoStart" })],
       [guest, () => place("d1", "a-summer", 10)],
       [host, () => admin(core, { kind: "demoEnd" })],

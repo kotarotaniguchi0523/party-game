@@ -4,9 +4,11 @@ import { boardOf, datasetOf, songOf } from "../../../shared/dataset";
 import type { Dataset, Song, Word } from "../../../shared/dataset";
 import { settleRound } from "../../../shared/payout";
 import {
+  canRemoveLastTeam,
   CHIPS,
   DEFAULT_TEAM_COUNT,
   GRACE_MS,
+  hasPlayers,
   MAX_MEMBERS,
   MAX_TEAMS,
   RESCUE_COINS,
@@ -47,8 +49,9 @@ const aborted = (context: RoomContext) => ({ coins: refund(context), ...noBets, 
 /** 選んだ歌手のその曲を、まだ開示していない。 */
 const unplayed = (context: RoomContext, songId: string) =>
   !context.rounds.some((r) => r.artistId === context.artistId && r.songId === songId);
-/** そのチームがルームにない。 */
-const unknownTeam = (context: RoomContext, teamId: string) => !context.teams.some((t) => t.id === teamId);
+/** そのチームがルームにない。null（どのチームにも入らない）はいつでも選べる。 */
+const unknownTeam = (context: RoomContext, teamId: string | null) =>
+  teamId !== null && !context.teams.some((t) => t.id === teamId);
 
 /** 参加を断る理由。人数の上限（`full`）と、ないチーム（`invalid`）。 */
 const joinRejections = { ...betRejections, full: types<undefined>() };
@@ -89,13 +92,14 @@ export function createRoomMachine(datasets: readonly Dataset[]) {
       context: RoomContextSchema,
       tags: types<"demoAllowed">(),
       events: {
-        join: types<{ memberId: string; nickname: string; teamId: string }>(),
-        "member.update": types<{ memberId: string; nickname?: string; teamId?: string }>(),
+        join: types<{ memberId: string; nickname: string; teamId: string | null }>(),
+        "member.update": types<{ memberId: string; nickname?: string; teamId?: string | null }>(),
         "bet.place": PlaceEventSchema,
         "bet.undo": UndoEventSchema,
         deadline: types<{ now: number }>(),
         updateSettings: v.object({ settings: v.partial(SettingsSchema) }),
         addTeam: types<{}>(),
+        removeTeam: types<{}>(),
         startGame: types<{}>(),
         changeArtist: types<{ artistId: string }>(),
         showTitle: types<{ songId: string }>(),
@@ -156,7 +160,8 @@ export function createRoomMachine(datasets: readonly Dataset[]) {
           "member.update": ({ context, event }) => {
             const self = context.members.find((member) => member.id === event.memberId);
             if (self === undefined) return;
-            const teamId = event.teamId ?? self.teamId;
+            // teamId がない（undefined）ときはそのまま。null はどのチームにも入らない
+            const teamId = event.teamId === undefined ? self.teamId : event.teamId;
             if (unknownTeam(context, teamId)) return;
             const others = context.members.filter((member) => member !== self);
             const member = { ...self, teamId, nickname: uniqueName(others, teamId, event.nickname ?? self.nickname) };
@@ -170,8 +175,14 @@ export function createRoomMachine(datasets: readonly Dataset[]) {
             if (context.teams.length >= MAX_TEAMS) return;
             return { context: { teams: [...context.teams, team(context.teams.length)] } };
           },
+          // 減らすのは最後のチームだけで、誰も入っていないときだけ（入っている人のチームを勝手に変えない）
+          removeTeam: ({ context }) => {
+            if (!canRemoveLastTeam(context)) return;
+            return { context: { teams: context.teams.slice(0, -1) } };
+          },
+          // チームに入っている人が1人もいなければ始めない（司会だけの人では遊べない）
           startGame: ({ context }) => {
-            if (context.members.length === 0) return;
+            if (!hasPlayers(context.members)) return;
             return {
               target: "waiting",
               context: {

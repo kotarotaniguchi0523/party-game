@@ -24,7 +24,7 @@
     "knip": "knip",
     "test:mutation": "mutator --since main",
     "test:mutation:all": "mutator",
-    "gaps": "oracle-gaps --package . --config vitest.oracle.config.ts --source src/server/room/domain/ledger.ts,src/server/room/domain/room.ts,src/server/room/workflow/events.ts,src/server/room/workflow/room-machine.ts,src/server/room/workflow/demo-machine.ts,src/server/room/workflow/drive.ts,src/server/room/usecase/commands.ts,src/server/room/usecase/view.ts,src/server/room/usecase/saved.ts,src/server/room/service/room-core.ts,src/client/chip-layout.ts,src/client/coin-layout.ts"
+    "gaps": "oracle-gaps --package . --config vitest.oracle.config.ts --source src/server/room/domain/ledger.ts,src/server/room/domain/room.ts,src/server/room/workflow/events.ts,src/server/room/workflow/room-machine.ts,src/server/room/workflow/demo-machine.ts,src/server/room/workflow/drive.ts,src/server/room/usecase/commands.ts,src/server/room/usecase/view.ts,src/server/room/usecase/saved.ts,src/server/room/service/room-core.ts,src/server/room/service/stored.ts,src/client/chip-layout.ts,src/client/coin-layout.ts,src/client/spill-layout.ts,src/client/tutorial.ts,src/shared/rules.ts"
   },
   "dependencies": {
     "@tanstack/react-router": "^1.170.46",
@@ -45,7 +45,7 @@
     "@cloudflare/vitest-plugin": "^1.10.3",
     "@mizchi/mutator": "0.5.7",
     "@playwright/test": "1.63.0",
-    "@tanstack/eslint-plugin-router": "1.162.0",
+    "@tanstack/eslint-plugin-router": "1.163.0",
     "@tanstack/oracles": "^0.0.1",
     "@types/node": "^24.19.4",
     "@types/react": "^19.3.3",

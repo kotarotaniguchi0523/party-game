@@ -1,5 +1,5 @@
 import { useServerFn } from "@tanstack/react-start";
-import { useState, useTransition } from "react";
+import { startTransition, useActionState, useState, useTransition } from "react";
 import type { JSX, ReactNode } from "react";
 import { Button, Form, Label, RadioGroup } from "react-aria-components";
 import * as v from "valibot";
@@ -8,7 +8,8 @@ import type { JoinRoomResult, Pass, RoomPeek } from "../shared/protocol";
 import { NicknameSchema } from "../shared/rules";
 import { joinRoom } from "../server/rooms.functions";
 import { ButtonLink } from "./ButtonLink";
-import { NicknameField, TeamRadio } from "./MemberFields";
+import { NicknameField, NoTeamRadio, TeamRadio } from "./MemberFields";
+import { NO_TEAM, teamIdOf } from "./team";
 
 /** 参加できなかった理由ごとの文言。 */
 const JOIN_ERROR: Record<Extract<JoinRoomResult, { error: string }>["error"], string> = {
@@ -70,10 +71,29 @@ export function Retry({ onRetry, children }: { onRetry: () => Promise<void>; chi
 function Fields({ code, room, onJoined, onRefresh }: Props) {
   const join = useServerFn(joinRoom);
   const [nickname, setNickname] = useState("");
-  const [teamId, setTeamId] = useState<string | null>(null);
-  const [joining, startJoining] = useTransition();
-  const [error, setError] = useState<string | null>(null);
-  const ready = v.is(NicknameSchema, nickname) && teamId !== null;
+  // 選んだチームの ID か NO_TEAM（どのチームにも入らない）。まだ選んでいなければ null
+  const [chosen, setChosen] = useState<string | null>(null);
+  // 選んだあとに司会者がそのチームを減らしていたら（のぞき直して消えていたら）、選び直してもらう
+  const choice = chosen === NO_TEAM || room.teams.some((team) => team.id === chosen) ? chosen : null;
+  // 参加の Action。ルームの画面に切り替わるまで（断られたら、のぞき直すまで）`joining` で待たせ、断られたわけを返す
+  const [error, submit, joining] = useActionState(
+    async (_previous: string | null, input: { nickname: string; teamId: string | null }): Promise<string | null> => {
+      try {
+        const result = await join({ data: { code, ...input } });
+        if (!("error" in result)) {
+          await onJoined(result.pass);
+          return null;
+        }
+        // 断られたのは、のぞいたときから様子が変わったため。チームと局面を取り直す
+        await onRefresh();
+        return JOIN_ERROR[result.error];
+      } catch {
+        return "つながりませんでした。もう一度押してください";
+      }
+    },
+    null,
+  );
+  const ready = v.is(NicknameSchema, nickname) && choice !== null;
   return (
     <Form
       className="join-form"
@@ -82,34 +102,21 @@ function Fields({ code, room, onJoined, onRefresh }: Props) {
         if (!ready || joining) return;
         // iPhone は最初のタップまで音が出ないので、参加のタップで音を有効にする
         unlockAudio();
-        // ルームの画面に切り替わるまで（断られたら、のぞき直すまで）ボタンを待たせる
-        startJoining(async () => {
-          setError(null);
-          try {
-            const result = await join({ data: { code, nickname, teamId } });
-            if ("error" in result) {
-              setError(JOIN_ERROR[result.error]);
-              // 断られたのは、のぞいたときから様子が変わったため。チームと局面を取り直す
-              await onRefresh();
-            } else {
-              await onJoined(result.pass);
-            }
-          } catch {
-            setError("つながりませんでした。もう一度押してください");
-          }
-        });
+        startTransition(() => submit({ nickname, teamId: teamIdOf(choice) }));
       }}
     >
       <NicknameField value={nickname} onChange={setNickname} placeholder="例: たろう" />
-      <RadioGroup className="picker" value={teamId} onChange={setTeamId} isRequired>
+      <RadioGroup className="picker" value={choice} onChange={setChosen} isRequired>
         <Label>チームを選ぶ</Label>
         {room.teams.map((team, index) => (
           <TeamRadio key={team.id} team={team} color={index}>
             <small>{team.memberCount}人</small>
           </TeamRadio>
         ))}
+        <NoTeamRadio />
       </RadioGroup>
-      {error && (
+      {/* 押し直したら、返事が届くまで前のわけは消しておく（同じわけで断られても、出し直して読み上げる） */}
+      {error && !joining && (
         <p className="form-error" role="alert">
           {error}
         </p>

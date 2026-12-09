@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
+import { onTap } from "../src/client/dom";
 import { bindEffect, runEffect } from "../src/client/effects/runner";
 import type { Scene } from "../src/client/effects/runner";
 import type { Problem } from "../src/client/report";
 import { stageChange } from "../src/client/transition";
-import { FakePage, FakeScene, withPage } from "./fakes";
+import { FakePage, FakeScene, PRIMARY, withPage } from "./fakes";
 
 /** 読み込みが済む（または失敗する）までの非同期を流し切る。 */
 const flush = async () =>
@@ -335,6 +336,61 @@ describe("演出を画面につなぐ（effects/runner.ts の bindEffect）", ()
     expect(effect.state).toBe("finishing");
   });
 
+  it.for([
+    ["スクロール（指を置いて動かすと、取り消しが来る）", (page: FakePage) => page.scroll()],
+    [
+      "指を置いてから大きく動かして離す",
+      (page: FakePage) => {
+        page.fire("pointerdown", { ...PRIMARY, clientX: 10, clientY: 400 });
+        page.fire("pointerup", { ...PRIMARY, clientX: 10, clientY: 300 });
+      },
+    ],
+    [
+      "右クリック",
+      (page: FakePage) => {
+        page.fire("pointerdown", { ...PRIMARY, button: 2, clientX: 10, clientY: 400 });
+        page.fire("pointerup", { ...PRIMARY, button: 2, clientX: 10, clientY: 400 });
+      },
+    ],
+    [
+      "1本目の指を置いたまま、2本目の指を置いて離す",
+      (page: FakePage) => {
+        page.fire("pointerdown", { ...PRIMARY, clientX: 10, clientY: 400 });
+        page.fire("pointerdown", { pointerId: 2, isPrimary: false, button: 0, clientX: 12, clientY: 400 });
+        page.fire("pointerup", { pointerId: 2, isPrimary: false, button: 0, clientX: 12, clientY: 400 });
+      },
+    ],
+  ] as const)("%s では早送りしない", async ([, touch]) => {
+    // Arrange
+    const { effect } = await playing();
+    const page = new FakePage();
+
+    // Act
+    withPage(page, () => {
+      bindEffect(effect);
+      touch(page);
+    });
+
+    // Assert
+    expect(effect.state).toBe("playing");
+  });
+
+  it("つなぐ前に置いた指を、つないだあとで離しても早送りしない（前の演出を終わらせたタップ）", async () => {
+    // Arrange
+    const { effect } = await playing();
+    const page = new FakePage();
+
+    // Act
+    withPage(page, () => {
+      page.fire("pointerdown", { ...PRIMARY, clientX: 10, clientY: 400 });
+      bindEffect(effect);
+      page.fire("pointerup", { ...PRIMARY, clientX: 10, clientY: 400 });
+    });
+
+    // Assert
+    expect(effect.state).toBe("playing");
+  });
+
   it("画面を隠したら、終わりの形にして片付ける（戻っても続きを動かさない）", async () => {
     // Arrange
     const { scene, settled, effect } = await playing();
@@ -404,8 +460,8 @@ describe("演出を画面につなぐ（effects/runner.ts の bindEffect）", ()
       return [count, page.listening];
     });
 
-    // Assert
-    expect(during).toBe(2);
+    // Assert: タップは指を置く、離す、取り消すの3つ
+    expect(during).toBe(4);
     expect(after).toBe(0);
   });
 });
@@ -443,5 +499,52 @@ describe("局面の移り変わりの種類（transition.ts）", () => {
 
     // Assert
     expect(change).toBe(expected);
+  });
+});
+
+describe("画面のタップ（dom.ts の onTap）", () => {
+  /** 主な指を (10, 400) に置き、`dx` px 右へ動かして離す。 */
+  const drag = (page: FakePage, dx: number) => {
+    page.fire("pointerdown", { ...PRIMARY, clientX: 10, clientY: 400 });
+    page.fire("pointerup", { ...PRIMARY, clientX: 10 + dx, clientY: 400 });
+  };
+
+  it.for([
+    [15, 1],
+    [16, 0],
+  ] as const)("置いてから %i px 動かして離したら、%i 回タップとして呼ぶ", ([dx, expected]) => {
+    // Arrange
+    const page = new FakePage();
+    const taps = { count: 0 };
+
+    // Act
+    withPage(page, () => {
+      onTap(() => {
+        taps.count += 1;
+      });
+      drag(page, dx);
+    });
+
+    // Assert
+    expect(taps.count).toBe(expected);
+  });
+
+  it("2本目の指を置いたら、1本目の指をそのまま離してもタップにしない", () => {
+    // Arrange
+    const page = new FakePage();
+    const taps = { count: 0 };
+
+    // Act
+    withPage(page, () => {
+      onTap(() => {
+        taps.count += 1;
+      });
+      page.fire("pointerdown", { ...PRIMARY, clientX: 10, clientY: 400 });
+      page.fire("pointerdown", { pointerId: 2, isPrimary: false, button: 0, clientX: 80, clientY: 400 });
+      page.fire("pointerup", { ...PRIMARY, clientX: 10, clientY: 400 });
+    });
+
+    // Assert
+    expect(taps.count).toBe(0);
   });
 });

@@ -32,6 +32,7 @@ export function Board(): JSX.Element {
   const deadline = useAtomValue(atoms.deadline) ?? null;
   const result = useAtomValue(atoms.result);
   const canBet = useAtomValue(atoms.canBet);
+  const canUndo = useAtomValue(atoms.canUndo);
   const timeUp = useTimeUp(deadline);
 
   if (stage === "waiting") return <Waiting artist={table.dataset?.artist.name} />;
@@ -62,7 +63,7 @@ export function Board(): JSX.Element {
           </div>
         )}
       </main>
-      <ChipTray live={live} />
+      <ChipTray undoable={canUndo && !timeUp} />
     </>
   );
 }

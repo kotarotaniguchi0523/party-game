@@ -22,6 +22,8 @@ export type SavedRoom = {
   room: Persisted;
   demo: Persisted | null;
   tokens: Record<string, string>;
+  /** 司会者モードの人。足す前の保存にはないので、ないときは誰もいない（null）。 */
+  host?: string | null;
 };
 
 /**
@@ -46,12 +48,14 @@ export const SavedRoomSchema = v.object({
   room: persistedSchema("room", PhaseSchema, RoomContextSchema),
   demo: v.nullable(persistedSchema("demo", DemoPhaseSchema, LedgerSchema)),
   tokens: v.record(v.string(), v.string()),
+  host: v.optional(v.nullable(v.string())),
 });
 
 /** 保存する形にする。`datasets` はルームを作ったときのもの。 */
-export function toSaved({ room, demo, tokens, version }: RoomState, datasets: readonly Dataset[]): SavedRoom {
+export function toSaved({ room, demo, tokens, version, host }: RoomState, datasets: readonly Dataset[]): SavedRoom {
   return {
     version,
+    host,
     room: machineFor(datasets).getPersistedSnapshot(room),
     demo: demo && demoMachine.getPersistedSnapshot(demo),
     tokens,
@@ -67,5 +71,5 @@ export function fromSaved(datasets: readonly Dataset[], saved: SavedRoom): RoomS
   const room = restoreActor(machineFor(datasets), saved.room as Snapshot<unknown>).getSnapshot();
   const demo = saved.demo && restoreActor(demoMachine, saved.demo as Snapshot<unknown>).getSnapshot();
   const active = room.status === "active" && (demo === null || demo.status === "active");
-  return active ? { room, demo, tokens: saved.tokens, version: saved.version } : null;
+  return active ? { room, demo, tokens: saved.tokens, version: saved.version, host: saved.host ?? null } : null;
 }

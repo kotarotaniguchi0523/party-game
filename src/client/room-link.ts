@@ -107,17 +107,18 @@ export function linkRoom(memberId: string, { socket, after, clock, show, report 
     overdue = undefined;
   };
   const watch = () => {
-    const waiting = pinged || store.get(atoms.pendingOps).length > 0 || store.get(atoms.adminBusy);
+    const waiting = pinged || store.get(atoms.awaitingReply);
     if (waiting) {
       overdue ??= after(REPLY_MS, () => {
         overdue = undefined;
-        wake();
+        // 切れた知らせが来て、つなぎ直している途中なら PartySocket に任せる（途中のつなぎ直しを止めない）
+        if (store.get(atoms.connection) !== "reconnecting") wake();
       });
     } else {
       unset();
     }
   };
-  const unwatch = [store.sub(atoms.pendingOps, watch), store.sub(atoms.adminBusy, watch)];
+  const unwatch = store.sub(atoms.awaitingReply, watch);
 
   let failures = 0;
   // つながっていた端末が、前につながってから続けて切れた回数と、最初に切れた時刻
@@ -190,7 +191,7 @@ export function linkRoom(memberId: string, { socket, after, clock, show, report 
       watch();
     },
     stop: () => {
-      for (const stopOne of unwatch) stopOne();
+      unwatch();
       unset();
     },
   };
@@ -204,6 +205,7 @@ const SERVER_TYPES: Record<ServerMessage["type"], true> = {
   "bet.rejected": true,
   "admin.accepted": true,
   "admin.rejected": true,
+  "host.busy": true,
 };
 
 /**

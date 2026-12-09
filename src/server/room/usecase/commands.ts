@@ -18,7 +18,7 @@ import type { Settings } from "../../../shared/rules";
 import { doneOp } from "../domain/ledger";
 import type { BetRefusal } from "../domain/ledger";
 import { adminEvent, DURING_DEMO, startDemo, startRoom, stepDemo, stepRoom } from "../workflow/drive";
-import type { DemoAction, DemoSnapshot, RoomSnapshot } from "../workflow/drive";
+import type { DemoAction, DemoEvent, DemoSnapshot, RoomSnapshot } from "../workflow/drive";
 import { alarmAtOf, snapshotOf } from "./view";
 
 /** 送るメッセージと宛先（全員か、1人のメンバーの端末の全部）。 */
@@ -33,6 +33,8 @@ export type RoomState = {
   tokens: Readonly<Record<string, string>>;
   /** 司会者の操作の版番号（RoomView.version）。 */
   version: number;
+  /** いま司会者モードをオンにしているメンバー（ルームに1人だけ）。誰もいなければ null。 */
+  host: string | null;
 };
 
 /**
@@ -68,6 +70,7 @@ export const createRoom = (datasets: readonly Dataset[], init: { code: string; s
   demo: null,
   tokens: {},
   version: 0,
+  host: null,
 });
 
 /** 最後に書いた状態 `written` から変わったか。変わっていなければ書かなくてよい（書き込みは無料枠で数える）。 */
@@ -76,7 +79,8 @@ export const isDirty = (written: RoomState | null, state: RoomState): boolean =>
   state.room !== written.room ||
   state.demo !== written.demo ||
   state.tokens !== written.tokens ||
-  state.version !== written.version;
+  state.version !== written.version ||
+  state.host !== written.host;
 
 /**
  * 締切時刻 + 猶予を過ぎていれば締める（過ぎたかは機械が `now` で決める）。アラームからも呼び、操作はすべてこれを通ってから処理する。
@@ -114,13 +118,17 @@ function handle(state: RoomState, memberId: string, message: ClientMessage, ctx:
       return memberUpdate(state, memberId, message, ctx);
     case "admin":
       return admin(state, memberId, message.expectedVersion, message.action, ctx);
+    case "host.claim":
+      return claimHost(state, memberId, message.takeover, ctx);
+    case "host.release":
+      return releaseHost(state, memberId, ctx);
   }
 }
 
 /** 参加する。ニックネームは入口（サーバー関数の検査）で整えてある。 */
 export function join(
   state: RoomState,
-  input: { nickname: string; teamId: string },
+  input: { nickname: string; teamId: string | null },
   ctx: Ctx,
 ): (Decision & { pass: Pass }) | { error: "started" | "full" | "invalid" } {
   // 受け付けるかは ID によらない。断るときに ID を使わないよう、ID を作る前に確かめる
@@ -139,7 +147,7 @@ export function join(
 
 /**
  * 保存できなかった操作を、送った人にだけ断る。ほかの人にはまだ何も配っていない。
- * 却下の知らせは今あるものを使う（賭けは `invalid`、司会者の操作は `invalid`、名前とチームは今の状態で戻させる）。
+ * 却下の知らせは今あるものを使う（賭けは `invalid`、司会者の操作は `invalid`、名前とチームと司会者のオン・オフは今の状態で戻させる）。
  */
 export function refuse(state: RoomState, memberId: string, message: ClientMessage, ctx: Ctx): Outgoing[] {
   const to = { memberId };
@@ -147,10 +155,13 @@ export function refuse(state: RoomState, memberId: string, message: ClientMessag
     case "bet.place":
     case "bet.undo":
       return [{ to, message: rejected(message.opId, "invalid") }];
-    case "member.update":
-      return [{ to, message: snapshotOf(state, ctx) }];
     case "admin":
       return [{ to, message: adminRejected(state.version, "invalid") }];
+    // 名前とチーム、司会者のオン・オフは、今の状態で戻させる
+    case "member.update":
+    case "host.claim":
+    case "host.release":
+      return [{ to, message: snapshotOf(state, ctx) }];
   }
 }
 
@@ -177,7 +188,8 @@ function bet(
     const own = done.memberId === memberId;
     return reply(own ? applied(done.op, done.teamId, before.coins, inDemo) : rejected(message.opId, "invalid"));
   }
-  const event = { ...message, memberId, teamId };
+  const event = betEvent(message, memberId, teamId);
+  if (event === null) return reply(rejected(message.opId, "invalid"));
   // 機械が理由を付けて断ったら、その理由を返す
   const checked = demo ? demo.check(event) : room.check(event);
   // 賭けを断る理由は台帳の理由だけ（`full` は参加にしか付かない）
@@ -195,6 +207,19 @@ function bet(
     state: next,
     out: [{ to: "all", message: applied(accepted.op, accepted.teamId, after.coins, inDemo) }],
   };
+}
+
+/**
+ * 機械に渡す賭けの操作。どのチームにも入っていない人（司会だけの人）は置けない（null）。
+ * 取り消しはチームを見ないので、チームを抜ける前に置いたチップは外せる。
+ */
+function betEvent(
+  message: Extract<ClientMessage, { type: "bet.place" | "bet.undo" }>,
+  memberId: string,
+  teamId: string | null,
+): Extract<DemoEvent, { type: "bet.place" | "bet.undo" }> | null {
+  if (message.type === "bet.undo") return { ...message, memberId };
+  return teamId === null ? null : { ...message, memberId, teamId };
 }
 
 /** 名前とチームの変更。受け付けなかったら、送った端末に今の局面を返して表示を戻させる。 */
@@ -218,11 +243,34 @@ function admin(state: RoomState, memberId: string, expectedVersion: number, acti
     state,
     out: [{ to: { memberId }, message: adminRejected(state.version, reason) }],
   });
+  // 司会者はルームに1人だけ。いまの司会者でない人の操作は、版番号より先に断る
+  if (state.host !== memberId) return reject("notHost");
   if (expectedVersion !== state.version) return reject("stale");
   const next = adminStep(state, action, ctx);
   if (next === null) return reject("invalid");
   // 送った人が次の操作を送れるよう、結果の局面のあとに受け付けたことを返す
   return { state: next, out: [...broadcast(next, ctx), { to: { memberId }, message: { type: "admin.accepted" } }] };
+}
+
+/**
+ * 司会者モードをオンにする。誰もオンにしていないか、もう自分なら受け付ける。ほかの人がオンにしていれば、
+ * `takeover`（代わると確かめた）のときだけ代わり、そうでなければ送った人にだけ、いまの司会者を知らせる。
+ */
+function claimHost(state: RoomState, memberId: string, takeover: boolean, ctx: Ctx): Step {
+  const joined = state.room.context.members.some((member) => member.id === memberId);
+  if (!joined || state.host === memberId) return { state, out: [] };
+  if (state.host !== null && !takeover) {
+    return { state, out: [{ to: { memberId }, message: { type: "host.busy", hostId: state.host } }] };
+  }
+  const next = { ...state, host: memberId };
+  return { state: next, out: broadcast(next, ctx) };
+}
+
+/** 司会者モードをオフにする。自分がオンにしているときだけ。 */
+function releaseHost(state: RoomState, memberId: string, ctx: Ctx): Step {
+  if (state.host !== memberId) return { state, out: [] };
+  const next = { ...state, host: null };
+  return { state: next, out: broadcast(next, ctx) };
 }
 
 /** 司会者の操作を通した次の状態。受け付けなければ null。 */

@@ -34,7 +34,7 @@ export type RoomCore = {
   /** 参加する。ニックネームは入口（サーバー関数の検査）で整えてある。 */
   join: (input: {
     nickname: string;
-    teamId: string;
+    teamId: string | null;
   }) => { pass: Pass; out: Outgoing[] } | { error: "started" | "full" | "invalid" };
   /** 部屋番号をまだ使っているか。`idleMs` は最後の操作からの時間。 */
   inUse: (idleMs: number) => boolean;

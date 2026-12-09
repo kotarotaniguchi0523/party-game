@@ -102,6 +102,16 @@ function AddTeam() {
   );
 }
 
+/** 最後のチームを外す。誰もいないチームだけ（入っている人がいれば、先にチームを変えてもらう）。 */
+function RemoveTeam() {
+  const removable = useAtomValue(atoms.canRemoveTeam);
+  return (
+    <Act action={{ kind: "removeTeam" }} isDisabled={!removable}>
+      チームを減らす
+    </Act>
+  );
+}
+
 function UndoReveal() {
   return <Act action={{ kind: "undo" }}>取り消し（開示の前に戻す）</Act>;
 }
@@ -158,7 +168,11 @@ function HostActions() {
             isDisabled={!live}
             onChange={(change) => request({ kind: "updateSettings", settings: change })}
           />
-          <AddTeam />
+          {/* デモ中はチームを減らせない（サーバーが断る）ので、減らすのはロビーでだけ */}
+          <div className="act-pair">
+            <AddTeam />
+            <RemoveTeam />
+          </div>
           <Act action={{ kind: "demoStart" }}>デモ（ルール説明）</Act>
           <Act action={{ kind: "startGame" }} tone="primary" isDisabled={noMembers}>
             ゲームを開始

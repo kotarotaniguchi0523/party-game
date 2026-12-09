@@ -6,10 +6,12 @@
  * ルーム全体の純粋なステップ関数 `step(state, action) → { state, expected }`。実装（src/server/room/ の下）は読み込まない。読み込むのは型と、テストのデータセット（test/datasets.ts。ここで同じオッズの当たりを2曲に持つ歌手C を足す）と、
  * 練習の盤面（src/shared/demo.ts。データで、ルールではない）だけ。本物の RoomCore は、読み込みで投げた例外も観察にするため、
  * オラクルの駆動の中で import して Room に渡す。要件の数（猶予の3秒、救済の100枚、チップの額、
- * チームの上限8、人数の上限100、デモのコイン1000、名前の上限12）はここに書く。
+ * チームの上限5と下限2、人数の上限100、デモのコイン1000、名前の上限12）はここに書く。
  */
 import * as fc from "fast-check";
 import type { createRoomCore, restoreRoomCore, RoomCore, RoomDeps } from "../../src/server/room/service/room-core";
+import type { DatasetSource } from "../../src/server/room/service/ports";
+import type { datasetsOf, parseStored } from "../../src/server/room/service/stored";
 import type { Outgoing } from "../../src/server/room/usecase/commands";
 import type { Dataset } from "../../src/shared/dataset";
 import { DEMO_DATASET } from "../../src/shared/demo";
@@ -27,8 +29,9 @@ const CHIP_AMOUNTS = [10, 50, 100, 500] as const;
 const GRACE_MS = 3000;
 /** 残高が最小のチップより少ないチームに、次の曲名表示で配る額（例外36、未決事項9）。 */
 const RESCUE = 100;
-/** チームの上限（設計）と、最初のチームの数（未決事項24）。 */
-const MAX_TEAMS = 8;
+/** チームの上限と下限（12/8 に司会者が増やす・減らすと決めた）と、最初のチームの数（未決事項24）。 */
+const MAX_TEAMS = 5;
+const MIN_TEAMS = 2;
 const FIRST_TEAMS = 3;
 /** 1つのルームに入れる人数（設計）。 */
 const MAX_MEMBERS = 100;
@@ -62,11 +65,13 @@ const START_NOW = 1_000_000;
 // ---- 計画（resolve のあとの具体的な操作） ----
 
 export type Step =
-  | { t: "join"; nickname: string; team: string }
+  | { t: "join"; nickname: string; team: string | null }
+  /** 司会者モードのオン（`on`。`takeover` ならほかの人から代わる）とオフ。 */
+  | { t: "host"; member: number; on: boolean; takeover: boolean }
   | { t: "crowd"; count: number }
   | { t: "place"; member: number; opId: string; word: string; amount: number }
   | { t: "undo"; member: number; opId: string; target: string }
-  | { t: "update"; member: number; nickname?: string; team?: string }
+  | { t: "update"; member: number; nickname?: string; team?: string | null }
   | { t: "admin"; member: number; action: AdminAction; stale: boolean; ahead?: boolean }
   | { t: "tick"; to: number }
   | { t: "alarm" }
@@ -76,8 +81,16 @@ export type Step =
   | { t: "inUse"; idleMs: number }
   | { t: "auth"; member: number; good: boolean }
   | { t: "restoreBad"; corrupt: Corruption };
-/** 戻せない保存: 機械の版が違う、局面が動いていない（終わった）、機械の印がない。 */
-const CORRUPTIONS = ["roomVersion", "demoVersion", "roomStatus", "demoStatus", "noMachine"] as const;
+/** 壊し方。保存の局面（版、終わった局面、機械の印）と、ルームと一緒に置くデータ（形の合わないもの、検査に通らない前の版）。 */
+const CORRUPTIONS = [
+  "roomVersion",
+  "demoVersion",
+  "roomStatus",
+  "demoStatus",
+  "noMachine",
+  "noData",
+  "brokenData",
+] as const;
 export type Corruption = (typeof CORRUPTIONS)[number];
 export type Plan = { settings: Settings; steps: Step[] };
 
@@ -100,7 +113,8 @@ export type State = {
   phase: Phase;
   settings: Settings;
   teams: string[];
-  members: { nickname: string; teamId: string }[];
+  /** `teamId` が null のメンバーは、どのチームにも入らない（司会だけの人。12/8 決定）。 */
+  members: { nickname: string; teamId: string | null }[];
   artistId: string | null;
   songId: string | null;
   rounds: Round[];
@@ -112,6 +126,8 @@ export type State = {
   deadline: number | null;
   demo: Demo | null;
   version: number;
+  /** 司会者モードの人（参加順の番号）。ルームに1人だけ（12/8 決定）。 */
+  host: number | null;
   /** 戻したときに締めて、まだ誰にも知らせていない。次の操作かアラームで知らせる。 */
   pendingClose: boolean;
 };
@@ -133,6 +149,7 @@ export const initialState = (settings: Settings): State => ({
   deadline: null,
   demo: null,
   version: 0,
+  host: null,
   pendingClose: false,
 });
 
@@ -145,14 +162,20 @@ export type Msg =
   | { to: "all" | number; type: "bet.rejected"; opId: string; reason: string }
   | { to: "all" | number; type: "admin.accepted" }
   | { to: "all" | number; type: "admin.rejected"; version: number; reason: string }
+  | { to: "all" | number; type: "host.busy"; hostId: number }
   | { to: "all" | number; type: "other"; raw: unknown };
+
+/** 局面そのものの見え方（ViewProjection から、局面から求めるアラームの時刻と部屋の一覧を除いたもの）。 */
+export type SceneProjection = Omit<ViewProjection, "alarmAt" | "peek">;
+const sceneOf = ({ alarmAt: _alarmAt, peek: _peek, ...scene }: ViewProjection): SceneProjection => scene;
 
 export type ViewProjection = {
   phase: Phase;
   version: number;
   settings: Settings;
   teams: { id: string; name: string; coins: number }[];
-  members: { id: number; nickname: string; teamId: string }[];
+  members: { id: number; nickname: string; teamId: string | null }[];
+  hostId: number | null;
   artistId: string | null;
   songId: string | null;
   played: number;
@@ -265,8 +288,16 @@ function adminRoom(model: State, action: AdminAction): State | null {
     case "addTeam":
       if (model.phase !== "lobby" || model.teams.length >= MAX_TEAMS) return null;
       return { ...model, teams: [...model.teams, `t${model.teams.length + 1}`] };
+    case "removeTeam": {
+      // 減らすのは最後のチームで、誰も入っていないときだけ（12/8 決定）
+      const last = model.teams.at(-1)!;
+      if (model.phase !== "lobby" || model.teams.length <= MIN_TEAMS) return null;
+      if (model.members.some((member) => member.teamId === last)) return null;
+      return { ...model, teams: model.teams.slice(0, -1) };
+    }
     case "startGame":
-      if (model.phase !== "lobby" || model.members.length === 0) return null;
+      // チームに入っている人がいなければ始めない（司会だけの人では遊べない）
+      if (model.phase !== "lobby" || !model.members.some((member) => member.teamId !== null)) return null;
       return {
         ...model,
         phase: "waiting",
@@ -386,6 +417,22 @@ function admin(model: State, action: AdminAction): State | null {
 const STRANGER = -1;
 const snap = (model: State, to: "all" | number = "all"): Msg => ({ to, type: "room.snapshot", phase: model.phase });
 
+/** 保存できなかった操作を断る知らせ。種類を足したら、ここで断り方を決める（型の検査で止まる）。 */
+function refusal(model: State, to: number, message: ClientMessage): Msg {
+  switch (message.type) {
+    case "bet.place":
+    case "bet.undo":
+      return { to, type: "bet.rejected", opId: message.opId, reason: "invalid" };
+    case "admin":
+      return { to, type: "admin.rejected", version: model.version, reason: "invalid" };
+    // 名前とチーム、司会者のオン・オフは、今の局面で戻させる
+    case "member.update":
+    case "host.claim":
+    case "host.release":
+      return snap(model, to);
+  }
+}
+
 /** 操作の前に締める。締めたなら全員への局面（戻したときに締めた分も、ここで知らせる）。 */
 function closeFirst(model: State): { model: State; out: Msg[] } {
   if (model.pendingClose) {
@@ -433,6 +480,8 @@ function bet(s0: State, move: Extract<Step, { t: "place" | "undo" }>): { model: 
   // 受付中（デモは練習中）でなければ受け付けない（未決事項2、例外10）
   const open = inDemo ? model.demo!.phase === "practicing" : model.phase === "betting";
   if (move.t === "place") {
+    // どのチームにも入っていない人は置けない。取り消しはチームを見ないので、チームを抜ける前に置いたチップは外せる
+    if (teamId === null) return reject("invalid");
     const board = inDemo ? DEMO_BOARD : boardOf(model.artistId, model.songId);
     if (open && !board.includes(move.word)) return reject("invalid");
     if (open && (layer.coins[teamId] ?? 0) < move.amount) return reject("insufficient");
@@ -487,7 +536,7 @@ export function step(model: State, action: Step): StepResult {
       // ロビー（デモ中を含む）のあいだだけ入れる（例外34、40、46）
       if (model.phase !== "lobby") return none([], "started");
       if (model.members.length >= MAX_MEMBERS) return none([], "full");
-      if (!model.teams.includes(action.team)) return none([], "invalid");
+      if (action.team !== null && !model.teams.includes(action.team)) return none([], "invalid");
       const taken = model.members.filter((member) => member.teamId === action.team).map((member) => member.nickname);
       const member = { nickname: numberedName(taken, action.nickname), teamId: action.team };
       const next = { ...model, members: [...model.members, member] };
@@ -511,9 +560,9 @@ export function step(model: State, action: Step): StepResult {
     case "update": {
       const { model: s1, out } = closeFirst(model);
       const self = s1.members[action.member]!;
-      const teamId = action.team ?? self.teamId;
-      // 名前とチームはロビーのあいだだけ変えられる（例外48）
-      if (s1.phase !== "lobby" || !s1.teams.includes(teamId)) {
+      const teamId = action.team === undefined ? self.teamId : action.team;
+      // 名前とチームはロビーのあいだだけ変えられる（例外48）。どのチームにも入らない（null）も選べる
+      if (s1.phase !== "lobby" || (teamId !== null && !s1.teams.includes(teamId))) {
         return { state: s1, out: [...out, snap(s1, action.member)], result: null, accepted: s1 !== model };
       }
       const taken = s1.members
@@ -535,6 +584,8 @@ export function step(model: State, action: Step): StepResult {
         result: null,
         accepted: s1 !== model,
       });
+      // 司会者はルームに1人だけ。いまの司会者でない人の操作は、版番号より先に断る（12/8 決定）
+      if (action.member !== s1.host) return reject("notHost");
       // 古い版番号の操作は却下する（例外18、19）
       if (action.stale) return reject("stale");
       const next = admin(s1, action.action);
@@ -546,6 +597,24 @@ export function step(model: State, action: Step): StepResult {
         result: null,
         accepted: true,
       };
+    }
+    case "host": {
+      const { model: s1, out } = closeFirst(model);
+      const same = { state: s1, out, result: null, accepted: s1 !== model };
+      if (!action.on) {
+        // オフにできるのは、いまの司会者だけ
+        if (s1.host !== action.member) return same;
+        const next = { ...s1, host: null };
+        // 結果の局面を全員に送るので、締めた分の局面は重ねて送らない
+        return { state: next, out: [snap(next)], result: null, accepted: true };
+      }
+      if (s1.host === action.member) return same;
+      // ほかの人がオンなら、代わると確かめたときだけ代わる。そうでなければ、送った人にいまの司会者を知らせる
+      if (s1.host !== null && !action.takeover) {
+        return { ...same, out: [...out, { to: action.member, type: "host.busy", hostId: s1.host }] };
+      }
+      const next = { ...s1, host: action.member };
+      return { state: next, out: [snap(next)], result: null, accepted: true };
     }
     case "alarm": {
       const { model: s1, out } = closeFirst(model);
@@ -565,22 +634,20 @@ export function step(model: State, action: Step): StepResult {
       const { model: s1, out } = closeFirst(model);
       return { state: s1, out: [...out, snap(s1, STRANGER)], result: null, accepted: s1 !== model };
     }
-    case "refuse": {
+    case "refuse":
       // 保存できなかった操作は、送った人にだけ今ある却下の知らせで断る（デザインドック9章 dirty）
-      const { message } = action;
-      const to = action.member;
-      if (message.type === "bet.place" || message.type === "bet.undo") {
-        return none([{ to, type: "bet.rejected", opId: message.opId, reason: "invalid" }]);
-      }
-      if (message.type === "member.update") return none([snap(model, to)]);
-      return none([{ to, type: "admin.rejected", version: model.version, reason: "invalid" }]);
-    }
+      return none([refusal(model, action.member, action.message)]);
     case "inUse": {
       const limit = model.members.length === 0 ? EMPTY_MS : STALE_MS;
-      return none([], model.phase !== "closed" && action.idleMs < limit);
+      return none([], {
+        inUse: model.phase !== "closed" && action.idleMs < limit,
+        idleLimit: limit,
+        phase: model.phase,
+      });
     }
     case "auth":
-      return none([], action.good);
+      // 合言葉が通った端末にだけ、今の局面を送る
+      return none([], { ok: action.good, snapshot: action.good ? sceneOf(project(model)) : null });
     case "restoreBad":
       // 機械の版が違う保存や、局面にならない保存は戻さない。デモの分は、デモを開いているときだけ保存に入る
       return none([], action.corrupt.startsWith("demo") && !model.demo ? "ok" : null);
@@ -597,6 +664,7 @@ function project(model: State): ViewProjection {
     settings: model.settings,
     teams: model.teams.map((id) => ({ id, name: teamName(id), coins: model.coins[id] ?? 0 })),
     members: model.members.map((member, id) => ({ id, nickname: member.nickname, teamId: member.teamId })),
+    hostId: model.host,
     artistId: model.artistId,
     songId: model.songId,
     played: model.rounds.length,
@@ -661,6 +729,13 @@ export function expectedOf(plan: Plan): Expected[] {
 export type Intent = { kind: string; a: number; b: number; c: number; d: boolean };
 export type History = { settings: number; intents: Intent[] };
 
+/**
+ * 司会者を1人に限ること、チームを2〜5つにすること、チームなしで参加できることの出どころ。requirements.md にも
+ * 12/8 の決定として書いてある。
+ */
+export const DECIDED_12_8 =
+  "docs/requirements.md の 12/8 決定（司会者モードの状態、F17、未決事項 20・24）と docs/screens.md の司会者モード（司会者はルームに1人だけ、チームは2〜5つ、チームなしの参加）";
+
 /** 進める操作を多めに引いて、曲の流れの奥まで届くようにする。 */
 export const KINDS = [
   "go",
@@ -690,6 +765,7 @@ export const KINDS = [
   "restore",
   "demo",
   "stranger",
+  "host",
 ] as const;
 /** room-core のオラクルだけが足す操作。 */
 export const CORE_KINDS = ["refuse", "inUse", "auth", "crowd", "restoreBad"] as const;
@@ -704,7 +780,7 @@ const NICKNAMES = ["たろう", "たろう2", "abcdefghijkl", "🎤🎤🎤🎤�
 
 /** 作った履歴の1歩。省いた引数は 0 と false。 */
 export const intent = (kind: string, a = 0, b = 0, c = 0, d = false): Intent => ({ kind, a, b, c, d });
-/** 2人（t1 と t2）が入って開始し、歌手 A の1曲目（盤面は 夏、涙、自転車。答えは 夏 と 自転車）で受付中にする（6つの操作）。 */
+/** 2人（t1 と t2）が入って開始し、歌手 A の1曲目（盤面は 夏、涙、自転車。答えは 夏 と 自転車）で受付中にする（開始の前に司会者モードをオンにするので、7つの操作）。 */
 export const OPENING = [
   intent("go"),
   intent("join", 0, 1, 1),
@@ -749,6 +825,8 @@ const ADMIN_KINDS: AdminAction["kind"][] = [
   "demoReveal",
   "demoRetry",
   "demoEnd",
+  // 足した種類は最後に並べる（作った履歴の番号を変えない）
+  "removeTeam",
 ];
 const ARTISTS = [...DATASETS.map((dataset) => dataset.artist.id), "nope"];
 const pick = <T>(list: readonly T[], n: number): T => list[n % list.length]!;
@@ -841,7 +919,14 @@ export function resolve(history: History): Plan {
         action = progress(model, i);
         break;
       case "join":
-        action = { t: "join", nickname: pick(NICKNAMES, i.b), team: `t${(i.c % 9) + 1}` };
+        // t1〜t9（t6 からはないチーム）と、どのチームにも入らない（null）
+        action = { t: "join", nickname: pick(NICKNAMES, i.b), team: i.c % 10 === 9 ? null : `t${(i.c % 10) + 1}` };
+        break;
+      case "host":
+        if (member >= 0) {
+          const how = i.b % 3;
+          action = { t: "host", member, on: how !== 2, takeover: how === 1 };
+        }
         break;
       case "crowd":
         action = { t: "crowd", count: 50 };
@@ -908,7 +993,7 @@ export function resolve(history: History): Plan {
             t: "update",
             member,
             ...(i.d ? { nickname: pick(NICKNAMES, i.b) } : {}),
-            ...(i.c % 3 === 0 ? {} : { team: `t${(i.c % 9) + 1}` }),
+            ...(i.c % 3 === 0 ? {} : { team: i.c % 9 === 8 ? null : `t${(i.c % 9) + 1}` }),
           };
         }
         break;
@@ -928,6 +1013,8 @@ export function resolve(history: History): Plan {
             { type: "bet.undo", opId: `r${n}`, target: pick([...opIds, "nope"], i.c) },
             { type: "member.update", nickname: pick(NICKNAMES, i.c) },
             { type: "admin", expectedVersion: model.version, action: adminAction(model, pick(ADMIN_KINDS, i.c), i) },
+            { type: "host.claim", takeover: i.d },
+            { type: "host.release" },
           ];
           action = { t: "refuse", member, message: pick(messages, i.b) };
         }
@@ -942,6 +1029,15 @@ export function resolve(history: History): Plan {
         action = { t: "restoreBad", corrupt: pick(CORRUPTIONS, i.b) };
         break;
     }
+    // 進める操作は、送る人が司会者になってから送る（司会者はルームに1人だけ）。司会者でない人の操作が断られるのを
+    // 見るため、「admin」の意図で d が立っていれば、代わらずにそのまま送る。「stale」の意図の d は先の版番号に使うので、
+    // c が 16 以上なら代わらずに送る（版番号より先に notHost で断るのを見る。中身には c の小さいほうでも届く）
+    const asIs = i.kind === "admin" ? i.d : i.kind === "stale" && i.c >= 16;
+    if (action?.t === "admin" && action.member >= 0 && model.host !== action.member && !asIs) {
+      const claim: Step = { t: "host", member: action.member, on: true, takeover: true };
+      steps.push(claim);
+      model = step(model, claim).state;
+    }
     if (action) {
       steps.push(action);
       model = step(model, action).state;
@@ -952,8 +1048,36 @@ export function resolve(history: History): Plan {
 
 // ---- 駆動（Act） ----
 
-/** 本物のルームの入口（src/server/room/service/room-core.ts）。オラクルが駆動の中で読み込んで渡す。 */
-type Production = { createRoomCore: typeof createRoomCore; restoreRoomCore: typeof restoreRoomCore };
+/** 本物のルームの入口（src/server/room/service/room-core.ts）と、置いてあるものの検査（service/stored.ts）。オラクルが駆動の中で読み込んで渡す。 */
+type Production = {
+  createRoomCore: typeof createRoomCore;
+  restoreRoomCore: typeof restoreRoomCore;
+  parseStored: typeof parseStored;
+  datasetsOf: typeof datasetsOf;
+};
+
+/** ルームを作ったときに一緒に置くデータの版と、そのあと上げた版（1つ目のデータセットを外した）。 */
+const DATA_VERSION = "作ったときの版";
+const sourceOf = (loaded: readonly Dataset[], upgraded: boolean): DatasetSource =>
+  upgraded ? { version: "上げた版", datasets: loaded.slice(1) } : { version: DATA_VERSION, datasets: loaded };
+
+/** 本物のルームと、DO が置いてあるものを読むときの検査。読み込みで投げた例外も観察にするため、駆動の中で呼ぶ。 */
+export const loadProduction = async (): Promise<Production> => ({
+  ...(await import("../../src/server/room/service/room-core")),
+  ...(await import("../../src/server/room/service/stored")),
+});
+
+/**
+ * キーの並びをそろえた JSON。DO から読むときの検査（stored.ts）はキーを並べ替えて返すので、保存の中身が同じかは並びによらずに比べる。
+ */
+const canonical = (value: unknown): string =>
+  JSON.stringify(value, (_key, inner: unknown) =>
+    typeof inner === "object" && inner !== null && !Array.isArray(inner)
+      ? Object.fromEntries(
+          Object.entries(inner).toSorted(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)),
+        )
+      : inner,
+  );
 
 /** 戻したものがルームか（undefined などほかの値は、戻せない印としても、戻したルームとしても認めない）。 */
 const isRoomCore = (value: unknown): value is RoomCore =>
@@ -967,6 +1091,12 @@ export class Room {
   core: RoomCore;
   /** 置いてある保存（最後に書いたもの）。 */
   stored: string;
+  /** ルームを作ったときに一緒に置いたデータ（版とデータセット。DO の create）。 */
+  readonly data: string;
+  /** 戻すたびに、データの版を上げたあとか、読み込み済みのデータセットをそのまま使ったか。 */
+  readonly reloads: { upgraded: boolean; reused: boolean }[] = [];
+  /** データの新しい版を上げたか（上げたあとは、どの戻しも新しい版のもとで起きる）。 */
+  private upgraded = false;
   /** 保存しようとしたときの、保存の要否と、置いてあるものと同じだったか（操作ごとに足していく）。 */
   readonly commits: { dirty: boolean; same: boolean }[] = [];
   /** 直前の1歩で送ったメッセージ（読み替える前のもの）。 */
@@ -982,7 +1112,8 @@ export class Room {
     this.deps = deps;
     this.core = production.createRoomCore(deps, { code: "1234", settings });
     // 作ったルームはすぐ書く（DO の create）
-    this.stored = JSON.stringify(this.core.save());
+    this.stored = canonical(this.core.save());
+    this.data = canonical({ version: DATA_VERSION, datasets: deps.datasets });
   }
 
   /** メッセージを観察の形にする。メンバーの ID は参加順の番号に読み替える。 */
@@ -1003,6 +1134,8 @@ export class Room {
           return { to: dest, type: message.type };
         case "admin.rejected":
           return { to: dest, type: message.type, version: message.version, reason: message.reason };
+        case "host.busy":
+          return { to: dest, type: message.type, hostId: this.memberIds.indexOf(message.hostId) };
         default:
           return { to: dest, type: "other", raw: message };
       }
@@ -1020,7 +1153,11 @@ export class Room {
   }
 
   view(): ViewProjection {
-    const v: RoomView = this.core.view();
+    return { ...this.scene(this.core.view()), alarmAt: this.core.alarmAt(), peek: this.core.peek() };
+  }
+
+  /** 局面を観察の形にする。メンバーの ID は参加順の番号に読み替える。 */
+  private scene(v: RoomView): SceneProjection {
     return {
       phase: v.phase,
       version: v.version,
@@ -1031,6 +1168,7 @@ export class Room {
         nickname: member.nickname,
         teamId: member.teamId,
       })),
+      hostId: v.hostId === null ? null : this.memberIds.indexOf(v.hostId),
       artistId: v.artistId,
       songId: v.songId,
       played: v.played,
@@ -1039,8 +1177,6 @@ export class Room {
       bets: v.bets.map((b) => this.bet(b)),
       answers: v.answers,
       demo: v.demo && { phase: v.demo.phase, coins: v.demo.coins, bets: v.demo.bets.map((b) => this.bet(b)) },
-      alarmAt: this.core.alarmAt(),
-      peek: this.core.peek(),
     };
   }
 
@@ -1050,16 +1186,26 @@ export class Room {
    */
   private commit(out: Msg[]): { out: Msg[]; result: null } {
     const { dirty } = this.core;
-    const payload = JSON.stringify(this.core.save());
+    const payload = canonical(this.core.save());
     this.commits.push({ dirty, same: payload === this.stored });
     this.stored = payload;
     return { out, result: null };
   }
 
-  /** 置いてある保存から戻す（DO が起きたとき）。戻したときに締めた分は、次に保存するまで置いてあるものに入らない。 */
-  restore(): void {
-    const restored = this.production.restoreRoomCore(this.deps, JSON.parse(this.stored));
+  /**
+   * 置いてある保存から戻す（DO が起きたとき）。戻したときに締めた分は、次に保存するまで置いてあるものに入らない。
+   * `upgrade` なら、その前にデータの新しい版を上げる（そのあとの戻しも、新しい版のもとで起きる）。
+   */
+  restore(upgrade = false): void {
+    this.upgraded ||= upgrade;
+    const { upgraded } = this;
+    // DO と同じく、置いてあるものは形を確かめ、一緒に置いたデータからこのルームのデータセットを決めてから戻す（service/stored.ts）
+    const stored = this.production.parseStored({ saved: JSON.parse(this.stored), touchedAt: this.clock.now });
+    const current = sourceOf(this.deps.datasets, upgraded);
+    const own = this.production.datasetsOf(JSON.parse(this.data), current);
+    const restored = stored && own && this.production.restoreRoomCore({ ...this.deps, datasets: own }, stored.saved);
     if (!restored) throw new Error("保存したルームを戻せなかった");
+    this.reloads.push({ upgraded, reused: own === current.datasets });
     this.core = restored;
   }
 
@@ -1073,8 +1219,16 @@ export class Room {
     if (layer && (corrupt === "roomVersion" || corrupt === "demoVersion")) layer.machine.version = "0";
     if (layer && (corrupt === "roomStatus" || corrupt === "demoStatus")) layer.status = "done";
     if (corrupt === "noMachine") delete saved.room.machine;
+    const data = corrupt === "noData" ? { version: DATA_VERSION } : JSON.parse(this.data);
+    // 前の版のデータで、オッズが1以下のワードがある（いまの検査に通らない）
+    if (corrupt === "brokenData") {
+      data.version = "前の版";
+      data.datasets[0].words[0].odds = 0.5;
+    }
+    // 戻すときと同じデータの版のもとで確かめる（版を上げたあとなら、一緒に置いたデータを検査し直す）
+    const own = this.production.datasetsOf(data, sourceOf(this.deps.datasets, this.upgraded));
     // 戻せない保存は null（undefined などほかの値は、戻せない印として認めない）
-    const restored = this.production.restoreRoomCore(this.deps, saved);
+    const restored = own && this.production.restoreRoomCore({ ...this.deps, datasets: own }, saved);
     return restored === null ? null : isRoomCore(restored) ? "ok" : String(restored);
   }
 
@@ -1120,7 +1274,7 @@ export class Room {
         const message: ClientMessage = {
           type: "member.update",
           ...(action.nickname ? { nickname: action.nickname } : {}),
-          ...(action.team ? { teamId: action.team } : {}),
+          ...(action.team === undefined ? {} : { teamId: action.team }),
         };
         return this.commit(this.normalize(core.handle(by(action.member), message)));
       }
@@ -1132,6 +1286,15 @@ export class Room {
           this.normalize(core.handle(by(action.member), { type: "admin", expectedVersion, action: action.action })),
         );
       }
+      case "host":
+        return this.commit(
+          this.normalize(
+            core.handle(
+              by(action.member),
+              action.on ? { type: "host.claim", takeover: action.takeover } : { type: "host.release" },
+            ),
+          ),
+        );
       case "tick":
         this.clock.now = Math.max(this.clock.now, action.to);
         return { out: [], result: null };
@@ -1149,12 +1312,18 @@ export class Room {
         return this.commit(this.normalize(core.handle("nobody", message)));
       }
       case "inUse":
-        return { out: [], result: core.inUse(action.idleMs) };
-      case "auth":
         return {
           out: [],
-          result: core.authenticate(by(action.member), action.good ? this.tokens[action.member]! : "wrong"),
+          result: { inUse: core.inUse(action.idleMs), idleLimit: core.idleLimit(), phase: core.phase },
         };
+      case "auth": {
+        // DO の接続と同じく、合言葉が通った端末にだけ今の局面（snapshot）を送る
+        const ok = core.authenticate(by(action.member), action.good ? this.tokens[action.member]! : "wrong");
+        const message = ok ? core.snapshot() : null;
+        // 局面でない知らせが来たら、そのまま見せて食い違いにする
+        const snapshot = message?.type === "room.snapshot" ? this.scene(message.view) : message;
+        return { out: [], result: { ok, snapshot } };
+      }
       case "restoreBad":
         return { out: [], result: this.restoreBroken(action.corrupt) };
     }

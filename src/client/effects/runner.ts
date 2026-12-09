@@ -10,6 +10,7 @@
  * 読み込めない、再生の途中で描けなくなった（WebGL がない、context lost）ときも、演出なしで done にし、そのことをサーバーへ知らせる
  * （演出の名前と、読み込み、再生、仕上げのどこで失敗したか。再生の途中で context が失われたときは `context`）。
  */
+import { onTap } from "../dom";
 import type { Problem } from "../report";
 import { reportProblem } from "../reporter";
 
@@ -99,7 +100,7 @@ export function runEffect(
 }
 
 /**
- * 画面に演出をつなぐ。どこかをタップしたら早送りし（`onSkip` も呼ぶ）、端末が画面を隠したら終わりの形にして片付ける
+ * 画面に演出をつなぐ。どこかをタップしたら早送りし（`onSkip` も呼ぶ。スクロールでは早送りしない）、端末が画面を隠したら終わりの形にして片付ける
  * （戻ったときに、止まっていた分をまとめて動かさない）。返す関数は画面を離れたときに呼ぶ。
  */
 export function bindEffect(effect: Effect, onSkip?: () => void): () => void {
@@ -110,10 +111,10 @@ export function bindEffect(effect: Effect, onSkip?: () => void): () => void {
   const hide = () => {
     if (document.visibilityState === "hidden") effect.destroy();
   };
-  addEventListener("pointerdown", skip, { capture: true });
+  const untap = onTap(skip);
   document.addEventListener("visibilitychange", hide);
   return () => {
-    removeEventListener("pointerdown", skip, { capture: true });
+    untap();
     document.removeEventListener("visibilitychange", hide);
     effect.destroy();
   };

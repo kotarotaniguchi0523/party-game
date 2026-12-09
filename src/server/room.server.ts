@@ -82,7 +82,7 @@ export class Room extends Server<Env> {
     return this.#room.peek();
   }
 
-  join(input: { nickname: string; teamId: string }, requestId: string): JoinRoomResult {
+  join(input: { nickname: string; teamId: string | null }, requestId: string): JoinRoomResult {
     return this.#room.join(input, requestId);
   }
 }

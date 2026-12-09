@@ -92,6 +92,7 @@ export default defineConfig({
     datasetsPlugin(),
     // Worker の設定は cloudflare.config.ts から読む。Start のサーバー側（ssr）を Worker の中で動かす
     cloudflare({ viteEnvironment: { name: "ssr" } }),
+    // 経路（router）やサーバー関数（serverFns）の設定を足すときは、vitest.config.ts の worker の層の tanstackStart() にも足す
     tanstackStart({
       prerender: { enabled: true },
       // *.server.ts のほかに、Worker でしか使わないモジュールも画面から読めないようにする
@@ -168,13 +169,13 @@ export default defineConfig({
       nursery: "error",
     },
     rules: {
-      // TanStack Router の ESLint プラグイン（oxlint の JS プラグインとして動かす）
+      // TanStack Router の ESLint プラグイン（oxlint の JS プラグインとして動かす）。規則は全部入れる。ただし oxlint の JS プラグインには
+      // 型情報（typescript-eslint の parserServices）が渡らないので、型情報の要る規則は入れない:
+      // - router の prefer-structural-sharing: 何もせずに終わる
+      // - @tanstack/eslint-plugin-start（0.1.0 で試し、依存に入れていない）の2つの規則: どのファイルでも例外を投げて lint が止まる
       "@tanstack/router/create-route-property-order": "error",
       "@tanstack/router/route-param-names": "error",
-      // 1.163 で増えた no-unselected-router-state と prefer-structural-sharing は、出てから日が浅く
-      // （pnpm の minimumReleaseAge に掛かる）まだ入れていない。上げるときに次のように扱う:
-      // no-unselected-router-state は入れる（oxlint で動くことは確かめた）。prefer-structural-sharing は入れない。
-      // 型情報（typescript-eslint の parserServices）がないと何もせずに終わる規則で、oxlint の JS プラグインには型情報が渡らない
+      "@tanstack/router/no-unselected-router-state": "error",
 
       // ---- 種類ごと有効にしたうえで、念のため名前でも有効にしておくもの ----
       "react/rules-of-hooks": "error",
@@ -498,11 +499,8 @@ export default defineConfig({
         files: ["**/*.d.ts"],
         rules: { "import/unambiguous": "off" },
       },
-      {
-        // 構造化ログの出口。Workers Logs は console に出したオブジェクトを拾う
-        files: ["src/server/log.server.ts"],
-        rules: { "eslint/no-console": "off" },
-      },
+      // 構造化ログの出口。Workers Logs は console に出したオブジェクトを拾う
+      { files: ["src/server/log.server.ts"], rules: { "eslint/no-console": "off" } },
       {
         // Vitest の規則はテストにだけかける（Playwright の e2e/ は Vitest ではない）
         files: ["test/**"],

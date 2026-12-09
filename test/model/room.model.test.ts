@@ -17,7 +17,7 @@ import { datasetOf } from "../../src/shared/dataset";
 import type { Dataset } from "../../src/shared/dataset";
 import type { AdminAction, ClientMessage } from "../../src/shared/protocol";
 import type { Chip as ChipAmount, Settings } from "../../src/shared/rules";
-import { admin, createRoom, lock, place, undoChip } from "../fixtures";
+import { admin, createRoom, joinAsHost, lock, place, undoChip } from "../fixtures";
 
 /** チップの額面（用語の「チップ」）。 */
 const CHIPS = [10, 50, 100, 500];
@@ -25,8 +25,9 @@ const CHIPS = [10, 50, 100, 500];
 const GRACE_MS = 3000;
 /** 残高が尽きたチームに次の曲名表示で配る額（例外36）。 */
 const RESCUE_COINS = 100;
-/** チームの上限（設計。要件は数を決めていない）。 */
-const MAX_TEAMS = 8;
+/** チームの上限と下限（設計。要件は数を決めていない。12/8 に司会者が2〜5で増やす・減らすと決めた）。 */
+const MAX_TEAMS = 5;
+const MIN_TEAMS = 2;
 /** 当たりのワードのオッズ。下の SUT のデータセットに合わせる。 */
 const HIT_ODDS = 2.5;
 
@@ -159,6 +160,8 @@ export const roomModel = createMachine({
       UPDATE_MEMBER: none,
       UPDATE_SETTINGS: none,
       ADD_TEAM: none,
+      /** 最後のチーム（誰も入っていない）を減らす。メンバーはみなチーム1に入る。 */
+      REMOVE_TEAM: none,
       START: none,
       DEMO_START: none,
       DEMO_BET: none,
@@ -208,7 +211,7 @@ export const roomModel = createMachine({
     reply: null,
   },
   on: {
-    // ほかの司会者が先に進めていたら何も変えない（例外18、19）
+    // 司会者のほかの端末が先に進めていたら何も変えない（例外18、19）
     STALE: { context: {}, meta: { requirements: ["例外18", "例外19"] } },
     // 休止から起きても局面、賭け、点数は消えない（例外7）
     RESTORE: { context: {}, meta: { requirements: ["例外7", "F13"] } },
@@ -286,6 +289,14 @@ export const roomModel = createMachine({
             UPDATE_SETTINGS: {
               context: { initialCoins: NEW_INITIAL_COINS },
               meta: { requirements: ["F20"] },
+            },
+            // 減らせるのはロビーのとき（デモ中は除く）で、2チームより少なくはできない
+            REMOVE_TEAM: {
+              to: ({ context }) => {
+                if (context.coins.length <= MIN_TEAMS) return;
+                return { context: { coins: context.coins.slice(0, -1) } };
+              },
+              meta: { requirements: ["未決事項18", "未決事項24"] },
             },
             DEMO_START: { target: "demo", meta: { requirements: ["F19"] } },
           },
@@ -461,6 +472,7 @@ type ModelEvent = Parameters<typeof roomModel.transition>[1];
 /** 中身のいらない司会者の操作のイベントと、送る操作。 */
 const ADMIN_KIND = {
   ADD_TEAM: "addTeam",
+  REMOVE_TEAM: "removeTeam",
   START: "startGame",
   DEMO_START: "demoStart",
   DEMO_REVEAL: "demoReveal",
@@ -531,13 +543,17 @@ function replyOf(out: Outgoing[]): Reply | null {
 const sut: TestSut<ModelSnapshot, ModelEvent> = {
   create: () => {
     const room = createRoom(settings, modelDatasets);
+    // 進めるのは、どのチームにも入らない司会者（モデルのメンバーには数えない）。司会者はルームに1人だけ
+    const mc = joinAsHost(room.core, "司会", null);
     const members: string[] = [];
     let opCount = 0;
     let reply: Reply | null = null;
     /** 置いたチップのメッセージ（送り直しに使う）。 */
     const sent = new Map<string, ClientMessage>();
     const host = () => members[0] ?? "nobody";
-    const go = (action: AdminAction) => room.core.handle(host(), admin(room.core, action));
+    /** チームに入っているメンバー（司会者を除く）。 */
+    const players = () => room.core.view().members.filter((member) => member.teamId !== null);
+    const go = (action: AdminAction) => room.core.handle(mc, admin(room.core, action));
     const betOp = (by: string, message: ClientMessage) => {
       reply = replyOf(room.core.handle(by, message));
     };
@@ -567,7 +583,7 @@ const sut: TestSut<ModelSnapshot, ModelEvent> = {
         // oxlint-disable-next-line typescript/switch-exhaustiveness-check
         switch (event.type) {
           case "JOIN": {
-            const names = room.core.view().members.map((member) => member.nickname);
+            const names = players().map((member) => member.nickname);
             const nickname = event.name === "new" ? `m${names.length + 1}` : names[0]!;
             const joined = room.core.join({ nickname, teamId: "t1" });
             if ("pass" in joined) members.push(joined.pass.memberId);
@@ -617,9 +633,9 @@ const sut: TestSut<ModelSnapshot, ModelEvent> = {
             lock(room);
             return;
           case "STALE": {
-            // ほかの司会者が先に進めたあとの、ひとつ前の版番号。まだ一度も進んでいなければ（版 0）、ない版番号で代える
+            // 司会者のほかの端末が先に進めたあとの、ひとつ前の版番号。まだ一度も進んでいなければ（版 0）、ない版番号で代える
             const { version } = room.core.view();
-            room.core.handle(host(), {
+            room.core.handle(mc, {
               ...admin(room.core, { kind: "end" }),
               expectedVersion: version > 0 ? version - 1 : version + 1,
             });
@@ -635,7 +651,7 @@ const sut: TestSut<ModelSnapshot, ModelEvent> = {
           phase: view.phase,
           demo: view.demo && { phase: view.demo.phase, bets: view.demo.bets.length },
           played: view.played,
-          members: view.members.map((member) => member.nickname),
+          members: players().map((member) => member.nickname),
           teams: view.teams.length,
           initialCoins: view.settings.initialCoins,
           coins: view.phase === "lobby" ? null : view.teams.map((t) => t.coins),
@@ -693,13 +709,13 @@ const stopWhen = (snapshot: ModelSnapshot) => {
   const renamed = context.members.some((name, i) => name !== `m${i + 1}`);
   if (snapshot.matches("lobby")) {
     const changes = [
-      context.coins.length > 3,
+      context.coins.length !== 3,
       context.initialCoins !== settings.initialCoins,
       renamed || context.members.length > 1,
     ];
     return [...changes, inDemo(snapshot), context.artist].filter(Boolean).length > 1;
   }
-  if (context.coins.length > 3 || context.initialCoins !== settings.initialCoins || renamed) return true;
+  if (context.coins.length !== 3 || context.initialCoins !== settings.initialCoins || renamed) return true;
   return (context.members.length > 1 && context.played > 0) || (context.chips.length > 0 && context.played > 1);
 };
 
@@ -751,9 +767,14 @@ const temporal = [
     refused("UPDATE_MEMBER", (snapshot) => !snapshot.matches("lobby")),
   ),
   sometimes(
-    "未決事項18、24: 8チームより多くは作れない",
+    "未決事項18、24: 5チームより多くは作れない",
     refused("ADD_TEAM", (snapshot) => snapshot.context.coins.length === MAX_TEAMS),
   ),
+  sometimes(
+    "未決事項18、24: 2チームより少なくはできない",
+    refused("REMOVE_TEAM", (snapshot) => snapshot.matches("lobby") && snapshot.context.coins.length === MIN_TEAMS),
+  ),
+  sometimes("未決事項18: デモ中はチームを減らせない", refused("REMOVE_TEAM", inDemo)),
   sometimes(
     "未決事項18: 開始後はチームを作れない",
     refused("ADD_TEAM", (snapshot) => !snapshot.matches("lobby")),
@@ -803,8 +824,9 @@ describe("ルームの進行（モデル）", () => {
         // 開始後の参加と名前の変更（例外34、40、46、48）
         JOIN: early,
         UPDATE_MEMBER: early,
-        // チームは8まで、ロビーのときだけ（未決事項18）。メンバーがいなければ始められない
+        // チームは2から5まで、ロビーのときだけ（未決事項18）。チームに入っているメンバーがいなければ始められない
         ADD_TEAM: early,
+        REMOVE_TEAM: early,
         START: early,
         UPDATE_SETTINGS: early,
         // 取り消しは直前の1段階だけ（例外25）

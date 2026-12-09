@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useEffectEvent, useLayoutEffect, useRef } from "react";
 import type { JSX } from "react";
 import type { WinTier } from "../client/atoms";
 import { centerOf, prefersReducedMotion } from "../client/dom";
@@ -19,16 +19,31 @@ const JINGLE: Record<Exclude<WinTier, "none">, [number, number]> = {
  * 残高は開示の前の額から、コインが着くたびに数え上げる（数字は DOM に直接書き、描き直しを起こさない）。
  * PixiJS は初めて要るときに読み込む。canvas はタップを通すので、下の文字やボタンを押せる。どこかをタップしたら早送りする。
  * 読み込めない、描けない、画面を離れた、のどれでも、残高は増えたあとの額で終わる。
+ * 当たりの演出が終わったら（早送り、画面を隠した、描けない、残高の札がない、動きを減らす設定で流さないときも）`onSettled` を呼ぶ
+ * （開発の StrictMode では2回呼ぶことがある）。
+ * 外れ（`none`、チャリンと鳴らすだけ）と、画面を離れて片付けたときは呼ばない。
  */
-export function CoinRain({ tier, paid }: { tier: WinTier; paid: number }): JSX.Element {
+export function CoinRain({
+  tier,
+  paid,
+  onSettled,
+}: {
+  tier: WinTier;
+  paid: number;
+  onSettled?: () => void;
+}): JSX.Element {
   const host = useRef<HTMLDivElement>(null);
+  const settled = useEffectEvent(() => onSettled?.());
   // 開示の前の額を見せてから数え上げるので、描いた直後（画面に出る前）に始める
   // 音は片付けで止める（開発の StrictMode で effect を2回流しても、2回は鳴らさない）
   useLayoutEffect(() => {
     if (tier === "none") return playCoin();
     const stopSound = playJingle(...JINGLE[tier]);
     const badge = document.querySelector<HTMLElement>(".standing[data-mine] .standing-coins");
-    if (prefersReducedMotion() || !badge) return stopSound;
+    if (prefersReducedMotion() || !badge) {
+      settled();
+      return stopSound;
+    }
     // 終わりの形はいつも、いま描かれている残高（data-coins）
     const credit = (fraction: number) => {
       const now = Number(badge.dataset.coins);
@@ -44,13 +59,19 @@ export function CoinRain({ tier, paid }: { tier: WinTier; paid: number }): JSX.E
       credit,
       clink: playClink,
     };
+    // 片付け（画面を離れた、開発の StrictMode の流し直し）で終わったときは、終わったと知らせない
+    let leaving = false;
     const effect = runEffect(
       `hit-${tier}`,
       async () => import("../client/effects/hit").then(async ({ hitScene }) => hitScene(layer, tier, target)),
-      () => credit(1),
+      () => {
+        credit(1);
+        if (!leaving) settled();
+      },
     );
     const unbind = bindEffect(effect, stopSound);
     return () => {
+      leaving = true;
       unbind();
       stopSound();
     };
