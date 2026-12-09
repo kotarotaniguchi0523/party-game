@@ -11,15 +11,15 @@ const CLIENT_ENTRY = "**/@id/virtual:tanstack-start-dev-client-entry*";
 
 test("動き出す前に部屋番号を打っても、動き出したら参加するが押せる", async ({ page, phone }) => {
   // Arrange: クライアントの入り口を止めたまま開く
-  const held = Promise.withResolvers<null>();
   const typed = Promise.withResolvers<null>();
   await page.route(CLIENT_ENTRY, async (route) => {
-    held.resolve(null);
     await typed.promise;
     await route.continue();
   });
+  // 入り口の名前が変わって止められなかったら、ここで待ち切れずに落ちる（動き出してから打つことになり、確かめにならない）
+  const held = page.waitForRequest(CLIENT_ENTRY, { timeout: 10_000 });
   await page.goto("/", { waitUntil: "commit" });
-  await held.promise;
+  await held;
 
   // Act: 動き出す前に打ち、それから入り口を返す
   await phone.home.type("1234");

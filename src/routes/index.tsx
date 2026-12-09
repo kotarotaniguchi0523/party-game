@@ -39,6 +39,7 @@ function Home() {
     setCode(value);
     // 4桁そろったら、そのルームの loader（参加証を読むか、ルームをのぞくだけ）を先に流し、参加するで待つ時間を減らす
     if (preload) void router.preloadRoute({ to: "/room/$code", params: { code: preload } });
+    return value;
   };
   const codeInput = useRef<HTMLInputElement>(null);
   // 動き出す前（事前生成した HTML のうち）に打った部屋番号は、React が入力欄にそのまま残すが、code には入っていない
@@ -47,9 +48,7 @@ function Home() {
   const pickUpTyped = useEffectEvent(() => {
     const input = codeInput.current;
     if (!input || input.value === code) return;
-    const typed = input.value;
-    typeCode(typed);
-    input.value = typeRoomCode(code, typed).value;
+    input.value = typeCode(input.value);
   });
   // 遊び方のアニメは、初めての訪問で自動で開き、遊び方の「アニメで見る」で開き直せる。事前生成した HTML には出さない
   const firstVisit = useSyncExternalStore(
@@ -106,7 +105,13 @@ function Home() {
             if (room.success) startEntering(async () => navigate({ to: "/room/$code", params: { code: room.output } }));
           }}
         >
-          <TextField className="field" value={code} onChange={typeCode}>
+          <TextField
+            className="field"
+            value={code}
+            onChange={(input) => {
+              typeCode(input);
+            }}
+          >
             <Label>部屋番号で参加</Label>
             <Input ref={codeInput} inputMode="numeric" autoComplete="off" placeholder="4桁の番号" />
           </TextField>

@@ -29,10 +29,11 @@ function Item({ item }: { item: SpillItem }) {
 }
 
 /**
- * 結果の画面の受け皿。パチンコの下皿のように結果の下に置き（画面の下には貼りつけない）、払い出した金貨の柱と寝た金貨を並べて残す。
+ * 結果の画面のいちばん下の受け皿。パチンコの下皿のように、払い出した金貨の柱と寝た金貨を並べて残す（画面の下の端には貼りつけない）。
  * 置き方は spill-layout.ts の layoutSpill（`level` は山の大きさ 1〜5）。`pour` が false なら、積み終わった形で出す。
- * `pour` が true なら、`started` になり、受け皿の半分が画面に入るまで何も見せず（結果の下にあるので、見えないところで注がない）、
- * そろったら真ん中の上の払い出し口からジャラジャラと注ぎ、柱が1枚ずつ伸びていくのを見せる（動きは styles の .spill。ここは音と早送りだけ）。どこかをタップするか、画面を隠したら、積み終わった形まで早送りする。
+ * `pour` が true なら、`started` になってから受け皿の半分が画面に入るまで何も見せず（見えないところで注がない）、
+ * 入ったら真ん中の上の払い出し口からジャラジャラと注ぎ、柱が1枚ずつ伸びていくのを見せる（動きは styles の .spill。ここは音と早送りだけ）。
+ * どこかをタップするか、画面を隠したら、積み終わった形まで早送りする（受け皿まで送るスクロールでは早送りしない）。
  * 動きを減らす設定では、注がずに積み終わった形で出す。飾りなので読み上げず、タップも通す。
  */
 export const CoinSpill = memo(function CoinSpill({
@@ -48,31 +49,27 @@ export const CoinSpill = memo(function CoinSpill({
 }) {
   const host = useRef<HTMLDivElement>(null);
   const { items, height, seconds } = useMemo(() => layoutSpill(seed, level), [seed, level]);
-  // 一度でも半分が画面に入ったか。注ぐ前だけ見張る
-  const [seen, setSeen] = useState(false);
+  // 注ぎ始めたか。前の演出が終わってから、受け皿の半分が画面に入るのを見張る
+  const [poured, setPoured] = useState(false);
   useEffect(() => {
-    if (!pour || seen) return;
+    // 画面を隠しているあいだは画面に入らないので、前の演出が隠れて終わっても、戻って受け皿が見えてから注ぐ
+    if (!pour || !started || poured) return;
     const observer = new IntersectionObserver(
       ([entry]) => {
-        if (entry?.isIntersecting) setSeen(true);
+        if (entry && entry.intersectionRatio >= 0.5) setPoured(true);
       },
       { threshold: 0.5 },
     );
     observer.observe(host.current!);
     return () => observer.disconnect();
-  }, [pour, seen]);
-  const pouring = pour && started && seen;
+  }, [pour, started, poured]);
+  const pouring = pour && poured;
   useEffect(() => {
     if (!pouring || prefersReducedMotion()) return;
     const element = host.current!;
     const finish = () => {
       for (const animation of element.getAnimations({ subtree: true })) animation.finish();
     };
-    // 画面を隠しているあいだに始まったら（前の演出の途中でほかのアプリへ移った）、音も動きもなしに積み終わった形にする
-    if (document.visibilityState === "hidden") {
-      finish();
-      return;
-    }
     // 大きい山ほど、注ぐ音を密にする
     const stopSound = playJingle(seconds, 10 + level * 6);
     const settle = () => {
@@ -83,10 +80,11 @@ export const CoinSpill = memo(function CoinSpill({
     const hide = () => {
       if (document.visibilityState === "hidden") settle();
     };
-    addEventListener("pointerdown", settle, { capture: true });
+    // pointerdown はスクロールの指の置き始めでも来るので、タップ（click）だけで早送りする
+    addEventListener("click", settle, { capture: true });
     document.addEventListener("visibilitychange", hide);
     return () => {
-      removeEventListener("pointerdown", settle, { capture: true });
+      removeEventListener("click", settle, { capture: true });
       document.removeEventListener("visibilitychange", hide);
       stopSound();
     };
