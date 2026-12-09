@@ -1,18 +1,14 @@
-import { useEffect, useReducer, useRef, useState } from "react";
+import { Provider, useAtom, useSetAtom } from "jotai/react";
+import { useHydrateAtoms } from "jotai/react/utils";
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, JSX } from "react";
-import { Button, Dialog, Heading, Modal, ModalOverlay, ProgressBar } from "react-aria-components";
+import { Button, Dialog, Heading, Modal, ModalOverlay, ProgressBar, VisuallyHidden } from "react-aria-components";
+import * as atoms from "../client/tutorial-playback-atoms";
 import { unlockAudio } from "../client/effects/sound";
-import {
-  isEnded,
-  isLastStep,
-  isPaused,
-  reducePlayback,
-  remainingMs,
-  startPlayback,
-  TUTORIAL_STEPS,
-} from "../client/tutorial";
+import { isEnded, isLastStep, isPaused, remainingMs, TUTORIAL_STEPS } from "../client/tutorial";
+import { useReducedMotion } from "./motion";
 import { TutorialSceneView } from "./TutorialScenes";
-import type { TutorialScene } from "../client/tutorial";
+import type { TutorialProps, TutorialScene } from "../client/tutorial";
 import tutorialCss from "../styles/tutorial.css?url";
 
 /** コマごとの見出しと一言。読み上げにも出す（作り物の画面は読み上げない）。 */
@@ -40,55 +36,83 @@ const CAPTIONS: Record<TutorialScene, { title: string; caption: string }> = {
   },
 };
 
-export type TutorialProps = {
-  /** 閉じた（スキップ、最後の「はじめる」、Esc）。 */
-  onClose: () => void;
-  /**
-   * 開いたときから音を鳴らす（遊び方のボタンで開いたとき）。自動で開いたときは、どれかのボタンを押すまで鳴らさない。
-   * 音の合図は作り物の動きから取るので、動きを減らす設定の端末では鳴らない。
-   */
-  audible: boolean;
-};
-
 /**
  * 遊び方のアニメ。アプリを入れて最初に出る説明のように、本物の画面の作り物（TutorialScenes.tsx）をコマごとに自動で動かし、
  * 一言の説明を添える。コマの時間が来たら次へ進み、最後のコマで止まる。
  * 一時停止のボタンかコマのタップで止め、マウスが乗っているあいだも止める（作り物の動きも、進み具合の帯も止まる）。
  * 進み方は src/client/tutorial.ts の reducePlayback、時間を測るのはここのタイマー。
+ * 再生の状態は atom（atoms.playback、atoms.tutorialAudible）に持ち、開くたびに新しい store で頭から始める。
  */
-export function Tutorial({ onClose, audible: audibleAtOpen }: TutorialProps): JSX.Element {
-  const [playback, dispatch] = useReducer(reducePlayback, undefined, () => startPlayback(performance.now()));
-  const [audible, setAudible] = useState(audibleAtOpen);
+export function Tutorial({ onClose, audible }: TutorialProps): JSX.Element {
+  return (
+    <Provider>
+      <TutorialDialog onClose={onClose} audible={audible} />
+    </Provider>
+  );
+}
+
+function TutorialDialog({ onClose, audible: audibleAtOpen }: TutorialProps): JSX.Element {
+  useHydrateAtoms([[atoms.tutorialAudible, audibleAtOpen]]);
+  const [playback, dispatch] = useAtom(atoms.playback);
+  const [audible, setAudible] = useAtom(atoms.tutorialAudible);
   const paused = isPaused(playback);
   const last = isLastStep(playback);
   const ended = isEnded(playback);
   const { step, run } = playback;
   const { scene, ms: sceneMs } = TUTORIAL_STEPS[step]!;
   const { title, caption } = CAPTIONS[scene];
+  /** 何コマ目か（「2 / 5」）。進み具合、見える説明、読み上げる説明で同じ文にする。 */
+  const count = `${step + 1} / ${TUTORIAL_STEPS.length}`;
   /** コマの上で押し始めた（左ボタンか指）。外から押したまま入ってきて離したのや、右クリックでは止めない。 */
   const pressing = useRef(false);
+  // 「動きを減らす」の端末では自動で進めない（止めて開き、次へ・戻るでも止めたまま。「再生」を押せば進める）
+  const reducedMotion = useReducedMotion();
+  const still = useEffectEvent(() => reducedMotion);
+  /**
+   * いまのコマを読み上げるか。自動で進むたびに読み上げると、読んでいる途中に割り込むので、ボタンで止めたとき（開いてから
+   * ボタンを押したあと）と、次へ・戻るで移ったときと、見終えたときだけ読み上げる（時間が来て進んだら、また読み上げない）。
+   * 開いたときのコマは、ダイアログの説明（見える説明）として読み上げる。
+   */
+  const [stepped, setStepped] = useState(false);
+  const [touched, setTouched] = useState(false);
+  const spoken = (touched && playback.holds.includes("user")) || ended || stepped;
+  const captionId = useId();
 
-  // 頭から測り直す。初めの描画は、見た目（tutorial.css）を読み終えるまで画面に出ないので、出たときを始まりにする
-  useEffect(() => {
-    dispatch({ type: "go", step: 0, now: performance.now() });
-  }, []);
+  // 最初のコマを、画面に出たときから測り直す。初めの描画は、見た目（tutorial.css）を読み終えるまで画面に出ない。頭から
+  // 見せ直す（go）と最初のコマを作り直すので、測り始めだけを直す。描く前に止めておく（「動きを減らす」の端末で、動いている
+  // 一時停止の形が一瞬出ない）
+  const startAt = useSetAtom(atoms.startPlaybackAt);
+  useLayoutEffect(() => {
+    const now = performance.now();
+    startAt(now);
+    if (still()) dispatch({ type: "hold", hold: "user", now });
+  }, [dispatch, startAt]);
 
   // いまのコマの残り時間が来たら次へ。止めたり、コマを移ったりしたら測り直す。最後のコマは見せ終えたらそのまま
   useEffect(() => {
     if (isPaused(playback) || isEnded(playback)) return;
     const ms = remainingMs(playback, performance.now());
-    const timer = setTimeout(() => dispatch({ type: "elapse", step: playback.step, now: performance.now() }), ms);
+    const timer = setTimeout(() => {
+      setStepped(false);
+      dispatch({ type: "elapse", step: playback.step, now: performance.now() });
+    }, ms);
     return () => clearTimeout(timer);
-  }, [playback]);
+  }, [playback, dispatch]);
 
   /** ボタンを押したら、そこから音を鳴らせる（iPhone は押した中でしか音を出せない）。 */
   const pressed = () => {
     unlockAudio();
     setAudible(true);
+    setTouched(true);
   };
   const go = (to: number) => {
     pressed();
-    dispatch({ type: "go", step: to, now: performance.now() });
+    setStepped(true);
+    const now = performance.now();
+    dispatch({ type: "go", step: to, now });
+    // 飛ぶと止めるボタンの止め方は外れるので、「動きを減らす」の端末でボタンで止めていたら止め直す
+    // （マウスが乗っているだけで止まっているのは止め直さない。離せば、再生を押したとおりに進む）
+    if (reducedMotion && playback.holds.includes("user")) dispatch({ type: "hold", hold: "user", now });
   };
   const hover = (type: "hold" | "release") => dispatch({ type, hold: "hover", now: performance.now() });
   /** 一時停止・再生のボタンと、コマのタップ。止まっていれば（マウスが乗っているからでも）動かし、動いていれば止める。 */
@@ -114,7 +138,7 @@ export function Tutorial({ onClose, audible: audibleAtOpen }: TutorialProps): JS
         }}
       >
         <Modal className="tut-modal">
-          <Dialog className="tut-dialog" data-paused={paused || undefined}>
+          <Dialog className="tut-dialog" data-paused={paused || undefined} aria-describedby={captionId}>
             <header className="tut-head">
               <Heading slot="title">遊び方</Heading>
               <Button className="tut-skip" slot="close">
@@ -128,7 +152,7 @@ export function Tutorial({ onClose, audible: audibleAtOpen }: TutorialProps): JS
               minValue={0}
               maxValue={TUTORIAL_STEPS.length}
               value={step + 1}
-              valueLabel={`${step + 1} / ${TUTORIAL_STEPS.length}`}
+              valueLabel={count}
             >
               {TUTORIAL_STEPS.map((each, i) => (
                 <span key={each.scene} data-state={progressOf(i, step)}>
@@ -162,13 +186,21 @@ export function Tutorial({ onClose, audible: audibleAtOpen }: TutorialProps): JS
             >
               <TutorialSceneView key={run} scene={scene} ms={sceneMs} audible={audible} paused={paused} />
             </div>
-            <div className="tut-caption" aria-live="polite" aria-atomic>
-              <p className="tut-count">
-                {step + 1} / {TUTORIAL_STEPS.length}
-              </p>
+            {/* 読み上げる説明に同じ文があるあいだは、見える説明を読み上げから外す（たどると2回読まれる） */}
+            <div className="tut-caption" id={captionId} aria-hidden={spoken || undefined}>
+              <p className="tut-count">{count}</p>
               <h3>{title}</h3>
               <p>{caption}</p>
             </div>
+            {/*
+             * 読み上げる説明。見える説明の aria-live を切り替えると、切り替えたのと同じ描画で文が変わり、読み上げない読み上げソフトが
+             * 多いので、いつも polite の別の場所に、読み上げるときだけ同じ文を入れる（自動で進んだら空にして、読み上げない）。
+             * ポインターを載せただけで止まったとき（hover）は読み上げない（載せるたび、外すたびに読み上げが割り込む）。
+             * 文は頭から見せ直すたびに入れ直し、最初のコマで「戻る」を押して見せ直したときも読み上げる
+             */}
+            <VisuallyHidden elementType="p" aria-live="polite" aria-atomic>
+              {spoken && <span key={run}>{`${count}。${title}。${caption}`}</span>}
+            </VisuallyHidden>
             <div className="tut-controls">
               {/* 最初のコマでは頭から見せ直す（押せなくすると、押したところでキーボードの居場所がなくなる） */}
               <Button className="button plain" onPress={() => go(step - 1)}>

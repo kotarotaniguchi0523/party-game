@@ -106,19 +106,79 @@ export class FakeStorage implements Storage {
   }
 }
 
+/** `act` を流すあいだだけ、`globalThis` の名前ごとの値を `values` にする。終わったら（投げても）元に戻す。 */
+function withGlobals<T>(values: Record<string, unknown>, act: () => T): T {
+  const names = Object.keys(values);
+  const real = names.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
+  for (const name of names) {
+    Object.defineProperty(globalThis, name, { value: values[name], configurable: true, writable: true });
+  }
+  try {
+    return act();
+  } finally {
+    for (const [i, name] of names.entries()) {
+      const descriptor = real[i];
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else Reflect.deleteProperty(globalThis, name);
+    }
+  }
+}
+
 /**
  * `act` を流すあいだだけ、端末の保存先（globalThis.localStorage）を `storage` にする。終わったら（投げても）元に戻す。
  * Node には localStorage がないので、ふだんは置かれていない。
  */
-export function withLocalStorage<T>(storage: Storage, act: () => T): T {
-  const real = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
-  Object.defineProperty(globalThis, "localStorage", { value: storage, configurable: true, writable: true });
-  try {
-    return act();
-  } finally {
-    if (real) Object.defineProperty(globalThis, "localStorage", real);
-    else Reflect.deleteProperty(globalThis, "localStorage");
-  }
+export const withLocalStorage = <T>(storage: Storage, act: () => T): T => withGlobals({ localStorage: storage }, act);
+
+/** 端末の「動きを減らす」の偽物（fakeMedia）。 */
+export type FakeMedia = {
+  /** matchMedia が返す条件の偽物。 */
+  query: {
+    matches: boolean;
+    addEventListener: (type: string, listener: () => void) => void;
+    removeEventListener: (type: string, listener: () => void) => void;
+  };
+  /** 聞かれた条件。 */
+  asked: string[];
+  /** change を聞いている相手。 */
+  listeners: Set<() => void>;
+  set: (matches: boolean) => void;
+};
+
+/**
+ * 端末の「動きを減らす」の偽物。`set` で切り替えると、change を聞いている相手に知らせる。聞かれた条件は `asked` に残す
+ * （どの条件を聞かれても同じ答えを返すので、「動きを減らす」の条件を聞いたかは `asked` で確かめる）。
+ */
+export function fakeMedia(initial: boolean): FakeMedia {
+  const listeners = new Set<() => void>();
+  const asked: string[] = [];
+  const query = {
+    matches: initial,
+    addEventListener: (type: string, listener: () => void) => {
+      if (type === "change") listeners.add(listener);
+    },
+    removeEventListener: (type: string, listener: () => void) => {
+      if (type === "change") listeners.delete(listener);
+    },
+  };
+  return {
+    query,
+    asked,
+    listeners,
+    set: (matches: boolean) => {
+      query.matches = matches;
+      for (const listener of listeners) listener();
+    },
+  };
+}
+
+/** `act` を流すあいだだけ、端末の matchMedia を `media` にする（Node には matchMedia がない）。 */
+export function withMedia<T>(media: FakeMedia, act: () => T): T {
+  const matchMedia = (condition: string) => {
+    media.asked.push(condition);
+    return media.query;
+  };
+  return withGlobals({ matchMedia }, act);
 }
 
 /**
@@ -376,25 +436,12 @@ export class FakePage {
 
 /** `act` を流すあいだだけ、`page` を画面（globalThis の document、addEventListener、removeEventListener）にする。 */
 export function withPage<T>(page: FakePage, act: () => T): T {
-  const names = ["document", "addEventListener", "removeEventListener"] as const;
-  const real = names.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
   const fake = {
     document: page.document,
     addEventListener: page.window.addEventListener.bind(page.window),
     removeEventListener: page.window.removeEventListener.bind(page.window),
   };
-  for (const name of names) {
-    Object.defineProperty(globalThis, name, { value: fake[name], configurable: true, writable: true });
-  }
-  try {
-    return act();
-  } finally {
-    for (const [i, name] of names.entries()) {
-      const descriptor = real[i];
-      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
-      else Reflect.deleteProperty(globalThis, name);
-    }
-  }
+  return withGlobals(fake, act);
 }
 
 /** AudioParam に組んだ変化。`set` は時刻 `at` に `value` にし、`linear`、`exponential` は `at` までに直線で、指数で `value` にする。 */

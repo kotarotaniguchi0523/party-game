@@ -477,7 +477,7 @@ describe("起きる（start）", () => {
       message: "betting locked",
       fields: { phase: "locked", round: 1, from: "betting", bets: 2 },
     });
-    expect((room.store.room as Stored).mark).toEqual({ phase: "locked", demo: false });
+    expect((room.store.room as Stored).mark).toEqual({ phase: "locked", demo: false, host: null });
   });
 
   it("ログに書いた局面のない保存は、戻した局面を書いたものとする", () => {
@@ -797,7 +797,24 @@ describe("メッセージ（message）", () => {
         initialCoins: DEFAULT_SETTINGS.initialCoins,
       },
     });
-    expect((room.store.room as Stored).mark).toEqual({ phase: "waiting", demo: false });
+    expect((room.store.room as Stored).mark).toEqual({ phase: "waiting", demo: false, host: room.alice.pass.memberId });
+  });
+
+  it("司会者が代わったら、代わったことだけを書き（ID は書かない）、代わった人を局面と一緒に置く", () => {
+    // Arrange
+    const room = lobby();
+
+    // Act
+    say(room, room.bob.peer, { type: "host.claim", takeover: true });
+
+    // Assert
+    expect(room.logs.lines.at(-1)).toEqual({
+      origin: { trigger: "message" },
+      level: "info",
+      message: "host taken over",
+      fields: { phase: "lobby", round: 0 },
+    });
+    expect((room.store.room as Stored).mark).toEqual({ phase: "lobby", demo: false, host: room.bob.pass.memberId });
   });
 
   it("移り変わりは前に書いた局面から書く", () => {
@@ -1108,7 +1125,7 @@ describe("作る（create）", () => {
     expect(room.store.room).toMatchObject({
       saved: { room: { value: "lobby", context: { code: "1234" } } },
       touchedAt: room.clock.now,
-      mark: { phase: "lobby", demo: false },
+      mark: { phase: "lobby", demo: false, host: null },
     });
     // 誰も入らないままなら、10分後に保存を消す
     expect(room.alarm.calls).toEqual([room.clock.now + 10 * MINUTE]);

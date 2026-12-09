@@ -24,3 +24,21 @@ test("切れているあいだに司会者が曲名を出しても、つなが�
   await expect(hanako.room.reconnecting).toBeHidden();
   await expect(hanako.room.songTitle).toHaveText(title!);
 });
+
+test("チームを変える札を開いたまま切れたら、札は変えられず、つながっていないわけを読み上げる", async ({ party }) => {
+  // Arrange: はなこがチームを変える札を開いたところで、回線が切れる
+  const { code } = await party.host();
+  const { phone: hanako, line } = await party.joinOnLine(code, "はなこ", "チーム2");
+  await hanako.page.getByRole("button", { name: "チームを変更" }).click();
+  const teams = hanako.page.getByRole("radiogroup", { name: "チーム" });
+  await expect(teams.getByRole("radio", { name: /^チーム2/u })).toBeChecked();
+  await line.cut();
+  await expect(hanako.room.reconnecting).toBeVisible();
+
+  // Act
+  await teams.getByRole("radio", { name: /^チーム1/u }).click({ force: true });
+
+  // Assert
+  await expect(teams).toHaveAccessibleDescription(/つながっていないので/u);
+  await expect(teams.getByRole("radio", { name: /^チーム2/u })).toBeChecked();
+});

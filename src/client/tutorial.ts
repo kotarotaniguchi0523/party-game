@@ -1,7 +1,21 @@
 /**
- * 遊び方のアニメ（src/components/Tutorial.tsx）の、コマの並びと再生の進み方と、見たことの印。
+ * 遊び方のアニメ（src/components/Tutorial.tsx）の、コマの並びと再生の進み方と、見たことの印の置き場所。
  * 再生の状態は時刻を受け取る純粋な関数で進め（タイマーは画面が持つ）、止めているあいだは残り時間を減らさない。
+ * 再生の状態は atom（src/client/tutorial-playback-atoms.ts）、見たことの印と部品の読み込みは atom（src/client/tutorial-atoms.ts）に
+ * 持ち、ここは進め方の関数と印の置き場所だけを置く。アニメの部品が受け取るもの（TutorialProps）もここに置く（読み込む前の
+ * トップから、部品を読み込まずに型だけ使えるように）。
  */
+
+/** 遊び方のアニメの部品（Tutorial.tsx）が受け取るもの。 */
+export type TutorialProps = {
+  /** 閉じた（スキップ、最後の「はじめる」、Esc）。 */
+  onClose: () => void;
+  /**
+   * 開いたときから音を鳴らす（遊び方のボタンで開いたとき）。自動で開いたときは、どれかのボタンを押すまで鳴らさない。
+   * 音の合図は作り物の動きから取るので、動きを減らす設定の端末では鳴らない。
+   */
+  audible: boolean;
+};
 
 /** コマの名前。画面の作り物（Tutorial.tsx）と styles（tutorial.css）が、コマごとの絵を選ぶのに使う。 */
 export type TutorialScene = "lobby" | "title" | "bet" | "reveal" | "final";
@@ -104,64 +118,38 @@ export function reducePlayback(playback: Playback, action: PlaybackAction): Play
   }
 }
 
-/** 見たことの印を置く場所（localStorage）。形を変えたら版を上げ、もう一度見せる。 */
+/** 見たことの印を置く場所（localStorage）。形を変えたら版を上げ、もう一度見せる。印は src/client/tutorial-atoms.ts が読み書きする。 */
 export const TUTORIAL_SEEN_KEY = "party-game:tutorial-seen:v1";
 
 /**
- * 見たことの印。トップが useSyncExternalStore で読む。atom は src/client/atoms.ts で作り、ルームごとの store（Room の
- * Provider）で使う決まりで、トップはその外にある。Jotai の既定の store を使うと store が2つになるので、atom にはせず、
- * localStorage を読み書きする関数（src/client/pass.ts の参加証と同じ）に、読んでいる画面への知らせを足して持つ。
+ * 見たことの印の置き場所（localStorage）。印があれば見た。atomWithStorage（tutorial-atoms.ts の見た印）に渡す形。
+ * 保存を切っている端末では localStorage に触るだけで例外になるので、投げずに印がないものとして進める（その画面のあいだ
+ * 閉じたことは tutorial-atoms.ts が手元に持つ）。
  */
-export type SeenFlag = {
-  /** 見た（閉じた）ことがあるか、この画面では出さないと決めた。最初の訪問では false で、トップが自動で開く。 */
-  hasSeen: () => boolean;
-  /** 見た印を置き、読んでいる画面に知らせる。 */
-  markSeen: () => void;
-  /** 印は置かずに、この画面のあいだ（ページを読み込み直すまで）は見たことにし、読んでいる画面に知らせる。 */
-  skipThisPage: () => void;
-  /** 印が変わったら `listener` を呼ぶ。返す関数でやめる。 */
-  subscribe: (listener: () => void) => () => void;
+export const tutorialSeenStorage = {
+  getItem: (key: string): boolean => {
+    try {
+      return localStorage.getItem(key) !== null;
+    } catch {
+      return false;
+    }
+  },
+  setItem: (key: string, seen: boolean): void => {
+    if (!seen) {
+      tutorialSeenStorage.removeItem(key);
+      return;
+    }
+    try {
+      localStorage.setItem(key, "1");
+    } catch {
+      // 印は置けない。その画面のあいだは tutorial-atoms.ts が覚える
+    }
+  },
+  removeItem: (key: string): void => {
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      // 印がないものとして進める
+    }
+  },
 };
-
-/**
- * `key` に置く、見たことの印を作る。保存を切っている端末では localStorage に触るだけで例外になるので、
- * 閉じたことは手元にも持ち、その画面のあいだは出し直さない（次に開いたときは、もう一度出る）。
- * 手元の印はトップを離れて戻っても残るので、トップが自動で開くのをやめたこと（skipThisPage）もここに持つ。
- */
-export function createSeenFlag(key: string): SeenFlag {
-  let closed = false;
-  const listeners = new Set<() => void>();
-  // 閉じたあとにもう一度閉じても（トップは打つたびに skipThisPage を呼ぶ）、印は変わらないので知らせない
-  const close = () => {
-    if (closed) return;
-    closed = true;
-    for (const listener of listeners) listener();
-  };
-  return {
-    hasSeen: () => {
-      if (closed) return true;
-      try {
-        return localStorage.getItem(key) !== null;
-      } catch {
-        return false;
-      }
-    },
-    markSeen: () => {
-      try {
-        localStorage.setItem(key, "1");
-      } catch {
-        // 手元の印だけで足りる
-      }
-      close();
-    },
-    skipThisPage: close,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-  };
-}
-
-export const tutorialSeen: SeenFlag = createSeenFlag(TUTORIAL_SEEN_KEY);

@@ -27,7 +27,10 @@ const NOT_USED: { name: string; reason: string }[] = [
   { name: "hono-party", reason: "hono と同じ" },
   { name: "@pixi/react", reason: "PixiJS は src/client/effects で命令的に動かす" },
   { name: "@pixi/sound", reason: "効果音は Web Audio でその場で作る" },
-  { name: "jotai-eager", reason: "サーバーから届くものはすべて同期の値で、非同期の atom がない" },
+  {
+    name: "jotai-eager",
+    reason: "サーバーから届くものはすべて同期の値。非同期の atom は遊び方のアニメの部品だけで、Suspense で読む",
+  },
   { name: "@xstate/react", reason: "XState はサーバーのルームの中だけで動かす" },
 ];
 
@@ -219,7 +222,7 @@ describe("src の決まり", () => {
   it("atoms を値として読むときは `import * as atoms` で読む（型だけは名前で読んでよい）", () => {
     // Act
     const imports = [...sources, ...listFiles("test")].flatMap((file) =>
-      [...read(file).matchAll(/^import (?!type )(?<what>.+?) from "[^"]*\/atoms";/gmu)].map(
+      [...read(file).matchAll(/^import (?!type )(?<what>.+?) from "[^"]*\/(?:[a-z]+-)*atoms";/gmu)].map(
         (match) => `${file}: ${match.groups?.what}`,
       ),
     );

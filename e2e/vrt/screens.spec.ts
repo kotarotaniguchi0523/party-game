@@ -6,6 +6,7 @@ import { TUTORIAL_STEPS } from "../../src/client/tutorial";
 import { CODE, viewOf } from "../fake-server";
 import { expect, test } from "../fixtures";
 import type { Phone } from "../pages/phone";
+import { tutorialOf } from "../pages/tutorial";
 
 const WIDTHS = [360, 390, 430];
 const TEAMS = [3, 5];
@@ -32,13 +33,13 @@ for (const width of WIDTHS) {
       await phone.home.open();
       await page.getByRole("button", { name: "遊び方" }).click();
       await page.getByRole("button", { name: "アニメで見る" }).click();
-      const tutorial = page.getByRole("dialog", { name: "遊び方" });
-      await tutorial.getByRole("button", { name: "次へ" }).click();
-      await tutorial.getByRole("button", { name: "次へ" }).click();
+      const tutorial = tutorialOf(page);
+      await tutorial.next.click();
+      await tutorial.next.click();
 
-      // Act: 時間で次のコマへ進まないよう止める（動きを減らす設定なので、コマの終わりの形で止まって見える）
-      await tutorial.getByRole("button", { name: "一時停止" }).click();
-      await expect(tutorial.getByText(`3 / ${TUTORIAL_STEPS.length}`)).toBeVisible();
+      // Act: 動きを減らす設定なので、止めて開き、次へで進んでも止まったまま（コマの終わりの形で止まって見える）
+      await expect(tutorial.count).toHaveText(`3 / ${TUTORIAL_STEPS.length}`);
+      await expect(tutorial.resume).toBeVisible();
 
       // Assert: 基準の画像と同じ
       await shoot(phone, `tutorial-bet-${width}`);

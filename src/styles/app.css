@@ -763,8 +763,10 @@ button {
     0 3px 0 #8a5d10;
 }
 
-.segment[data-disabled] {
+/* 読むだけの札（ルームを作っているあいだと、つながっていないあいだ。フォーカスを残すため、無効にしない）も同じに薄くする */
+.segment:is([data-disabled], [data-readonly]) {
   opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .picker {
@@ -792,7 +794,7 @@ button {
   color: #160f3a;
 }
 
-.pick[data-disabled] {
+.pick:is([data-disabled], [data-readonly]) {
   opacity: 0.45;
   cursor: not-allowed;
 }
@@ -3272,6 +3274,15 @@ button {
 
 .switch[data-selected] .switch-thumb {
   transform: translateX(22px);
+}
+
+/* つながっていないあいだ（切り替えられない。フォーカスを残すため、無効にせず読むだけにする） */
+.switch[data-readonly] {
+  cursor: not-allowed;
+}
+
+.switch[data-readonly] .switch-track {
+  opacity: 0.4;
 }
 
 /* ---- 画面の切り替え（View Transitions） ---- */

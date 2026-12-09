@@ -1,9 +1,10 @@
 /**
- * 端末の状態はすべてここに置く。使う側は `import * as atoms from "…/client/atoms"` で読み込み、
- * `atoms.snapshot` や `atoms.cardStack(wordId)` のように書く。atom をほかのファイルに作らない。
+ * 端末の状態は atom にして、このファイルと device-atoms.ts（端末の設定）、tutorial-atoms.ts と tutorial-playback-atoms.ts（遊び方のアニメ）にだけ置く。
+ * 使う側は `import * as atoms from "…/client/atoms"` で読み込み、`atoms.snapshot` や `atoms.cardStack(wordId)` のように書く。
  *
- * store はルームごとに作る。サーバーから届いたメッセージは `atoms.receive` に渡し、
- * 画面からの操作は `atoms.placeBet`、`atoms.undoLast`、`atoms.requestAdmin` などに渡す。
+ * このファイルはルームの状態（設計の 6.3）。参加証を持ってルームの画面に入ったあとの状態だけを持ち、ルームごとに作る store
+ * （room-link.ts の createStore と、Room の Provider）に置く。サーバーから届いたメッセージは `atoms.receive` に渡し、画面からの
+ * 操作は `atoms.placeBet`、`atoms.undoLast`、`atoms.requestAdmin` などに渡す。
  */
 import { atom } from "jotai/vanilla";
 import type { Getter, Setter } from "jotai/vanilla";
@@ -20,7 +21,7 @@ import { DEMO_DATASET, DEMO_SONG } from "../shared/demo";
 import { ranking as rank, settleRound } from "../shared/payout";
 import { isDemoStage } from "../shared/protocol";
 import type { AdminAction, Bet, ClientMessage, Phase, RoomView, ServerMessage, Stage } from "../shared/protocol";
-import { canRemoveLastTeam, CHIPS, hasPlayers } from "../shared/rules";
+import { CHIPS, hasPlayers, removeTeamBlock } from "../shared/rules";
 import type { Chip } from "../shared/rules";
 
 /** 設計の 6.3。参加証を持ってルームの画面に入ったあとの状態だけを持つ。 */
@@ -59,6 +60,8 @@ export const connection = atom<Connection>("connecting");
 export const selectedChip = atom<Chip>(CHIPS[0]);
 /** 送ったが、まだ返事が来ていない操作（trackPending で書き換える）。 */
 export const pendingOps = atomWithReducer<readonly PendingOp[], PendingEvent>([], trackPending);
+/** 司会者モードのオン・オフを送ったのに、つなぎ直した局面でそうならなかったときの知らせ（スイッチは局面のとおりに戻る）。 */
+const HOST_NOT_SWITCHED = "司会者モードを切り替えられませんでした";
 /** 司会者モードのオン・オフ（hostFlow で書き換える）。スイッチに見せる値と、代わるかを聞くかはここから出す。 */
 const hostRequest = atomWithReducer<HostRequest, HostEvent>(HOST_IDLE, hostFlow);
 /**
@@ -125,8 +128,10 @@ export const songCount = atom((get) => get(settings)?.songCount);
 export const noMembers = atom((get) => !hasPlayers(get(members) ?? []));
 /** いま司会者モードをオンにしているメンバー（ルームに1人だけ）。 */
 export const hostId = atom((get) => get(snapshot)?.hostId ?? null);
+/** 司会者 `host` がこの端末のメンバー `me` か（どちらも決まっていなければ違う）。 */
+const isMe = (host: string | null, me: string | null): boolean => host !== null && host === me;
 /** この端末が司会者モードか。オン・オフはサーバーが持ち、ルームに1人だけ（つなぎ直してもオンのまま）。 */
-export const hostMode = atom((get) => get(hostId) !== null && get(hostId) === get(myId));
+export const hostMode = atom((get) => isMe(get(hostId), get(myId)));
 /** メニューの司会者モードのスイッチ。送ったオン・オフの返事を待つあいだは、送った値を見せる（司会の操作はサーバーの値で出す）。 */
 export const hostSwitch = atom((get) => {
   const request = get(hostRequest);
@@ -147,6 +152,23 @@ export const stage = atom((get) => {
   const view = get(snapshot);
   return view ? stageOf(view) : undefined;
 });
+/** みんなが盤面や結果を見る局面。進んだら司会者のシートを閉じる（司会者も賭けて、結果を見られるように）。 */
+const WATCH: ReadonlySet<Stage> = new Set([
+  "betting",
+  "revealed",
+  "finished",
+  "closed",
+  "practicing",
+  "practiceRevealed",
+]);
+/** 見る局面と版番号（切れているあいだに進んで同じ局面に戻っても別のものに数えるよう、版番号を添える）。見る局面でなければ null。 */
+function watchKey(view: RoomView | null): string | null {
+  if (!view) return null;
+  const now = stageOf(view);
+  return WATCH.has(now) ? `${now}:${view.version}` : null;
+}
+/** 司会者のシート（S5）が開いているか。書くと開く、閉じる。見る局面に進んだら receiveSnapshot が閉じる（設計の 6.6）。 */
+export const hostSheetOpen = atom(false);
 /** 結果の画面を出す局面（本番の開示。デモを開いていない）。 */
 const showsRoundResult = (view: RoomView) => view.phase === "revealed" && view.demo === null;
 
@@ -245,9 +267,9 @@ export const winners = atom((get) => get(ranking).filter((entry) => entry.rank =
 export const teamMembers = atomFamily((teamId: string) =>
   atom((get) => (get(members) ?? []).filter((member) => member.teamId === teamId)),
 );
-/** 最後のチームを外せるか。下限より多く、最後のチームに誰もいないとき（サーバーも同じ条件で断る）。 */
-export const canRemoveTeam = atom((get) =>
-  canRemoveLastTeam({ teams: get(roomTeams) ?? [], members: get(members) ?? [] }),
+/** 最後のチームを外せない訳（rules.ts の removeTeamBlock。サーバーも同じ条件で断る）。外せれば null。 */
+export const removeTeamBlocked = atom((get) =>
+  removeTeamBlock({ teams: get(roomTeams) ?? [], members: get(members) ?? [] }),
 );
 /** どのチームにも入っていないメンバー（参加した順）。ロビーで別の欄に並べる。 */
 export const teamlessMembers = atom((get) => (get(members) ?? []).filter((member) => member.teamId === null));
@@ -542,7 +564,10 @@ function receiveSnapshot(get: Getter, set: Setter, message: Extract<ServerMessag
     if (lost.length > 0) set(returned, (prev) => [...prev, ...lost]);
     set(pendingOps, { type: "lost" });
     set(adminRequest, { type: "settled" });
-    // 司会者モードとチームの変更の返事（host.busy、局面）も失われたかもしれない。つなぎ直した局面で決まるので、待つのをやめる
+    // 司会者モードとチームの変更の返事（host.busy、局面）も失われたかもしれない。つなぎ直した局面で決まるので、待つのをやめる。
+    // 送ったオン・オフにならなかったら（スイッチが戻る）、戻した訳を知らせる
+    const asked = get(hostRequest);
+    if (asked.status === "sending" && asked.on !== isMe(view.hostId, get(myId))) set(notify, HOST_NOT_SWITCHED);
     set(hostRequest, { type: "lost" });
     set(teamRequests, []);
   }
@@ -556,7 +581,10 @@ function receiveSnapshot(get: Getter, set: Setter, message: Extract<ServerMessag
   set(fanfareRound, (current) => nextFanfare(before, view, current));
   set(finale, (shown) => nextFinale(before, view, shown));
   set(rejection, null);
-  set(snapshot, message.view);
+  // 見る局面に進んだら（同じ局面でも版が変われば進んだと数える）、司会者のシートを閉じる。賭けが入っても局面は変わらない
+  const watching = watchKey(view);
+  if (watching !== null && watching !== watchKey(before)) set(hostSheetOpen, false);
+  set(snapshot, view);
   set(clockOffset, message.serverNow - get(clock).read());
   set(connection, "live");
 }
@@ -564,10 +592,12 @@ function receiveSnapshot(get: Getter, set: Setter, message: Extract<ServerMessag
 /** 司会者が代わった（`before` から `after`）ときに、司会者モードを待っていた端末の状態を合わせる。 */
 function followHost(get: Getter, set: Setter, before: string | null, after: string | null): void {
   if (before !== after) {
-    // 前の司会者の端末で開いていた確認ダイアログを閉じる（代わったあとに押しても断られる）
+    // 前の司会者の端末で開いていた確認ダイアログとシートを閉じる（代わったあとに押しても断られる。また司会者になっても、
+    // 閉じたところから始める）
     set(adminRequest, { type: "cancel" });
+    set(hostSheetOpen, false);
     // 送ったオン・オフのとおりに代わったら待つのをやめ、代わるかを聞いていたら聞くのをやめる
-    set(hostRequest, { type: "moved", mine: after === get(myId) });
+    set(hostRequest, { type: "moved", mine: isMe(after, get(myId)) });
   }
 }
 

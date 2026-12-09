@@ -1,25 +1,24 @@
 import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
-import { Suspense, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore, useTransition } from "react";
-import type { SyntheticEvent } from "react";
+import { useAtomValue, useSetAtom } from "jotai/react";
+import { useHydrateAtoms } from "jotai/react/utils";
+import { getDefaultStore } from "jotai/vanilla";
+import { createElement, Suspense, useEffect, useEffectEvent, useRef, useState, useTransition } from "react";
+import type { JSX, SyntheticEvent } from "react";
 import { Button, Disclosure, DisclosurePanel, Form, Heading, Input, Label, TextField } from "react-aria-components";
 import * as v from "valibot";
+import * as atoms from "../client/tutorial-atoms";
 import { unlockAudio } from "../client/effects/sound";
 import { RoomCodeParamSchema, typeRoomCode } from "../client/room-url";
-import { tutorialSeen } from "../client/tutorial";
 import { ButtonLink } from "../components/ButtonLink";
+import { loadTutorial } from "../components/load-tutorial";
 import { Hoard, Sparkles, StageDressing } from "../components/Dressing";
 import { EDGE_HOARD, TOP_HOARD } from "../components/hoards";
-import { lazyTutorial } from "../components/lazy-tutorial";
 import { CHIPS } from "../shared/rules";
 
-/**
- * トップを触った（押す、打つ、選ぶ。スクロールは除く）。読み込みを待つあいだに触っていたら、ページを読み込み直すまで
- * 遊び方のアニメを自動で開かない（している途中で画面を奪わない。トップを離れて戻っても出さない。次の訪問でまた出す）。
- * 遊び方のアニメ（ポータルで body に出る）の中の操作は、React では main を通るが、トップを触ったことにしない。
- */
-function touched(event: SyntheticEvent<HTMLElement>): void {
-  if (event.target instanceof Node && event.currentTarget.contains(event.target)) tutorialSeen.skipThisPage();
-}
+/** 遊び方のアニメの部品を読む関数（atoms.tutorialLoader に入れる。描くたびに同じものを渡す）。 */
+const TUTORIAL_LOADER = { load: loadTutorial };
+// 開発中にこのファイル（か読み込む部品）を差し替えたら、新しい読む関数に入れ替える（useHydrateAtoms は store ごとに1回しか入れない）
+if (import.meta.hot) getDefaultStore().set(atoms.tutorialLoader, TUTORIAL_LOADER);
 
 // ビルド時に事前生成する（tanstackStart の prerender）
 export const Route = createFileRoute("/")({
@@ -29,6 +28,17 @@ export const Route = createFileRoute("/")({
 /** S1 トップ。ルームを作る、部屋番号で入る、遊び方。 */
 function Home() {
   const navigate = useNavigate();
+  // 遊び方のアニメの部品を読む関数を入れる（atom の層は部品を読み込まない）
+  useHydrateAtoms([[atoms.tutorialLoader, TUTORIAL_LOADER]]);
+  const holdTutorial = useSetAtom(atoms.holdTutorial);
+  /**
+   * トップを触った（押す、打つ、選ぶ。スクロールは除く）。読み込みを待つあいだに触っていたら、ページを読み込み直すまで
+   * 遊び方のアニメを自動で開かない（している途中で画面を奪わない。トップを離れて戻っても出さない。次の訪問でまた出す）。
+   * 遊び方のアニメ（ポータルで body に出る）の中の操作は、React では main を通るが、トップを触ったことにしない。
+   */
+  const touched = (event: SyntheticEvent<HTMLElement>) => {
+    if (event.target instanceof Node && event.currentTarget.contains(event.target)) holdTutorial();
+  };
   const router = useRouter();
   const [code, setCode] = useState("");
   // 部屋番号のルームをのぞいて（/room/$code の loader）画面が出るまで、参加するボタンを待たせる
@@ -49,29 +59,26 @@ function Home() {
     const input = codeInput.current;
     if (!input || input.value === code) return;
     // 打ったのは触ったこと。欄から指を離していても、遊び方のアニメを番号の上に出さない
-    tutorialSeen.skipThisPage();
+    holdTutorial();
     input.value = typeCode(input.value);
   });
   // 遊び方のアニメは、初めての訪問で自動で開き、遊び方の「アニメで見る」で開き直せる。事前生成した HTML には出さない
-  const firstVisit = useSyncExternalStore(
-    tutorialSeen.subscribe,
-    () => !tutorialSeen.hasSeen(),
-    () => false,
-  );
-  const [replay, setReplay] = useState(false);
+  const tutorialOpen = useAtomValue(atoms.tutorialOpen);
+  const replayTutorial = useSetAtom(atoms.replayTutorial);
+  const dismissTutorialFailure = useSetAtom(atoms.dismissTutorialFailure);
+  // 開くのを Transition にして、アニメを読み込むあいだ（下の Suspense の中で非同期の atom を読む）はトップをそのまま見せ、
+  // 「アニメで見る」を待たせる
   const [opening, startOpening] = useTransition();
-  const [tutorial, setTutorial] = useState(lazyTutorial);
-  // 「アニメで見る」で開こうとして、遊び方のアニメを読めなかった。ボタンの下に知らせ、押し直したら消す。
-  // 押し直しても、ブラウザは読めなかった JS を覚えていて読み直さないことがあるので、知らせでは読み込み直しを勧める
-  const [unavailable, setUnavailable] = useState(false);
-  const { View: Tutorial } = tutorial;
+  // 「アニメで見る」で開こうとして、遊び方のアニメを読めなかった。ボタンの下に知らせ、押し直したら（読み直すあいだは）消す。
+  // 押し直すと読み直すが、ブラウザは読めなかった JS を覚えていて読み直さないことがあるので、読み込み直しも勧める
+  const unavailable = useAtomValue(atoms.tutorialUnavailable);
   const main = useRef<HTMLElement>(null);
   // 事前生成した HTML のうちに入力欄などを触っていたら（動き出す前なので touched は聞いていない）、触ったことにする
   useEffect(() => {
     const { activeElement } = document;
-    if (activeElement !== main.current && main.current?.contains(activeElement)) tutorialSeen.skipThisPage();
+    if (activeElement !== main.current && main.current?.contains(activeElement)) holdTutorial();
     pickUpTyped();
-  }, []);
+  }, [holdTutorial]);
   return (
     <main ref={main} className="page" onClickCapture={touched} onKeyDownCapture={touched} onFocusCapture={touched}>
       <header className="hero">
@@ -134,21 +141,17 @@ function Home() {
             isPending={opening}
             onPress={() => {
               unlockAudio();
-              // 前の知らせはすぐ消す（また読めなかったら、出し直して読み上げる）
-              setUnavailable(false);
-              // 開くのを Transition にして、アニメを読み込むあいだはトップをそのまま見せ、このボタンを待たせる
-              startOpening(() => {
-                // 裏で読めなかった部品は、出すと読めなかったと知らせるだけなので、押したここで読み直す
-                if (tutorial.failed()) setTutorial(lazyTutorial());
-                setReplay(true);
-              });
+              // 読めなかった知らせはすぐ消す（Transition の中だと、読み直すあいだ前の画面のまま残る）
+              dismissTutorialFailure();
+              // 前に読めなかった部品は読み直す。読むあいだはボタンを待ち中にし、また読めなかったら知らせを出し直して読み上げる
+              startOpening(() => replayTutorial());
             }}
           >
             アニメで見る
           </Button>
           {unavailable && (
             <p className="form-error" role="alert">
-              アニメを読み込めませんでした。通信を確かめて、ページを読み込み直してください。
+              アニメを読み込めませんでした。通信を確かめて、もう一度押してください。それでも出なければ、ページを読み込み直してください。
             </p>
           )}
           <ol>
@@ -168,25 +171,20 @@ function Home() {
         </DisclosurePanel>
       </Disclosure>
       {/* 境界はいつも置いておく（Transition で開くと、読み込むあいだ空の fallback に替えずに待つ） */}
-      <Suspense>
-        {(firstVisit || replay) && (
-          <Tutorial
-            audible={replay}
-            onClose={() => {
-              tutorialSeen.markSeen();
-              setReplay(false);
-            }}
-            onUnavailable={() => {
-              // 読めなかったら、ページを読み込み直すまで自動では開かない（開き直すたびに読みに行かない）
-              tutorialSeen.skipThisPage();
-              // 知らせるのは「アニメで見る」を押したときだけ（自動で開けなかったのは、黙ってやめる）
-              setUnavailable(replay);
-              setReplay(false);
-              setTutorial(lazyTutorial());
-            }}
-          />
-        )}
-      </Suspense>
+      <Suspense>{tutorialOpen && <TutorialView />}</Suspense>
     </main>
   );
+}
+
+/**
+ * 遊び方のアニメ。部品は非同期の atom（atoms.tutorialView）から読み、読むあいだは外の Suspense で待つ。
+ * 読めなかったら何も出さない（「アニメで見る」で開いたときは、トップが atoms.tutorialUnavailable で知らせる）。
+ */
+function TutorialView(): JSX.Element | null {
+  const Tutorial = useAtomValue(atoms.tutorialView);
+  const replay = useAtomValue(atoms.tutorialReplay);
+  const close = useSetAtom(atoms.closeTutorial);
+  if (!Tutorial) return null;
+  // 部品は読み込んだモジュールのもので、描くたびに同じものが返る（描くたびに作る部品ではない）
+  return createElement(Tutorial, { audible: replay, onClose: close });
 }

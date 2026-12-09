@@ -16,7 +16,7 @@ import type { Outgoing } from "../usecase/commands";
 import type { Peer, RoomPorts } from "./ports";
 import { createRoomCore, restoreRoomCore } from "./room-core";
 import type { RoomCore } from "./room-core";
-import { logRejection, logTransitions, markOf, sharedView } from "./room-log";
+import { logRejection, logTransitions, markOf, restoredMark, sharedView } from "./room-log";
 import type { RoomMark } from "./room-log";
 import { datasetsOf, parseStored } from "./stored";
 
@@ -84,7 +84,7 @@ export function createRoomService(ports: RoomPorts): RoomService {
     const core = stored && own && restoreRoomCore(depsFor(own), stored.saved);
     if (stored && core) {
       // 戻すときに締め切った分（休止中に締切を過ぎた）は、保存してあった局面からの移り変わりとして次の保存で書く
-      live = { core, mark: stored.mark ?? markOf(core.view()), touchedAt: stored.touchedAt };
+      live = { core, mark: restoredMark(stored.mark, core.view()), touchedAt: stored.touchedAt };
       return false;
     }
     live = null;

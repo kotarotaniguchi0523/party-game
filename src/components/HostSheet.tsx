@@ -1,4 +1,4 @@
-import { useAtomValue, useSetAtom } from "jotai/react";
+import { useAtom, useAtomValue, useSetAtom } from "jotai/react";
 import { useState } from "react";
 import type { JSX, ReactNode } from "react";
 import {
@@ -14,34 +14,19 @@ import {
 } from "react-aria-components";
 import * as atoms from "../client/atoms";
 import type { Dataset } from "../shared/dataset";
-import type { AdminAction, Stage } from "../shared/protocol";
-import { MAX_TEAMS, songsLeft } from "../shared/rules";
+import type { AdminAction } from "../shared/protocol";
+import { MAX_TEAMS, MIN_TEAMS, songsLeft } from "../shared/rules";
 import { SettingsFields } from "./SettingsFields";
-
-const WATCH: ReadonlySet<Stage> = new Set([
-  "betting",
-  "revealed",
-  "finished",
-  "closed",
-  "practicing",
-  "practiceRevealed",
-]);
+import { useOffline } from "./offline";
+import { OfflineReason, SoftButton } from "./SoftButton";
 
 /**
  * S5 司会者モード。盤面とは色を変えた、下から出るシート。チップの列と離して上の帯のボタンから開く。
  * いまの局面で使える操作だけを出す（設計の 6.6）。
  */
 export function HostSheet(): JSX.Element {
-  const stage = useAtomValue(atoms.stage)!;
-  const version = useAtomValue(atoms.version);
-  const [open, setOpen] = useState(false);
-  // みんなが盤面や結果を見る局面（受付中、結果、デモ）に進んだらシートを閉じる。司会者も賭けて、結果を見られるように
-  const watch = WATCH.has(stage) ? `${stage}:${version}` : null;
-  const [seen, setSeen] = useState(watch);
-  if (watch !== seen) {
-    setSeen(watch);
-    if (watch !== null) setOpen(false);
-  }
+  // みんなが盤面や結果を見る局面（受付中、結果、デモ）に進んだら閉じる（atoms.hostSheetOpen）
+  const [open, setOpen] = useAtom(atoms.hostSheetOpen);
   return (
     <DialogTrigger isOpen={open} onOpenChange={setOpen}>
       <Button className="host-open">司会</Button>
@@ -65,30 +50,40 @@ export function HostSheet(): JSX.Element {
 type ActProps = {
   action: AdminAction;
   tone?: "primary" | "danger";
-  isDisabled?: boolean;
+  /** 押せないわけ。あれば押せず、押せないあいだ、ボタンの説明として読み上げる。 */
+  blocked?: string;
   children: ReactNode;
 };
 
-/**
- * 司会者の操作のボタン。押したボタンが、押した結果（返事待ち、チームの上限）で無効になるとフォーカスが外れるので、
- * 無効にするのはつながっていないときだけにする。返事待ちは isPending、押せないときは aria-disabled で知らせ、押しても何もしない。
- */
-function Act({ action, tone, isDisabled, children }: ActProps) {
+/** 司会者の操作のボタン。返事待ちは isPending、押せないとき（つながっていない、`blocked` のわけがある）は押しても送らない。 */
+function Act({ action, tone, blocked, children }: ActProps) {
   const live = useAtomValue(atoms.live);
   const busy = useAtomValue(atoms.adminBusy);
   const request = useSetAtom(atoms.requestAdmin);
   return (
-    <Button
+    <SoftButton
       className={`button ${tone ?? "plain"}`}
-      isDisabled={!live}
       isPending={busy}
-      aria-disabled={isDisabled || undefined}
-      onPress={() => {
-        if (!isDisabled) request(action);
-      }}
+      offline={!live}
+      reason={blocked}
+      onPress={() => request(action)}
     >
       {children}
-    </Button>
+    </SoftButton>
+  );
+}
+
+/** ゲームを始める（デモからも）。チームに入っている人がいなければ始められない。 */
+function StartGame({ tone, children }: Pick<ActProps, "tone" | "children">) {
+  const noMembers = useAtomValue(atoms.noMembers);
+  return (
+    <Act
+      action={{ kind: "startGame" }}
+      tone={tone}
+      blocked={noMembers ? "チームに入っている人がいないので、まだ始められません" : undefined}
+    >
+      {children}
+    </Act>
   );
 }
 
@@ -96,17 +91,23 @@ function Act({ action, tone, isDisabled, children }: ActProps) {
 function AddTeam() {
   const teamCount = useAtomValue(atoms.teamIds).length;
   return (
-    <Act action={{ kind: "addTeam" }} isDisabled={teamCount >= MAX_TEAMS}>
+    <Act action={{ kind: "addTeam" }} blocked={teamCount >= MAX_TEAMS ? `チームは${MAX_TEAMS}つまでです` : undefined}>
       チームを追加
     </Act>
   );
 }
 
+/** チームを減らせない訳の読み上げ。 */
+const REMOVE_TEAM_BLOCKED = {
+  fewest: `チームは${MIN_TEAMS}つより減らせません`,
+  occupied: "最後のチームに人がいるので減らせません。先にチームを変えてもらってください",
+} as const;
+
 /** 最後のチームを外す。誰もいないチームだけ（入っている人がいれば、先にチームを変えてもらう）。 */
 function RemoveTeam() {
-  const removable = useAtomValue(atoms.canRemoveTeam);
+  const block = useAtomValue(atoms.removeTeamBlocked);
   return (
-    <Act action={{ kind: "removeTeam" }} isDisabled={!removable}>
+    <Act action={{ kind: "removeTeam" }} blocked={block === null ? undefined : REMOVE_TEAM_BLOCKED[block]}>
       チームを減らす
     </Act>
   );
@@ -119,7 +120,6 @@ function UndoReveal() {
 /** デモ中の操作。デモを始めた局面（ロビーか開示のあと）の操作も残す。 */
 function PracticeActions({ revealed }: { revealed: boolean }) {
   const phase = useAtomValue(atoms.phase);
-  const noMembers = useAtomValue(atoms.noMembers);
   return (
     <div className="actions">
       <p className="sheet-note">練習中です。本番の点数には数えません。</p>
@@ -134,9 +134,7 @@ function PracticeActions({ revealed }: { revealed: boolean }) {
       )}
       {phase === "lobby" && (
         <>
-          <Act action={{ kind: "startGame" }} isDisabled={noMembers}>
-            デモを終了して開始
-          </Act>
+          <StartGame>デモを終了して開始</StartGame>
           <AddTeam />
         </>
       )}
@@ -146,13 +144,37 @@ function PracticeActions({ revealed }: { revealed: boolean }) {
   );
 }
 
+/** ロビーの操作（設定、チームの増減、デモ、開始）。 */
+function LobbyActions() {
+  const settings = useAtomValue(atoms.settings)!;
+  const request = useSetAtom(atoms.requestAdmin);
+  const { live, offlineReason } = useOffline();
+  return (
+    <div className="actions">
+      {/* 返事待ちのあいだに選んでも requestAdmin が捨てる。つながっていないあいだも、無効にすると選んだ項目からフォーカスが
+          外れるので、読むだけにしてわけを読み上げる */}
+      <SettingsFields
+        value={settings}
+        isReadOnly={!live}
+        aria-describedby={offlineReason}
+        onChange={(change) => request({ kind: "updateSettings", settings: change })}
+      />
+      <OfflineReason id={offlineReason} />
+      {/* デモ中はチームを減らせない（サーバーが断る）ので、減らすのはロビーでだけ */}
+      <div className="act-pair">
+        <AddTeam />
+        <RemoveTeam />
+      </div>
+      <Act action={{ kind: "demoStart" }}>デモ（ルール説明）</Act>
+      <StartGame tone="primary">ゲームを開始</StartGame>
+    </div>
+  );
+}
+
 function HostActions() {
   const stage = useAtomValue(atoms.stage);
   const settings = useAtomValue(atoms.settings)!;
-  const noMembers = useAtomValue(atoms.noMembers);
   const played = useAtomValue(atoms.played)!;
-  const request = useSetAtom(atoms.requestAdmin);
-  const live = useAtomValue(atoms.live);
 
   const more = songsLeft(played, settings);
   switch (stage) {
@@ -160,25 +182,7 @@ function HostActions() {
     case "practiceRevealed":
       return <PracticeActions revealed={stage === "practiceRevealed"} />;
     case "lobby":
-      return (
-        <div className="actions">
-          {/* 返事待ちのあいだに選んでも requestAdmin が捨てる。無効にすると、選んだ項目からフォーカスが外れる */}
-          <SettingsFields
-            value={settings}
-            isDisabled={!live}
-            onChange={(change) => request({ kind: "updateSettings", settings: change })}
-          />
-          {/* デモ中はチームを減らせない（サーバーが断る）ので、減らすのはロビーでだけ */}
-          <div className="act-pair">
-            <AddTeam />
-            <RemoveTeam />
-          </div>
-          <Act action={{ kind: "demoStart" }}>デモ（ルール説明）</Act>
-          <Act action={{ kind: "startGame" }} tone="primary" isDisabled={noMembers}>
-            ゲームを開始
-          </Act>
-        </div>
-      );
+      return <LobbyActions />;
     case "waiting":
       return (
         <div className="actions">
@@ -268,14 +272,15 @@ function HostActions() {
 function ArtistPicker() {
   const artistId = useAtomValue(atoms.artistId) ?? null;
   const datasets = useAtomValue(atoms.data);
-  const live = useAtomValue(atoms.live);
   const request = useSetAtom(atoms.requestAdmin);
-  // 設定と同じく、返事待ちのあいだも無効にしない（選んだ歌手からフォーカスが外れる）
+  const { live, offlineReason } = useOffline();
+  // 設定と同じく、返事待ちのあいだもつながっていないあいだも無効にしない（選んだ歌手からフォーカスが外れる）
   return (
     <RadioGroup
       className="picker"
       value={artistId}
-      isDisabled={!live}
+      isReadOnly={!live}
+      aria-describedby={offlineReason}
       onChange={(next) => request({ kind: "changeArtist", artistId: next })}
     >
       <Label>{artistId ? "歌手を変える" : "歌手を選ぶ"}</Label>
@@ -284,6 +289,7 @@ function ArtistPicker() {
           {artist.name}
         </Radio>
       ))}
+      <OfflineReason id={offlineReason} />
     </RadioGroup>
   );
 }
@@ -316,7 +322,7 @@ function Songs({ dataset, kind, label }: { dataset: Dataset; kind: "showTitle" |
           </Radio>
         ))}
       </RadioGroup>
-      <Act action={{ kind, songId: songId ?? "" }} tone="primary" isDisabled={noSong}>
+      <Act action={{ kind, songId: songId ?? "" }} tone="primary" blocked={noSong ? "曲を選んでください" : undefined}>
         {label}
       </Act>
     </>

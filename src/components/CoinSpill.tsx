@@ -1,6 +1,7 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
-import { onTap, prefersReducedMotion } from "../client/dom";
+import { onTap } from "../client/dom";
+import { useReducedMotion } from "./motion";
 import { playJingle } from "../client/effects/sound";
 import { COIN_DROP, COIN_FALL, layoutSpill } from "../client/spill-layout";
 import type { SpillItem } from "../client/spill-layout";
@@ -67,8 +68,11 @@ export const CoinSpill = memo(function CoinSpill({
     return () => observer.disconnect();
   }, [pour, started, poured]);
   const pouring = pour && poured;
+  // 注ぎ始めるときの設定で決める（注いでいる途中や積み終えたあとに設定を変えても、注ぎ直さない）
+  const reducedMotion = useReducedMotion();
+  const still = useEffectEvent(() => reducedMotion);
   useEffect(() => {
-    if (!pouring || prefersReducedMotion()) return;
+    if (!pouring || still()) return;
     const element = host.current!;
     const finish = () => {
       for (const animation of element.getAnimations({ subtree: true })) animation.finish();

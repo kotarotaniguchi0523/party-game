@@ -1,9 +1,9 @@
 import { useAtomValue } from "jotai/react";
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 import type { JSX } from "react";
 import * as atoms from "../client/atoms";
-import { prefersReducedMotion } from "../client/dom";
 import { duration } from "../client/tokens";
+import { useReducedMotion } from "./motion";
 import { formatCoins, formatDelta, teamStyle } from "./team";
 
 /** 全チームの順位と残高。`deltas` があればこの曲の増減を添え、残高を数え上げて見せる。 */
@@ -36,10 +36,13 @@ export function RankingTable({ deltas }: { deltas?: Record<string, number> }): J
 /** 残高が回りながら増えていく。結果を少し見せてから数え始める。描き直しを起こさないよう、数字は DOM に直接書く。 */
 export function CountUp({ from, to }: { from: number; to: number }): JSX.Element {
   const ref = useRef<HTMLSpanElement>(null);
+  // 数え始めるときの設定で決める（数えている途中や数え終えたあとに設定を変えても、数え直さない）
+  const reducedMotion = useReducedMotion();
+  const still = useEffectEvent(() => reducedMotion);
   useEffect(() => {
     const element = ref.current;
     if (!element) return;
-    if (from === to || prefersReducedMotion()) {
+    if (from === to || still()) {
       element.textContent = formatCoins(to);
       return;
     }

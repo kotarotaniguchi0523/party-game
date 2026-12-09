@@ -12,7 +12,7 @@ export const RESCUE_COINS = 100;
 export const DEFAULT_TEAM_COUNT = 3;
 /** ロビーで司会者が増やせる上限と、減らせる下限。 */
 export const MAX_TEAMS = 5;
-const MIN_TEAMS = 2;
+export const MIN_TEAMS = 2;
 export const DEMO_COINS = 1000;
 export const NICKNAME_MAX = 12;
 /** 1つのルームに入れる人数。 */
@@ -30,6 +30,10 @@ export type Settings = v.InferOutput<typeof SettingsSchema>;
 
 export const DEFAULT_SETTINGS: Settings = { initialCoins: 1000, songCount: 10, betSeconds: 20 };
 
+/** 設定の札の値（文字）に当たる選択肢（INITIAL_COINS などのうち）。選べない値なら undefined。 */
+export const optionOf = <T extends number>(options: readonly T[], value: string | undefined): T | undefined =>
+  options.find((option) => String(option) === value);
+
 /** 開示した曲数が、設定の曲数に達していない。 */
 export const songsLeft = (played: number, settings: Settings): boolean => played < settings.songCount;
 
@@ -38,8 +42,15 @@ export const RoomCodeSchema = v.pipe(v.string(), v.regex(/^\d{4}$/u));
 
 /** チームとメンバーのうち、チームの決まりで見るところ。`teamId` が null のメンバーはどのチームにも入っていない。 */
 type Roster = { teams: readonly { id: string }[]; members: readonly { teamId: string | null }[] };
-/** 最後のチームを外せる。下限より多く、最後のチームに誰もいない（入っている人のチームは勝手に変えない）。 */
-export const canRemoveLastTeam = ({ teams, members }: Roster): boolean =>
-  teams.length > MIN_TEAMS && !members.some((member) => member.teamId === teams.at(-1)!.id);
+/**
+ * 最後のチームを外せない訳。下限の数しかない（"fewest"）か、最後のチームに人がいる（"occupied"。入っている人のチームは
+ * 勝手に変えない）。外せれば null。
+ */
+export function removeTeamBlock({ teams, members }: Roster): "fewest" | "occupied" | null {
+  if (teams.length <= MIN_TEAMS) return "fewest";
+  return members.some((member) => member.teamId === teams.at(-1)!.id) ? "occupied" : null;
+}
+/** 最後のチームを外せる（外せない訳がない）。 */
+export const canRemoveLastTeam = (roster: Roster): boolean => removeTeamBlock(roster) === null;
 /** チームに入っているメンバーがいる。いなければゲームを始めない（司会だけの人では遊べない）。 */
 export const hasPlayers = (members: Roster["members"]): boolean => members.some((member) => member.teamId !== null);

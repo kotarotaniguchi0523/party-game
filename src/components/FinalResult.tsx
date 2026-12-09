@@ -2,13 +2,14 @@ import { useAtomValue } from "jotai/react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { JSX } from "react";
 import * as atoms from "../client/atoms";
-import { centerOf, prefersReducedMotion } from "../client/dom";
+import { centerOf } from "../client/dom";
 import { HOARD_MAX } from "../client/coin-layout";
 import { bindEffect, runEffect } from "../client/effects/runner";
 import { playFanfare } from "../client/effects/sound";
 import { length } from "../client/tokens";
 import { CoinHoard } from "./CoinHoard";
 import { CoinSpill } from "./CoinSpill";
+import { useReducedMotion } from "./motion";
 import { Sparkles, StageDressing } from "./Dressing";
 import { RankingTable } from "./RankingTable";
 import { formatCoins, formatDelta, teamStyle } from "./team";
@@ -122,11 +123,14 @@ function Awards(): JSX.Element {
 function Celebration({ won, onSettled }: { won: boolean; onSettled: () => void }) {
   const host = useRef<HTMLDivElement>(null);
   const settled = useEffectEvent(onSettled);
+  // 始めるときの設定で決める（流している途中で設定を変えても、流し直さない）
+  const reducedMotion = useReducedMotion();
+  const still = useEffectEvent(() => reducedMotion);
   useEffect(() => {
     // 音は片付けで止める（開発の StrictMode で effect を2回流しても、2回は鳴らさない）
     const stopFanfare = playFanfare(won);
     const winner = document.querySelector(".winner");
-    if (prefersReducedMotion() || !winner) {
+    if (still() || !winner) {
       settled();
       return stopFanfare;
     }

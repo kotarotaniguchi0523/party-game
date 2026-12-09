@@ -1,12 +1,14 @@
 import { useAtomValue, useSetAtom } from "jotai/react";
-import { ViewTransition } from "react";
+import { useState, ViewTransition } from "react";
 import type { CSSProperties, JSX } from "react";
-import { Button, Dialog, DialogTrigger, Heading, Popover, Switch } from "react-aria-components";
+import { Button, Dialog, DialogTrigger, Popover, Switch } from "react-aria-components";
 import * as atoms from "../client/atoms";
 import { isDemoStage } from "../shared/protocol";
 import type { Phase, Stage } from "../shared/protocol";
-import { CenteredDialog } from "./ConfirmDialog";
+import { ConfirmAlert } from "./ConfirmDialog";
 import { HostSheet } from "./HostSheet";
+import { useOffline } from "./offline";
+import { OfflineReason } from "./SoftButton";
 import { formatCoins, teamStyle } from "./team";
 
 const PHASE_LABEL: Record<Phase, string> = {
@@ -110,7 +112,7 @@ function Menu() {
   const host = useAtomValue(atoms.host);
   const me = useAtomValue(atoms.me);
   const myTeam = useAtomValue(atoms.myTeam);
-  const live = useAtomValue(atoms.live);
+  const { live, offlineReason } = useOffline();
   return (
     <>
       <DialogTrigger>
@@ -124,12 +126,20 @@ function Menu() {
                 {me.nickname}（{myTeam?.name ?? "チームなし"}）
               </p>
             )}
-            <Switch className="switch" isSelected={hostSwitch} isDisabled={!live} onChange={setHostMode}>
+            {/* つながっていないあいだは切り替えない。無効にするとフォーカスが外れるので、読むだけにして、わけを読み上げる */}
+            <Switch
+              className="switch"
+              isSelected={hostSwitch}
+              isReadOnly={!live}
+              aria-describedby={offlineReason}
+              onChange={setHostMode}
+            >
               <span className="switch-track" aria-hidden>
                 <span className="switch-thumb" />
               </span>
               司会者モード
             </Switch>
+            <OfflineReason id={offlineReason} />
             <p className="menu-note">
               オンにすると、ゲームを進める操作が「司会」ボタンから出せます。賭けはそのまま続けられます。司会者はルームに1人だけです。
             </p>
@@ -148,29 +158,18 @@ function TakeOverDialog() {
   const host = useAtomValue(atoms.host);
   const takeOver = useSetAtom(atoms.takeOverHost);
   const cancel = useSetAtom(atoms.cancelTakeOver);
-  // つながっていないあいだは送れない（ためずに捨てる）ので、確認ダイアログと同じく押せなくする
-  const live = useAtomValue(atoms.live);
   const name = host?.nickname ?? "ほかの人";
+  // 閉じる動きのあいだも、聞いたときの司会者の名前を出したままにする（代わったあとの局面で、自分の名前に変わらない）
+  const [asked, setAsked] = useState(name);
+  if (busy && name !== asked) setAsked(name);
   return (
-    <CenteredDialog
-      role="alertdialog"
+    <ConfirmAlert
       isOpen={busy}
-      onOpenChange={(open) => {
-        if (!open) cancel();
-      }}
-    >
-      <Heading slot="title">司会者を代わりますか？</Heading>
-      <p>
-        いまは{name}さんが司会者モードです。代わると、{name}さんの司会者モードはオフになります。
-      </p>
-      <div className="confirm-buttons">
-        <Button className="button plain" onPress={() => cancel()}>
-          やめる
-        </Button>
-        <Button className="button primary" isDisabled={!live} onPress={() => takeOver()}>
-          代わる
-        </Button>
-      </div>
-    </CenteredDialog>
+      title="司会者を代わりますか？"
+      description={`いまは${asked}さんが司会者モードです。代わると、${asked}さんの司会者モードはオフになります。`}
+      confirm="代わる"
+      onConfirm={takeOver}
+      onCancel={cancel}
+    />
   );
 }

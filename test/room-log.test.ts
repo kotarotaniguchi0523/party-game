@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { createLogger } from "../src/server/log.server";
 import type { Outgoing } from "../src/server/room/usecase/commands";
-import { logRejection, logTransitions, markOf, sharedView } from "../src/server/room/service/room-log";
+import { logRejection, logTransitions, markOf, restoredMark, sharedView } from "../src/server/room/service/room-log";
 import type { ClientMessage } from "../src/shared/protocol";
 import { DEFAULT_SETTINGS } from "../src/shared/rules";
 import { captureConsole } from "./fakes";
@@ -266,6 +266,28 @@ describe("局面の移り変わりのログ", () => {
         }),
       ],
     },
+    {
+      name: "司会者が外れる",
+      arrange: () => lobbyRoom(),
+      act: (room) => room.core.handle(room.alice, { type: "host.release" }),
+      lines: [info("host released", { phase: "lobby", round: 0 })],
+    },
+    {
+      name: "いなかった司会者が付く",
+      arrange: () => {
+        const room = lobbyRoom();
+        room.core.handle(room.alice, { type: "host.release" });
+        return room;
+      },
+      act: (room) => room.core.handle(room.bob, { type: "host.claim", takeover: false }),
+      lines: [info("host claimed", { phase: "lobby", round: 0 })],
+    },
+    {
+      name: "受付中に司会者がほかの人に代わる",
+      arrange: () => bettingRoom(),
+      act: (room) => claimHost(room.core, room.bob),
+      lines: [info("host taken over", { phase: "betting", round: 1 })],
+    },
   ])("$name", async ({ arrange, act, lines }) => {
     // Arrange
     const room = arrange();
@@ -305,7 +327,12 @@ describe("局面の移り変わりのログ", () => {
     },
     { name: "断った操作", arrange: () => lobbyRoom(), act: hostDoes({ kind: "reveal" }) },
     { name: "締切の前のアラーム", arrange: () => bettingRoom(), act: (room) => room.core.deadline() },
-  ])("局面もデモの開閉も変わらないものは書かない: $name", async ({ arrange, act }) => {
+    {
+      name: "司会者がもう一度オンにする",
+      arrange: () => lobbyRoom(),
+      act: (room) => claimHost(room.core, room.alice),
+    },
+  ])("局面もデモの開閉も司会者も変わらないものは書かない: $name", async ({ arrange, act }) => {
     // Arrange
     const room = arrange();
 
@@ -314,6 +341,42 @@ describe("局面の移り変わりのログ", () => {
 
     // Assert
     expect(lines).toEqual([]);
+  });
+
+  it("司会者を持たない前の要約（足す前に置いたもの）は、戻した局面の司会者で埋める", () => {
+    // Arrange
+    const room = lobbyRoom();
+    claimHost(room.core, room.bob);
+    const view = room.core.view();
+
+    // Act
+    const mark = restoredMark({ phase: "lobby", demo: false }, view);
+
+    // Assert
+    expect(mark).toEqual({ phase: "lobby", demo: false, host: room.bob });
+  });
+
+  it("置いた要約の司会者がいない（null）ときは、そのまま残す", () => {
+    // Arrange
+    const room = lobbyRoom();
+    claimHost(room.core, room.bob);
+
+    // Act
+    const mark = restoredMark({ phase: "lobby", demo: false, host: null }, room.core.view());
+
+    // Assert
+    expect(mark.host).toBeNull();
+  });
+
+  it("要約を置いていなければ、戻した局面から作る", () => {
+    // Arrange
+    const room = lobbyRoom();
+
+    // Act
+    const mark = restoredMark(undefined, room.core.view());
+
+    // Assert
+    expect(mark).toEqual(markOf(room.core.view()));
   });
 
   it("全員に配る局面は、返したもののうち最後のもの", () => {
@@ -513,6 +576,7 @@ describe("ログに入れないもの", () => {
 
     expect(lines.map((line) => (line.entry as { message: string }).message)).toEqual(
       expect.arrayContaining([
+        "host claimed",
         "demo started",
         "game started",
         "betting locked",

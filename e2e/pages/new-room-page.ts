@@ -19,9 +19,14 @@ export class NewRoomPage {
     await this.page.waitForLoadState("networkidle");
   }
 
-  /** 設定の札を選ぶ（「制限時間」の「15秒」など）。 */
-  async choose({ label, option }: Choice): Promise<void> {
-    await this.page.getByRole("radiogroup", { name: label }).getByText(option, { exact: true }).click();
+  /** 設定の札（「制限時間」の「15秒」など）。選んだ札は data-selected で塗る。 */
+  segment({ label, option }: Choice): Locator {
+    return this.page.getByRole("radiogroup", { name: label }).getByText(option, { exact: true });
+  }
+
+  /** 設定の札を選ぶ。 */
+  async choose(choice: Choice): Promise<void> {
+    await this.segment(choice).click();
   }
 
   /** ルームを作り、そのルームの参加の画面に移るまで待って、部屋番号を返す。 */
