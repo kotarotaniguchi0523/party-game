@@ -1,11 +1,13 @@
 import { createRouter, useRouter } from "@tanstack/react-router";
 import type { ErrorComponentProps } from "@tanstack/react-router";
-import { prefersReducedMotion } from "./client/dom";
+import { followReducedMotion, prefersReducedMotion } from "./client/dom";
 import { useReportedError } from "./client/reporter";
 import { HomeLink, Retry, Stop } from "./components/JoinForm";
 import { routeTree } from "./routeTree.gen";
 
 export function getRouter() {
+  // 経路の移動は React の外で「動きを減らす」を読むので、端末の中ではアプリのあいだずっと見張る
+  if (typeof window !== "undefined") followReducedMotion();
   return createRouter({
     routeTree,
     scrollRestoration: true,

@@ -1,4 +1,4 @@
-import { useAtomValue, useSetAtom } from "jotai/react";
+import { useAtom, useAtomValue, useSetAtom } from "jotai/react";
 import { useState } from "react";
 import type { JSX, ReactNode } from "react";
 import {
@@ -14,34 +14,17 @@ import {
 } from "react-aria-components";
 import * as atoms from "../client/atoms";
 import type { Dataset } from "../shared/dataset";
-import type { AdminAction, Stage } from "../shared/protocol";
+import type { AdminAction } from "../shared/protocol";
 import { MAX_TEAMS, songsLeft } from "../shared/rules";
 import { SettingsFields } from "./SettingsFields";
-
-const WATCH: ReadonlySet<Stage> = new Set([
-  "betting",
-  "revealed",
-  "finished",
-  "closed",
-  "practicing",
-  "practiceRevealed",
-]);
 
 /**
  * S5 司会者モード。盤面とは色を変えた、下から出るシート。チップの列と離して上の帯のボタンから開く。
  * いまの局面で使える操作だけを出す（設計の 6.6）。
  */
 export function HostSheet(): JSX.Element {
-  const stage = useAtomValue(atoms.stage)!;
-  const version = useAtomValue(atoms.version);
-  const [open, setOpen] = useState(false);
-  // みんなが盤面や結果を見る局面（受付中、結果、デモ）に進んだらシートを閉じる。司会者も賭けて、結果を見られるように
-  const watch = WATCH.has(stage) ? `${stage}:${version}` : null;
-  const [seen, setSeen] = useState(watch);
-  if (watch !== seen) {
-    setSeen(watch);
-    if (watch !== null) setOpen(false);
-  }
+  // みんなが盤面や結果を見る局面（受付中、結果、デモ）に進んだら閉じる（atoms.hostSheetOpen）
+  const [open, setOpen] = useAtom(atoms.hostSheetOpen);
   return (
     <DialogTrigger isOpen={open} onOpenChange={setOpen}>
       <Button className="host-open">司会</Button>

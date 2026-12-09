@@ -1,16 +1,11 @@
-import { useEffect, useReducer, useRef, useState } from "react";
+import { Provider, useAtom } from "jotai/react";
+import { useHydrateAtoms } from "jotai/react/utils";
+import { useEffect, useRef } from "react";
 import type { CSSProperties, JSX } from "react";
 import { Button, Dialog, Heading, Modal, ModalOverlay, ProgressBar } from "react-aria-components";
+import * as atoms from "../client/tutorial-atoms";
 import { unlockAudio } from "../client/effects/sound";
-import {
-  isEnded,
-  isLastStep,
-  isPaused,
-  reducePlayback,
-  remainingMs,
-  startPlayback,
-  TUTORIAL_STEPS,
-} from "../client/tutorial";
+import { isEnded, isLastStep, isPaused, remainingMs, TUTORIAL_STEPS } from "../client/tutorial";
 import { TutorialSceneView } from "./TutorialScenes";
 import type { TutorialScene } from "../client/tutorial";
 import tutorialCss from "../styles/tutorial.css?url";
@@ -55,10 +50,20 @@ export type TutorialProps = {
  * 一言の説明を添える。コマの時間が来たら次へ進み、最後のコマで止まる。
  * 一時停止のボタンかコマのタップで止め、マウスが乗っているあいだも止める（作り物の動きも、進み具合の帯も止まる）。
  * 進み方は src/client/tutorial.ts の reducePlayback、時間を測るのはここのタイマー。
+ * 再生の状態は atom（atoms.playback、atoms.tutorialAudible）に持ち、開くたびに新しい store で頭から始める。
  */
-export function Tutorial({ onClose, audible: audibleAtOpen }: TutorialProps): JSX.Element {
-  const [playback, dispatch] = useReducer(reducePlayback, undefined, () => startPlayback(performance.now()));
-  const [audible, setAudible] = useState(audibleAtOpen);
+export function Tutorial({ onClose, audible }: TutorialProps): JSX.Element {
+  return (
+    <Provider>
+      <TutorialDialog onClose={onClose} audible={audible} />
+    </Provider>
+  );
+}
+
+function TutorialDialog({ onClose, audible: audibleAtOpen }: TutorialProps): JSX.Element {
+  useHydrateAtoms([[atoms.tutorialAudible, audibleAtOpen]]);
+  const [playback, dispatch] = useAtom(atoms.playback);
+  const [audible, setAudible] = useAtom(atoms.tutorialAudible);
   const paused = isPaused(playback);
   const last = isLastStep(playback);
   const ended = isEnded(playback);
@@ -71,7 +76,7 @@ export function Tutorial({ onClose, audible: audibleAtOpen }: TutorialProps): JS
   // 頭から測り直す。初めの描画は、見た目（tutorial.css）を読み終えるまで画面に出ないので、出たときを始まりにする
   useEffect(() => {
     dispatch({ type: "go", step: 0, now: performance.now() });
-  }, []);
+  }, [dispatch]);
 
   // いまのコマの残り時間が来たら次へ。止めたり、コマを移ったりしたら測り直す。最後のコマは見せ終えたらそのまま
   useEffect(() => {
@@ -79,7 +84,7 @@ export function Tutorial({ onClose, audible: audibleAtOpen }: TutorialProps): JS
     const ms = remainingMs(playback, performance.now());
     const timer = setTimeout(() => dispatch({ type: "elapse", step: playback.step, now: performance.now() }), ms);
     return () => clearTimeout(timer);
-  }, [playback]);
+  }, [playback, dispatch]);
 
   /** ボタンを押したら、そこから音を鳴らせる（iPhone は押した中でしか音を出せない）。 */
   const pressed = () => {

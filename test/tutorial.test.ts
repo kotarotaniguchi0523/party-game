@@ -1,12 +1,13 @@
 /**
- * 遊び方のアニメの進み方と、見たことの印（src/client/tutorial.ts）。
+ * 遊び方のアニメの進み方（src/client/tutorial.ts）と、見たことの印と再生の atom（src/client/tutorial-atoms.ts）。
  * 進み方は時刻を渡す純粋な関数なので、時刻の数を並べて確かめる。印の置き場所（localStorage）は外の境界なので、
  * test/fakes.ts の FakeStorage を渡す。
  */
 import * as fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
+import { createStore } from "jotai/vanilla";
+import * as atoms from "../src/client/tutorial-atoms";
 import {
-  createSeenFlag,
   isEnded,
   isLastStep,
   isPaused,
@@ -15,6 +16,7 @@ import {
   startPlayback,
   TUTORIAL_SEEN_KEY,
   TUTORIAL_STEPS,
+  tutorialSeenStorage,
 } from "../src/client/tutorial";
 import type { Playback, PlaybackAction } from "../src/client/tutorial";
 import { FakeStorage, withLocalStorage } from "./fakes";
@@ -364,6 +366,19 @@ describe("止める", () => {
   });
 });
 
+/** トップを開いたように、新しい store（ページの読み込みごと）で印を読み始める。聞いた回数は読み始めたあとから数える。 */
+function openTop(storage: Storage): { store: ReturnType<typeof createStore>; heard: { count: number } } {
+  const store = createStore();
+  const heard = { count: 0 };
+  withLocalStorage(storage, () =>
+    store.sub(atoms.tutorialSeen, () => {
+      heard.count += 1;
+    }),
+  );
+  heard.count = 0;
+  return { store, heard };
+}
+
 describe("見たことの印", () => {
   it("印は、端末に置くほかのもの（参加証）と同じく、このアプリの名前の下に置く", () => {
     // Act
@@ -373,28 +388,37 @@ describe("見たことの印", () => {
     expect(app).toBe("party-game");
   });
 
-  it("初めての端末では、見ていない", () => {
-    // Arrange
-    const flag = createSeenFlag(TUTORIAL_SEEN_KEY);
-
+  it("読み始める前（事前生成した HTML と、動き出した最初の描画）は見たことにして、自動で開かない", () => {
     // Act
-    const seen = withLocalStorage(new FakeStorage(), () => flag.hasSeen());
+    const store = createStore();
 
     // Assert
-    expect(seen).toBe(false);
+    expect(store.get(atoms.tutorialSeen)).toBe(true);
+    expect(store.get(atoms.tutorialOpen)).toBe(false);
+  });
+
+  it("初めての端末では、見ていないので自動で開く", () => {
+    // Act
+    const { store } = openTop(new FakeStorage());
+
+    // Assert
+    expect(store.get(atoms.tutorialSeen)).toBe(false);
+    expect(store.get(atoms.tutorialOpen)).toBe(true);
   });
 
   it("閉じると端末に印を置き、次に開いたトップ（別の読み込み）でも見たことになる", () => {
     // Arrange
     const storage = new FakeStorage();
+    const { store } = openTop(storage);
 
     // Act
-    withLocalStorage(storage, () => createSeenFlag(TUTORIAL_SEEN_KEY).markSeen());
-    const seen = withLocalStorage(storage, () => createSeenFlag(TUTORIAL_SEEN_KEY).hasSeen());
+    withLocalStorage(storage, () => store.set(atoms.closeTutorial));
+    const next = openTop(storage);
 
     // Assert
     expect(storage.items.has(TUTORIAL_SEEN_KEY)).toBe(true);
-    expect(seen).toBe(true);
+    expect(next.store.get(atoms.tutorialSeen)).toBe(true);
+    expect(next.store.get(atoms.tutorialOpen)).toBe(false);
   });
 
   it("ほかの名前の印は、見たことにしない", () => {
@@ -403,83 +427,247 @@ describe("見たことの印", () => {
     storage.items.set("party-game:tutorial-seen:v0", "1");
 
     // Act
-    const seen = withLocalStorage(storage, () => createSeenFlag(TUTORIAL_SEEN_KEY).hasSeen());
+    const { store } = openTop(storage);
 
     // Assert
-    expect(seen).toBe(false);
+    expect(store.get(atoms.tutorialSeen)).toBe(false);
   });
 
   it("保存を切った端末でも投げず、閉じたあとはその画面のあいだ見たことにする", () => {
     // Arrange
     const storage = new FakeStorage({ blocked: true });
-    const flag = createSeenFlag(TUTORIAL_SEEN_KEY);
+    const { store } = openTop(storage);
 
     // Act
-    const before = withLocalStorage(storage, () => flag.hasSeen());
-    withLocalStorage(storage, () => flag.markSeen());
-    const after = withLocalStorage(storage, () => flag.hasSeen());
+    const before = store.get(atoms.tutorialSeen);
+    withLocalStorage(storage, () => store.set(atoms.closeTutorial));
+    const after = store.get(atoms.tutorialSeen);
 
     // Assert
     expect(before).toBe(false);
     expect(after).toBe(true);
   });
 
-  it("印を置くと、読んでいる画面に知らせる。やめた画面には知らせない", () => {
+  it("閉じると、読んでいる画面に1回知らせる。やめた画面には知らせない", () => {
     // Arrange
-    const flag = createSeenFlag(TUTORIAL_SEEN_KEY);
-    const heard: string[] = [];
-    flag.subscribe(() => {
-      heard.push("a");
-    });
-    const stop = flag.subscribe(() => {
-      heard.push("b");
+    const storage = new FakeStorage();
+    const { store, heard } = openTop(storage);
+    const gone = { count: 0 };
+    const stop = store.sub(atoms.tutorialSeen, () => {
+      gone.count += 1;
     });
     stop();
 
     // Act
-    withLocalStorage(new FakeStorage(), () => flag.markSeen());
+    withLocalStorage(storage, () => store.set(atoms.closeTutorial));
 
     // Assert
-    expect(heard).toEqual(["a"]);
+    expect(heard.count).toBe(1);
+    expect(gone.count).toBe(0);
   });
 
-  it("この画面では出さないと決めると、印は置かずに、読み込み直すまで見たことにして知らせる", () => {
+  it("トップを触ると、印は置かずに、読み込み直すまで見たことにして知らせる", () => {
     // Arrange
     const storage = new FakeStorage();
-    const flag = createSeenFlag(TUTORIAL_SEEN_KEY);
-    const heard: string[] = [];
-    flag.subscribe(() => {
-      heard.push("a");
-    });
+    const { store, heard } = openTop(storage);
 
     // Act
-    withLocalStorage(storage, () => flag.skipThisPage());
-    const seen = withLocalStorage(storage, () => flag.hasSeen());
-    const reloaded = withLocalStorage(storage, () => createSeenFlag(TUTORIAL_SEEN_KEY).hasSeen());
+    withLocalStorage(storage, () => store.set(atoms.holdTutorial));
+    const reloaded = openTop(storage);
 
     // Assert
-    expect(seen).toBe(true);
-    expect(heard).toEqual(["a"]);
+    expect(store.get(atoms.tutorialSeen)).toBe(true);
+    expect(heard.count).toBe(1);
     expect(storage.items.has(TUTORIAL_SEEN_KEY)).toBe(false);
-    expect(reloaded).toBe(false);
+    expect(reloaded.store.get(atoms.tutorialSeen)).toBe(false);
   });
 
-  it("出さないと決めたあとにもう一度決めても、印は変わらないので知らせない", () => {
+  it("見たことになったあとに触ったり閉じたりしても、見たかどうかは変わらないので知らせない", () => {
     // Arrange
-    const flag = createSeenFlag(TUTORIAL_SEEN_KEY);
-    const heard: string[] = [];
-    flag.subscribe(() => {
-      heard.push("a");
-    });
+    const storage = new FakeStorage();
+    const { store, heard } = openTop(storage);
 
     // Act
-    withLocalStorage(new FakeStorage(), () => {
-      flag.skipThisPage();
-      flag.skipThisPage();
-      flag.markSeen();
+    withLocalStorage(storage, () => {
+      store.set(atoms.holdTutorial);
+      store.set(atoms.holdTutorial);
+      store.set(atoms.closeTutorial);
     });
 
     // Assert
-    expect(heard).toEqual(["a"]);
+    expect(heard.count).toBe(1);
+  });
+
+  it("「アニメで見る」で開いたあとに閉じると、見た印を置いて閉じる", () => {
+    // Arrange
+    const storage = new FakeStorage();
+    const { store } = openTop(storage);
+    withLocalStorage(storage, () => store.set(atoms.holdTutorial));
+    store.set(atoms.tutorialReplay, true);
+    const opened = store.get(atoms.tutorialOpen);
+
+    // Act
+    withLocalStorage(storage, () => store.set(atoms.closeTutorial));
+
+    // Assert
+    expect(opened).toBe(true);
+    expect(store.get(atoms.tutorialOpen)).toBe(false);
+    expect(store.get(atoms.tutorialReplay)).toBe(false);
+    expect(storage.items.has(TUTORIAL_SEEN_KEY)).toBe(true);
+  });
+});
+
+describe("見たことの印の置き場所（tutorialSeenStorage）", () => {
+  it("見たら「1」を置き（e2e の見た端末と同じ値）、見ていないことにすると消す", () => {
+    // Arrange
+    const storage = new FakeStorage();
+
+    // Act
+    const marked = withLocalStorage(storage, () => {
+      tutorialSeenStorage.setItem(TUTORIAL_SEEN_KEY, true);
+      return storage.items.get(TUTORIAL_SEEN_KEY);
+    });
+    withLocalStorage(storage, () => tutorialSeenStorage.setItem(TUTORIAL_SEEN_KEY, false));
+
+    // Assert
+    expect(marked).toBe("1");
+    expect(storage.items.has(TUTORIAL_SEEN_KEY)).toBe(false);
+  });
+
+  it("外すと印を消す", () => {
+    // Arrange
+    const storage = new FakeStorage();
+    storage.items.set(TUTORIAL_SEEN_KEY, "1");
+
+    // Act
+    const seen = withLocalStorage(storage, () => {
+      tutorialSeenStorage.removeItem(TUTORIAL_SEEN_KEY);
+      return tutorialSeenStorage.getItem(TUTORIAL_SEEN_KEY);
+    });
+
+    // Assert
+    expect(seen).toBe(false);
+  });
+
+  it("保存を切った端末では、読んでも書いても外しても投げず、見ていないことにする", () => {
+    // Arrange
+    const storage = new FakeStorage({ blocked: true });
+
+    // Act
+    const seen = withLocalStorage(storage, () => {
+      tutorialSeenStorage.setItem(TUTORIAL_SEEN_KEY, true);
+      tutorialSeenStorage.setItem(TUTORIAL_SEEN_KEY, false);
+      tutorialSeenStorage.removeItem(TUTORIAL_SEEN_KEY);
+      return tutorialSeenStorage.getItem(TUTORIAL_SEEN_KEY);
+    });
+
+    // Assert
+    expect(seen).toBe(false);
+  });
+});
+
+describe("遊び方のアニメの部品の読み込み", () => {
+  // Node の中では見た目（tutorial.css）を読めないので、部品はいつも読めない（null）
+  it("「アニメで見る」で開いて読めなかったら知らせ、閉じたら知らせを消す", async () => {
+    // Arrange
+    const store = createStore();
+    const stop = store.sub(atoms.tutorialUnavailable, () => {
+      // 知らせを見ている画面
+    });
+
+    // Act
+    store.set(atoms.replayTutorial);
+    const loading = store.get(atoms.tutorialUnavailable);
+    const view = await store.get(atoms.tutorialView);
+    const failed = store.get(atoms.tutorialUnavailable);
+    store.set(atoms.closeTutorial);
+    stop();
+
+    // Assert
+    expect(loading).toBe(false);
+    expect(view).toBeNull();
+    expect(failed).toBe(true);
+    expect(store.get(atoms.tutorialUnavailable)).toBe(false);
+  });
+
+  it("自動で開いて読めなかったときは、知らせない", async () => {
+    // Arrange
+    const store = createStore();
+    const stop = store.sub(atoms.tutorialUnavailable, () => {
+      // 知らせを見ている画面
+    });
+
+    // Act
+    const view = await store.get(atoms.tutorialView);
+    const unavailable = store.get(atoms.tutorialUnavailable);
+    stop();
+
+    // Assert
+    expect(view).toBeNull();
+    expect(unavailable).toBe(false);
+  });
+
+  it("読んでいるあいだに「アニメで見る」を押し直しても、読み直さない", async () => {
+    // Arrange
+    const store = createStore();
+    const stop = store.sub(atoms.tutorialUnavailable, () => {
+      // 知らせを見ている画面
+    });
+    store.set(atoms.replayTutorial);
+    const first = store.get(atoms.tutorialView);
+
+    // Act
+    store.set(atoms.replayTutorial);
+    const again = store.get(atoms.tutorialView);
+    await again;
+    stop();
+
+    // Assert
+    expect(again).toBe(first);
+  });
+
+  it("読めなかった部品は覚えておき、「アニメで見る」を押し直したら読み直す", async () => {
+    // Arrange
+    const store = createStore();
+    const stop = store.sub(atoms.tutorialUnavailable, () => {
+      // 知らせを見ている画面
+    });
+    store.set(atoms.replayTutorial);
+    const first = store.get(atoms.tutorialView);
+    await first;
+
+    // Act
+    const kept = store.get(atoms.tutorialView);
+    store.set(atoms.replayTutorial);
+    const again = store.get(atoms.tutorialView);
+    await again;
+    stop();
+
+    // Assert
+    expect(kept).toBe(first);
+    expect(again).not.toBe(first);
+  });
+});
+
+describe("再生の atom", () => {
+  it("音は、開いた画面が決めるまで鳴らさない", () => {
+    // Act
+    const audible = createStore().get(atoms.tutorialAudible);
+
+    // Assert
+    expect(audible).toBe(false);
+  });
+
+  it("書くと reducePlayback で進める（開くたびの store で、最初のコマから始める）", () => {
+    // Arrange
+    const store = createStore();
+    const start = store.get(atoms.playback);
+
+    // Act
+    store.set(atoms.playback, { type: "go", step: 2, now: start.since + 10 });
+
+    // Assert
+    expect(start.step).toBe(0);
+    expect(store.get(atoms.playback)).toEqual(reducePlayback(start, { type: "go", step: 2, now: start.since + 10 }));
   });
 });

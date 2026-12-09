@@ -1,9 +1,10 @@
 import { useEffectEvent, useLayoutEffect, useRef } from "react";
 import type { JSX } from "react";
 import type { WinTier } from "../client/atoms";
-import { centerOf, prefersReducedMotion } from "../client/dom";
+import { centerOf } from "../client/dom";
 import { bindEffect, runEffect } from "../client/effects/runner";
 import { playClink, playCoin, playJingle } from "../client/effects/sound";
+import { useReducedMotion } from "./motion";
 import { formatCoins } from "./team";
 
 /** 段階ごとのジャラジャラの長さ（秒）と、1秒あたりのコインの音の数。噴き出して積もるあいだ鳴らす。 */
@@ -34,13 +35,16 @@ export function CoinRain({
 }): JSX.Element {
   const host = useRef<HTMLDivElement>(null);
   const settled = useEffectEvent(() => onSettled?.());
+  // 始めるときの設定で決める（流している途中で設定を変えても、流し直さない）
+  const reducedMotion = useReducedMotion();
+  const still = useEffectEvent(() => reducedMotion);
   // 開示の前の額を見せてから数え上げるので、描いた直後（画面に出る前）に始める
   // 音は片付けで止める（開発の StrictMode で effect を2回流しても、2回は鳴らさない）
   useLayoutEffect(() => {
     if (tier === "none") return playCoin();
     const stopSound = playJingle(...JINGLE[tier]);
     const badge = document.querySelector<HTMLElement>(".standing[data-mine] .standing-coins");
-    if (prefersReducedMotion() || !badge) {
+    if (still() || !badge) {
       settled();
       return stopSound;
     }

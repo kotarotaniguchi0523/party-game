@@ -2939,6 +2939,120 @@ describe("司会者モード", () => {
     expect(alice.store.get(atoms.hostMode)).toBe(false);
   });
 
+  it("ロビーで開いた司会者のシートは、チームを足しても（版が進んでも）開いたまま", () => {
+    // Arrange
+    const { room, network, alice } = lobbyTerminals();
+    alice.store.set(atoms.hostSheetOpen, true);
+
+    // Act
+    network.go(room.alice, { kind: "addTeam" });
+
+    // Assert
+    expect(alice.store.get(atoms.hostSheetOpen)).toBe(true);
+  });
+
+  it("みんなが見る局面（デモ）に進むとシートを閉じ、そこで開き直したら開いたまま", () => {
+    // Arrange
+    const { room, network, alice } = lobbyTerminals();
+    alice.store.set(atoms.hostSheetOpen, true);
+
+    // Act
+    network.go(room.alice, { kind: "demoStart" });
+    const closed = alice.store.get(atoms.hostSheetOpen);
+    alice.store.set(atoms.hostSheetOpen, true);
+
+    // Assert
+    expect(closed).toBe(false);
+    expect(alice.store.get(atoms.hostSheetOpen)).toBe(true);
+  });
+
+  it("みんなが見る局面で閉じたシートは、見ない局面（ロビー）に戻っても閉じたまま", () => {
+    // Arrange
+    const { room, network, alice } = lobbyTerminals();
+    alice.store.set(atoms.hostSheetOpen, true);
+    network.go(room.alice, { kind: "demoStart" });
+
+    // Act
+    network.go(room.alice, { kind: "demoEnd" });
+
+    // Assert
+    expect(alice.store.get(atoms.stage)).toBe("lobby");
+    expect(alice.store.get(atoms.hostSheetOpen)).toBe(false);
+  });
+
+  it("司会者のシートは閉じたところから始め、曲を待つ局面（みんなが見ない局面）へ進んでも開いたまま", () => {
+    // Arrange
+    const { room, network, alice } = lobbyTerminals();
+    const first = alice.store.get(atoms.hostSheetOpen);
+    alice.store.set(atoms.hostSheetOpen, true);
+
+    // Act
+    network.go(room.alice, { kind: "startGame" });
+
+    // Assert
+    expect(first).toBe(false);
+    expect(alice.store.get(atoms.stage)).toBe("waiting");
+    expect(alice.store.get(atoms.hostSheetOpen)).toBe(true);
+  });
+
+  it("みんなが見る局面で開いたシートは、見ない局面（ロビー）へ戻っても、つなぎ直して同じ局面が届いても開いたまま", () => {
+    // Arrange
+    const { room, network, alice } = lobbyTerminals();
+    network.go(room.alice, { kind: "demoStart" });
+    alice.store.set(atoms.hostSheetOpen, true);
+
+    // Act
+    alice.drop();
+    alice.reconnect();
+    const reconnected = alice.store.get(atoms.hostSheetOpen);
+    network.go(room.alice, { kind: "demoEnd" });
+
+    // Assert
+    expect(reconnected).toBe(true);
+    expect(alice.store.get(atoms.stage)).toBe("lobby");
+    expect(alice.store.get(atoms.hostSheetOpen)).toBe(true);
+  });
+
+  it("切れているあいだに局面が進み、つなぎ直したら同じ見る局面（受付中）でも別の版なので閉じる", () => {
+    // Arrange
+    const room = bettingRoom();
+    const network = new FakeNetwork(room);
+    const alice = network.connect(room.alice);
+    alice.store.set(atoms.hostSheetOpen, true);
+    alice.drop();
+    network.go(room.alice, { kind: "abort" });
+    network.go(room.alice, { kind: "betStart" });
+
+    // Act
+    alice.reconnect();
+
+    // Assert
+    expect(alice.store.get(atoms.stage)).toBe("betting");
+    expect(alice.store.get(atoms.hostSheetOpen)).toBe(false);
+  });
+
+  it("司会者が代わるとシートを閉じ、また司会者になっても閉じたところから始める", () => {
+    // Arrange
+    const { alice, bob } = lobbyTerminals();
+    alice.store.set(atoms.hostSheetOpen, true);
+
+    // Act
+    bob.store.set(atoms.setHostMode, true);
+    bob.flush();
+    bob.store.set(atoms.takeOverHost);
+    bob.flush();
+    const afterLoss = alice.store.get(atoms.hostSheetOpen);
+    alice.store.set(atoms.setHostMode, true);
+    alice.flush();
+    alice.store.set(atoms.takeOverHost);
+    alice.flush();
+
+    // Assert
+    expect(afterLoss).toBe(false);
+    expect(alice.store.get(atoms.hostMode)).toBe(true);
+    expect(alice.store.get(atoms.hostSheetOpen)).toBe(false);
+  });
+
   it("代わるのをやめると、何も送らずに印を下ろす", () => {
     // Arrange
     const { bob } = lobbyTerminals();

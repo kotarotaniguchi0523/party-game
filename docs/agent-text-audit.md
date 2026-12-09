@@ -116,26 +116,26 @@
 
 ## 3. 機械に移したもの
 
-| 前の文（どこに）                                                                                 | 移した先                                                                                                 |
-| ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
-| atom は `src/client/atoms.ts` にだけ作る（design-doc 3 章）                                      | `vite.config.ts` の `ATOM_MAKERS`（jotai の `atom`、jotai/utils、jotai-family を atoms.ts の外で禁じる） |
-| atoms は `* as atoms` で読み、名前に `Atom` を付けない（3 章）                                   | `test/repo-rules.test.ts`                                                                                |
-| XState はサーバーのルームだけ（2 章、7 章）                                                      | `vite.config.ts` の `SERVER_ONLY_XSTATE`（端末の層で `xstate` を禁じる）                                 |
-| `xstate/durable` を使わない（7 章）                                                              | `vite.config.ts` の `NO_DURABLE`                                                                         |
-| テストの道具を src から読まない                                                                  | `vite.config.ts` の `TEST_TOOLS`（src 全体）                                                             |
-| e2e で固定の時間を待たない、Page Object で確かめない（testing.md）                               | `vite.config.ts`（`waitForTimeout`、`e2e/pages/**` の `@playwright/test` の値の読み込み、`../fixtures`） |
-| 偽物は型だけを src から読む（testing.md）                                                        | `vite.config.ts`（`test/fakes.ts` の `../src/**` は型だけ）                                              |
-| オラクルは本物を駆動の中で読み込む（testing.md）                                                 | `test/repo-rules.test.ts`（`test/oracles` の静的な値の読み込みを断る）                                   |
-| AAA（testing.md）                                                                                | `test/repo-rules.test.ts`（`it` ごとに `// Act` と `// Assert`）                                         |
-| Hono、hono-party、@pixi/react、@pixi/sound、jotai-eager、@xstate/react、wrangler を入れない      | `test/repo-rules.test.ts`（`NOT_USED`）                                                                  |
-| ベータの xstate と @xstate/test は版を固定                                                       | `test/repo-rules.test.ts`                                                                                |
-| minimumReleaseAge を緩めない                                                                     | `test/repo-rules.test.ts`（1日より短くしない、除外は版を1つに決めたものだけ）                            |
-| Worker は `party-game` と `party-game-staging` だけ、SQLite の DO、R2 と KV のバインディングなし | `test/repo-rules.test.ts`（`cloudflare.config.ts` を本番と検証で読む）                                   |
-| Wrangler の設定ファイルを置かない、スクリプトと CI で使わない                                    | `test/repo-rules.test.ts`                                                                                |
-| CI の `cf deploy` は `--dry-run`、CI は機密値を使わない                                          | `test/repo-rules.test.ts`                                                                                |
-| jactionlint の版は mise と CI で同じ、Playwright のイメージと `@playwright/test` の版が同じ      | `test/repo-rules.test.ts`                                                                                |
-| サーバー関数は POST                                                                              | `test/repo-rules.test.ts`                                                                                |
-| 文書が指すファイルとスクリプトがある（文書が古くならない）                                       | `test/repo-rules.test.ts`（バッククォートのパス、ファイル名、`vp run` と `pnpm` のスクリプト）           |
+| 前の文（どこに）                                                                                 | 移した先                                                                                                       |
+| ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| atom は `src/client` の atom のファイルにだけ作る（design-doc 3 章）                             | `vite.config.ts` の `ATOM_MAKERS`（jotai の `atom`、jotai/utils、jotai-family を atom のファイルの外で禁じる） |
+| atoms は `* as atoms` で読み、名前に `Atom` を付けない（3 章）                                   | `test/repo-rules.test.ts`                                                                                      |
+| XState はサーバーのルームだけ（2 章、7 章）                                                      | `vite.config.ts` の `SERVER_ONLY_XSTATE`（端末の層で `xstate` を禁じる）                                       |
+| `xstate/durable` を使わない（7 章）                                                              | `vite.config.ts` の `NO_DURABLE`                                                                               |
+| テストの道具を src から読まない                                                                  | `vite.config.ts` の `TEST_TOOLS`（src 全体）                                                                   |
+| e2e で固定の時間を待たない、Page Object で確かめない（testing.md）                               | `vite.config.ts`（`waitForTimeout`、`e2e/pages/**` の `@playwright/test` の値の読み込み、`../fixtures`）       |
+| 偽物は型だけを src から読む（testing.md）                                                        | `vite.config.ts`（`test/fakes.ts` の `../src/**` は型だけ）                                                    |
+| オラクルは本物を駆動の中で読み込む（testing.md）                                                 | `test/repo-rules.test.ts`（`test/oracles` の静的な値の読み込みを断る）                                         |
+| AAA（testing.md）                                                                                | `test/repo-rules.test.ts`（`it` ごとに `// Act` と `// Assert`）                                               |
+| Hono、hono-party、@pixi/react、@pixi/sound、jotai-eager、@xstate/react、wrangler を入れない      | `test/repo-rules.test.ts`（`NOT_USED`）                                                                        |
+| ベータの xstate と @xstate/test は版を固定                                                       | `test/repo-rules.test.ts`                                                                                      |
+| minimumReleaseAge を緩めない                                                                     | `test/repo-rules.test.ts`（1日より短くしない、除外は版を1つに決めたものだけ）                                  |
+| Worker は `party-game` と `party-game-staging` だけ、SQLite の DO、R2 と KV のバインディングなし | `test/repo-rules.test.ts`（`cloudflare.config.ts` を本番と検証で読む）                                         |
+| Wrangler の設定ファイルを置かない、スクリプトと CI で使わない                                    | `test/repo-rules.test.ts`                                                                                      |
+| CI の `cf deploy` は `--dry-run`、CI は機密値を使わない                                          | `test/repo-rules.test.ts`                                                                                      |
+| jactionlint の版は mise と CI で同じ、Playwright のイメージと `@playwright/test` の版が同じ      | `test/repo-rules.test.ts`                                                                                      |
+| サーバー関数は POST                                                                              | `test/repo-rules.test.ts`                                                                                      |
+| 文書が指すファイルとスクリプトがある（文書が古くならない）                                       | `test/repo-rules.test.ts`（バッククォートのパス、ファイル名、`vp run` と `pnpm` のスクリプト）                 |
 
 AGENTS.md に残したのは、機械で確かめられない判断（お金のかかる操作、`fit-redesign` と `fit-redesign-cache`、ダッシュボードで設定を変えない、法則を弱めない、依存を足す前に確かめる、保存の版、フックを飛ばさない）だけ。
 

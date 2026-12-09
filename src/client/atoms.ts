@@ -1,9 +1,10 @@
 /**
- * 端末の状態はすべてここに置く。使う側は `import * as atoms from "…/client/atoms"` で読み込み、
- * `atoms.snapshot` や `atoms.cardStack(wordId)` のように書く。atom をほかのファイルに作らない。
+ * 端末の状態は atom にして、このファイルと device-atoms.ts（端末の設定）、tutorial-atoms.ts（遊び方のアニメ）にだけ置く。
+ * 使う側は `import * as atoms from "…/client/atoms"` で読み込み、`atoms.snapshot` や `atoms.cardStack(wordId)` のように書く。
  *
- * store はルームごとに作る。サーバーから届いたメッセージは `atoms.receive` に渡し、
- * 画面からの操作は `atoms.placeBet`、`atoms.undoLast`、`atoms.requestAdmin` などに渡す。
+ * このファイルはルームの状態（設計の 6.3）。参加証を持ってルームの画面に入ったあとの状態だけを持ち、ルームごとに作る store
+ * （room-link.ts の createStore と、Room の Provider）に置く。サーバーから届いたメッセージは `atoms.receive` に渡し、画面からの
+ * 操作は `atoms.placeBet`、`atoms.undoLast`、`atoms.requestAdmin` などに渡す。
  */
 import { atom } from "jotai/vanilla";
 import type { Getter, Setter } from "jotai/vanilla";
@@ -147,6 +148,25 @@ export const stage = atom((get) => {
   const view = get(snapshot);
   return view ? stageOf(view) : undefined;
 });
+/** みんなが盤面や結果を見る局面。進んだら司会者のシートを閉じる（司会者も賭けて、結果を見られるように）。 */
+const WATCH: ReadonlySet<Stage> = new Set([
+  "betting",
+  "revealed",
+  "finished",
+  "closed",
+  "practicing",
+  "practiceRevealed",
+]);
+/** いまの見る局面（切れているあいだに進んで同じ局面に戻っても別のものに数えるよう、版番号を添える）。見る局面でなければ null。 */
+const watching = atom((get) => {
+  const now = get(stage);
+  return now !== undefined && WATCH.has(now) ? `${now}:${get(version)}` : null;
+});
+/**
+ * 司会者のシート（S5）が開いているか。書くと開く、閉じる。みんなが盤面や結果を見る局面に進んだら、局面を入れるところ（setView）で
+ * 閉じる（設計の 6.6）。局面は届いたメッセージ（session.ts の showChange）の更新で変わるので、閉じるのも同じ更新に乗る。
+ */
+export const hostSheetOpen = atom(false);
 /** 結果の画面を出す局面（本番の開示。デモを開いていない）。 */
 const showsRoundResult = (view: RoomView) => view.phase === "revealed" && view.demo === null;
 
@@ -556,16 +576,26 @@ function receiveSnapshot(get: Getter, set: Setter, message: Extract<ServerMessag
   set(fanfareRound, (current) => nextFanfare(before, view, current));
   set(finale, (shown) => nextFinale(before, view, shown));
   set(rejection, null);
-  set(snapshot, message.view);
+  setView(get, set, message.view);
   set(clockOffset, message.serverNow - get(clock).read());
   set(connection, "live");
+}
+
+/** 届いた局面を入れる。見る局面に進んだら（同じ局面でも版が変われば進んだと数える）、司会者のシートを閉じる。 */
+function setView(get: Getter, set: Setter, view: RoomView): void {
+  const before = get(watching);
+  set(snapshot, view);
+  const after = get(watching);
+  if (after !== null && after !== before) set(hostSheetOpen, false);
 }
 
 /** 司会者が代わった（`before` から `after`）ときに、司会者モードを待っていた端末の状態を合わせる。 */
 function followHost(get: Getter, set: Setter, before: string | null, after: string | null): void {
   if (before !== after) {
-    // 前の司会者の端末で開いていた確認ダイアログを閉じる（代わったあとに押しても断られる）
+    // 前の司会者の端末で開いていた確認ダイアログとシートを閉じる（代わったあとに押しても断られる。また司会者になっても、
+    // 閉じたところから始める）
     set(adminRequest, { type: "cancel" });
+    set(hostSheetOpen, false);
     // 送ったオン・オフのとおりに代わったら待つのをやめ、代わるかを聞いていたら聞くのをやめる
     set(hostRequest, { type: "moved", mine: after === get(myId) });
   }
@@ -586,7 +616,7 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
       break;
     case "bet.applied": {
       const view = get(snapshot);
-      if (view) set(snapshot, applyBet(view, message));
+      if (view) setView(get, set, applyBet(view, message));
       settle(message.op.kind === "place" ? message.op.bet.opId : message.op.opId);
       break;
     }

@@ -1,5 +1,5 @@
 /**
- * 遊び方のアニメの再生（`reducePlayback` と、それを読む `remainingMs`、`isEnded` など）と、見たことの印（`createSeenFlag`）の
+ * 遊び方のアニメの再生（`reducePlayback` と、それを読む `remainingMs`、`isEnded` など）と、見たことの印（`atoms.tutorialSeen`）の
  * オラクル。時刻つきの操作の並びを本物の reducePlayback に流し、どの操作のあとも、いまのコマ、止まっているか、残り時間、
  * 見せ終えたかが、経った時間から数えたモデルと合うことを確かめる。印は、置き場所（localStorage）が使えるか、前の読み込みで
  * 置いたかを混ぜた操作の並びで確かめる。持ち主は `src/client/tutorial.ts`。
@@ -9,7 +9,7 @@
  * reducePlayback(p, { type: "elapse", step: p.step, now }) // → 次のコマを頭から。最後のコマなら、そこで見せ終えて残り 0
  * reducePlayback(p, { type: "elapse", step: old, now }) // → 何も変えない（もうそのコマでないか、止まっている）
  * remainingMs(p, now) // → コマの長さ - 動いていたあいだの時間（止めていたあいだは数えない。0 より下にならない）
- * createSeenFlag(key).hasSeen() // → 閉じたか、この画面では出さないと決めたか、前の読み込みで印を置いた（保存を切った端末でも投げない）
+ * store.get(atoms.tutorialSeen) // → この読み込みで閉じたか触ったか、前の読み込みで印を置いた（保存を切った端末でも投げない）
  * ```
  *
  * 間違えやすいのは、止めているあいだに画面のタイマーが来たときだ。タイマーは止める前の残り時間で仕掛けてあるので、止めた
@@ -28,15 +28,15 @@
  *   ときだけ次のコマへ進め、最後のコマならそこで見せ終える。タップは、止まっていればどの理由も外し、動いていれば user で止める。
  * - 見せ終える: 最後のコマで時間が来たあと、別のコマへ飛ぶまでは見せ終えている。最後のコマでないか、最後のコマで再生した時間が
  *   まだその長さに届かなければ、見せ終えていない。頭から見せ直すたびに run は増え、ほかの操作では変わらない。
- * - 見たことの印: どの操作のあとも、hasSeen は「この画面で閉じた（markSeen か skipThisPage）か、置き場所にこの印がある」と同じ
- *   （保存を切った端末では置き場所を読めないので、印はないとみなす）。
- *   markSeen は置き場所に印を置く（置き場所が使えなければ置かない）。閉じたことが変わったときだけ、聞いている相手（やめた相手を
- *   除く）に1回ずつ知らせる。どの操作も投げない。トップが使う印（tutorialSeen）は、アプリの名前の下の TUTORIAL_SEEN_KEY を読む。
+ * - 見たことの印: どの操作のあとも、atoms.tutorialSeen は「この画面で閉じた（closeTutorial）か触った（holdTutorial）か、
+ *   置き場所にこの印がある」と同じ（保存を切った端末では置き場所を読めないので、印はないとみなす）。読み始める前（事前生成）は
+ *   見たことにする。閉じると置き場所に印を置く（置き場所が使えなければ置かない）。見たかどうかが変わったときだけ、聞いている
+ *   相手（やめた相手を除く）に1回ずつ知らせる。どの操作も投げない。印は、アプリの名前の下の TUTORIAL_SEEN_KEY に置く。
  *
  * オラクルの見方: モデルは、操作のたびに、そのときまで動いていた時間を足していく（本物は動き出した時刻を持つ）。最後のコマで
  * 時間が来ていないのに再生した時間が長さに届いたとき（タイマーより先にほかの操作が届いた）は、見せ終えたかどうかを決めていない
  * ので、どちらも許す。run は値ではなく、増えたか変わらないかを見る。印は、置き場所を偽物（test/fakes.ts の FakeStorage）にして、
- * 1つの置き場所を「読み込み直し」で作り直す印のあいだで持ち越す。
+ * 1つの置き場所を「読み込み直し」で作り直す store（トップを開いたように、読み始めて見張る）のあいだで持ち越す。
  *
  * 限界: 時刻は整数の ms で、前の操作より戻らない（画面は performance.now() を渡す）。タイマーの仕掛け方と、コマの絵は画面
  * （Tutorial.tsx、e2e）で確かめる。印の値の中身は判定しない（印があるかだけ）。
@@ -45,7 +45,10 @@ import { guarded } from "./crash";
 import { differs, oracleProperty, pass } from "@tanstack/oracles";
 import type { Observation } from "@tanstack/oracles";
 import * as fc from "fast-check";
-import type { Playback, PlaybackAction, SeenFlag, TutorialStep } from "../../src/client/tutorial";
+import { createStore } from "jotai/vanilla";
+import type { Store } from "jotai/vanilla";
+import type { Playback, PlaybackAction, TutorialStep } from "../../src/client/tutorial";
+import type * as tutorialAtoms from "../../src/client/tutorial-atoms";
 import { FakeStorage, withLocalStorage } from "../fakes";
 
 /** コマの並びと長さ（tutorial.ts の TUTORIAL_STEPS の決めごと。作り物の動き（tutorial.css の --at）が終わって一息つける長さ）。 */
@@ -67,7 +70,7 @@ const WORK = { ratio: 1 };
 const production = async () => import("../../src/client/tutorial");
 
 const authority =
-  "src/client/tutorial.ts の説明（Playback、PlaybackAction、SeenFlag）、docs/screens.md の遊び方のアニメ、トップの「遊び方」の文の順";
+  "src/client/tutorial.ts の説明（Playback、PlaybackAction、tutorialSeenStorage）、src/client/tutorial-atoms.ts の tutorialSeen、docs/screens.md の遊び方のアニメ、トップの「遊び方」の文の順";
 
 // ==== 再生 ====
 
@@ -507,7 +510,7 @@ oracleProperty(
 // ---- Arrange: 印への操作の並び ----
 
 type SeenMove =
-  | { type: "hasSeen" | "markSeen" | "skipThisPage" | "subscribe" | "reload" }
+  | { type: "read" | "close" | "hold" | "subscribe" | "reload" }
   /** `index` 番目に聞き始めた相手をやめる */
   | { type: "unsubscribe"; index: number };
 /** `blocked` は保存を切った端末（触るだけで投げる）、`stored` は前から置き場所にある名前。 */
@@ -515,13 +518,7 @@ type SeenHistory = { blocked: boolean; stored: "none" | "this" | "other"; moves:
 
 const seenMoveArb: fc.Arbitrary<SeenMove> = fc.oneof(
   fc.record({
-    type: fc.constantFrom(
-      "hasSeen" as const,
-      "markSeen" as const,
-      "skipThisPage" as const,
-      "subscribe" as const,
-      "reload" as const,
-    ),
+    type: fc.constantFrom("read" as const, "close" as const, "hold" as const, "subscribe" as const, "reload" as const),
   }),
   fc.record({ type: fc.constant("unsubscribe" as const), index: fc.integer({ min: 0, max: 3 }) }),
 );
@@ -543,21 +540,16 @@ const seenConstructed = [
       { type: "subscribe" },
       { type: "subscribe" },
       { type: "unsubscribe", index: 0 },
-      { type: "markSeen" },
-      { type: "skipThisPage" },
+      { type: "close" },
+      { type: "hold" },
       { type: "reload" },
-      { type: "hasSeen" },
+      { type: "read" },
     ),
   },
   {
     name: "保存を切った端末で閉じる",
     enters: ["保存を切った端末"],
-    build: seenWith(
-      { blocked: true, stored: "none" },
-      { type: "subscribe" },
-      { type: "markSeen" },
-      { type: "hasSeen" },
-    ),
+    build: seenWith({ blocked: true, stored: "none" }, { type: "subscribe" }, { type: "close" }, { type: "read" }),
   },
   {
     // 出さないと決めても印は置かないので、読み込み直すとまた出す
@@ -566,9 +558,9 @@ const seenConstructed = [
     build: seenWith(
       { blocked: false, stored: "other" },
       { type: "subscribe" },
-      { type: "skipThisPage" },
+      { type: "hold" },
       { type: "reload" },
-      { type: "hasSeen" },
+      { type: "read" },
     ),
   },
 ];
@@ -584,20 +576,17 @@ function seenModel({ blocked, stored, moves }: SeenHistory): SeenExpected[] {
   /** 聞いている相手（聞き始めた順の番号）と、それぞれに知らせた回数。 */
   let listening: number[] = [];
   const counts: number[] = [];
+  const seen = () => closed || (marked && !blocked);
   return moves.map((each) => {
-    const close = () => {
-      if (closed) return;
-      closed = true;
-      for (const id of listening) counts[id] = (counts[id] ?? 0) + 1;
-    };
+    const was = seen();
     switch (each.type) {
-      case "markSeen":
+      case "close":
         // 保存を切った端末には置けない。閉じたことは手元に持つ
         if (!blocked) marked = true;
-        close();
+        closed = true;
         break;
-      case "skipThisPage":
-        close();
+      case "hold":
+        closed = true;
         break;
       case "subscribe":
         listening = [...listening, counts.length];
@@ -607,82 +596,102 @@ function seenModel({ blocked, stored, moves }: SeenHistory): SeenExpected[] {
         listening = listening.filter((id) => id !== each.index);
         break;
       case "reload":
-        // 新しい読み込みは、置き場所だけを引き継ぐ
+        // 新しい読み込み（新しい store）は、置き場所だけを引き継ぐ。前の読み込みで聞いていた相手には、もう知らせない
         closed = false;
         listening = [];
         break;
-      case "hasSeen":
+      case "read":
         break;
     }
-    return { seen: closed || (marked && !blocked), stored: marked, notified: [...counts], threw: false };
+    // 見たかどうかが変わったときだけ知らせる（読み込み直しで変わったのは、新しい store なので誰も聞いていない）
+    if (each.type !== "reload" && was !== seen()) for (const id of listening) counts[id] = (counts[id] ?? 0) + 1;
+    return { seen: seen(), stored: marked, notified: [...counts], threw: false };
   });
 }
 
-// ---- Act: 本物の createSeenFlag を、偽の置き場所で動かす ----
+// ---- Act: 本物の atom（atoms.tutorialSeen、closeTutorial、holdTutorial）を、偽の置き場所で動かす ----
 
-const SEEN_KEY = `${APP_PREFIX}oracle-seen`;
 const OTHER_KEY = `${APP_PREFIX}oracle-other`;
+
+type Atoms = typeof tutorialAtoms;
+
+/** トップを開いたように、新しい store で印を読み始める（読み込みごとに新しい store）。 */
+function openTop(atoms: Atoms, storage: Storage): Store {
+  const store = createStore();
+  withLocalStorage(storage, () =>
+    store.sub(atoms.tutorialSeen, () => {
+      // 読み始める（onMount で置き場所を読む）だけで、知らせは数えない
+    }),
+  );
+  return store;
+}
 
 async function seenDriver(
   { blocked, stored, moves }: SeenHistory,
   observe: (checkpoint: string, value: unknown) => void,
 ) {
   const tutorial = await production();
-  // トップが使う印は、印のない置き場所では見ていない、印のある置き場所では見た（どちらも閉じずに読む）
+  const atoms = await import("../../src/client/tutorial-atoms");
+  // トップが使う印は、読み始める前は見たことにし（自動で開かない）、読み始めたら、印のない置き場所では見ていない、
+  // 印のある置き場所では見た
   const probe = (keys: string[]) => {
     const storage = new FakeStorage();
     for (const key of keys) storage.setItem(key, "1");
-    return withLocalStorage(storage, () => tutorial.tutorialSeen.hasSeen());
+    return openTop(atoms, storage).get(atoms.tutorialSeen);
   };
   observe("tutorialSeen", {
     key: tutorial.TUTORIAL_SEEN_KEY,
+    unread: createStore().get(atoms.tutorialSeen),
     empty: probe([]),
     marked: probe([tutorial.TUTORIAL_SEEN_KEY]),
   });
 
   const storage = new FakeStorage({ blocked });
-  if (stored !== "none") storage.items.set(stored === "this" ? SEEN_KEY : OTHER_KEY, "1");
-  let flag = tutorial.createSeenFlag(SEEN_KEY);
+  if (stored !== "none") storage.items.set(stored === "this" ? tutorial.TUTORIAL_SEEN_KEY : OTHER_KEY, "1");
+  let store = openTop(atoms, storage);
   const listeners: Listener[] = [];
   for (const each of moves) {
-    const current = flag;
+    const current = store;
     let threw = false;
     try {
-      flag = withLocalStorage(storage, () => applySeen(current, each, listeners, tutorial.createSeenFlag));
+      store = withLocalStorage(storage, () => applySeen(atoms, current, storage, each, listeners));
     } catch {
       threw = true;
     }
-    const next = flag;
-    const seen = withLocalStorage(storage, () => next.hasSeen());
+    const seen = store.get(atoms.tutorialSeen);
     const notified = listeners.map((listener) => listener.heard.count);
-    observe("seen", { seen, stored: storage.items.has(SEEN_KEY), notified, threw });
+    observe("seen", { seen, stored: storage.items.has(tutorial.TUTORIAL_SEEN_KEY), notified, threw });
   }
 }
 
 /** 聞き始めた相手。知らされた回数と、やめる関数。 */
 type Listener = { heard: { count: number }; stop: () => void };
 
-/** 1つの操作を印に通し、そのあとの印（読み込み直したら新しい印）を返す。聞き始めた相手は `listeners` に足す。 */
-function applySeen(flag: SeenFlag, each: SeenMove, listeners: Listener[], create: (key: string) => SeenFlag): SeenFlag {
+/** 1つの操作を印に通し、そのあとの store（読み込み直したら新しい store）を返す。聞き始めた相手は `listeners` に足す。 */
+function applySeen(atoms: Atoms, store: Store, storage: Storage, each: SeenMove, listeners: Listener[]): Store {
   switch (each.type) {
-    case "markSeen":
-    case "skipThisPage":
-    case "hasSeen":
-      flag[each.type]();
-      return flag;
+    case "close":
+      store.set(atoms.closeTutorial);
+      return store;
+    case "hold":
+      store.set(atoms.holdTutorial);
+      return store;
+    case "read":
+      store.get(atoms.tutorialSeen);
+      return store;
     case "subscribe": {
       const heard = { count: 0 };
-      const stop = flag.subscribe(() => {
+      const stop = store.sub(atoms.tutorialSeen, () => {
         heard.count += 1;
       });
       listeners.push({ heard, stop });
-      return flag;
+      return store;
     }
     case "unsubscribe":
       listeners[each.index]?.stop();
-      return flag;
+      return store;
     case "reload":
-      return create(SEEN_KEY);
+      return openTop(atoms, storage);
   }
 }
 
@@ -691,11 +700,11 @@ oracleProperty(
     id: "tutorial: 見たことの印",
     law: {
       statement:
-        "どの操作のあとも、hasSeen() は「この読み込みで markSeen か skipThisPage を呼んだか、置き場所にこの印の名前がある」と同じ（保存を切った端末では置き場所を読めないので、名前があってもないとみなす）。markSeen は置き場所が使えれば印を置き、skipThisPage は置かない。閉じたことが変わったときだけ、聞いている相手（やめた相手を除く）に1回ずつ知らせる。保存を切った端末でもどの操作も投げない。読み込み直す（createSeenFlag をもう一度呼ぶ）と、置き場所の印だけが残る。トップが使う tutorialSeen は、アプリの名前（party-game:）の下の TUTORIAL_SEEN_KEY を読む。",
+        "どの操作のあとも、atoms.tutorialSeen は「この読み込みで閉じた（closeTutorial）か触った（holdTutorial）か、置き場所にこの印の名前がある」と同じ（保存を切った端末では置き場所を読めないので、名前があってもないとみなす）。閉じると置き場所が使えれば印を置き、触っても置かない。見たかどうかが変わったときだけ、聞いている相手（やめた相手を除く）に1回ずつ知らせる。保存を切った端末でもどの操作も投げない。読み込み直す（新しい store で読み始める）と、置き場所の印だけが残る。読み始める前（事前生成）は見たことにする。印は、アプリの名前（party-game:）の下の TUTORIAL_SEEN_KEY に置く。",
       authority,
       limits: "置き場所は FakeStorage（localStorage の形）。印の値の中身は判定しない。",
     },
-    owns: ["src/client/tutorial.ts"],
+    owns: ["src/client/tutorial.ts", "src/client/tutorial-atoms.ts"],
     work: WORK,
     histories: {
       arbitrary: seenArb,
@@ -713,7 +722,7 @@ oracleProperty(
         const each = history.moves[i]!;
         if (obs.notified.some((count) => count > 0)) reached.add("知らせる");
         if (each.type === "reload" && obs.stored && obs.seen) reached.add("印が残る");
-        if (history.blocked && each.type === "markSeen" && obs.seen) reached.add("保存を切った端末");
+        if (history.blocked && each.type === "close" && obs.seen) reached.add("保存を切った端末");
         if (each.type === "reload" && i > 0 && observed[i - 1]!.seen && !obs.seen) reached.add("読み込み直すと出す");
       }
       return [...reached];
@@ -721,14 +730,15 @@ oracleProperty(
     check: (history, trace, expected) => {
       const top = trace.find((each) => each.checkpoint === "tutorialSeen")!.value as {
         key: string;
+        unread: boolean;
         empty: boolean;
         marked: boolean;
       };
       const verdict = differs(
         "tutorialSeen",
         "トップの印",
-        { prefixed: top.key.startsWith(APP_PREFIX), empty: top.empty, marked: top.marked },
-        { prefixed: true, empty: false, marked: true },
+        { prefixed: top.key.startsWith(APP_PREFIX), unread: top.unread, empty: top.empty, marked: top.marked },
+        { prefixed: true, unread: true, empty: false, marked: true },
       );
       if (verdict) return verdict;
       const observed = trace.filter((each) => each.checkpoint === "seen").map((each) => each.value);

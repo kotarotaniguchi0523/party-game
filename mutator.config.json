@@ -18,7 +18,8 @@
     "src/client/effects/stage.ts",
     "src/client/effects/flight.ts",
     "src/components/clock.ts",
-    "src/components/lazy-tutorial.ts"
+    "src/components/motion.ts",
+    "src/components/load-tutorial.ts"
   ],
   "vitestConfig": "vitest.oracle.config.ts"
 }
