@@ -11,8 +11,8 @@ allowBuilds:
   esbuild: true
   workerd: true
 
-# 公開から 1 日たっていなくても入れる版。AGENTS.md では足さないと決めているが、人がはっきり認めたときだけ、版を名指しで足す。待ちが明けたら消す
-# いまの版は cf CLI 1.0 と Cloudflare の Vite プラグイン 2 と、それが引き込むもの。2026-12-09 に認めた。12/10 9 時（日本時間）に待ちが明ける
+# 公開から 1 日たっていなくても入れる版。人がはっきり認めたときだけ版を名指しで足し、待ちが明けたら消す
+# いま: cf 1.0、Vite プラグイン 2、vitest プラグイン 1.11.1 と、それらが引き込む版（2026-12-09 に認めた。12/10 9 時（日本時間）に明ける）
 minimumReleaseAgeExclude:
   - "@cloudflare/build-output-utils@1.0.0"
   - "@cloudflare/config@1.0.0"

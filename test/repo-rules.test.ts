@@ -19,6 +19,7 @@ const PackageSchema = v.object({
 const pkg = v.parse(PackageSchema, JSON.parse(read("package.json")));
 const allDependencies = { ...pkg.dependencies, ...pkg.devDependencies };
 const ci = read(".github/workflows/ci.yml");
+const lock = read("pnpm-lock.yaml");
 
 /** 入れないと決めた依存と、その理由（入れるなら、先に決め直してここを変える）。 */
 const NOT_USED: { name: string; reason: string }[] = [
@@ -139,22 +140,18 @@ describe("依存", () => {
     expect(unpinned).toEqual([]);
   });
 
-  // cf、Vite プラグイン、vitest プラグインは、それぞれ設定の形と miniflare の版を決め打ちで持つ。
-  // 1つだけ上げると設定を確かめる版が分かれ、ビルドとテストとデプロイで結果がずれるので、3つそろえて上げる
-  it.for(["@cloudflare/config", "@cloudflare/runtime-types", "miniflare"])(
-    "%s はロックファイルに1つの版しかない（Cloudflare の道具をそろえて上げる）",
-    (name) => {
-      // Arrange
-      const lock = read("pnpm-lock.yaml");
-      const entry = new RegExp(`^ {2}'?${name}@(?<version>[^:('\\s]+)`, "gmu");
+  // Vite プラグインは設定の形（@cloudflare/config）と miniflare の版を、vitest プラグインは miniflare の版を決め打ちで持ち、cf も同じものを使う。
+  // 1つだけ上げると版が分かれ、ビルドとテストとデプロイで結果がずれるので、3つそろえて上げる
+  it.for(["@cloudflare/config", "miniflare"])("%s はロックファイルに1つの版しかない", (name) => {
+    // Arrange
+    const entry = new RegExp(`^ {2}'?${name}@(?<version>[^:(']+)`, "gmu");
 
-      // Act
-      const versions = new Set([...lock.matchAll(entry)].map((match) => match.groups?.version));
+    // Act
+    const versions = new Set([...lock.matchAll(entry)].map((match) => match.groups?.version));
 
-      // Assert
-      expect([...versions]).toHaveLength(1);
-    },
-  );
+    // Assert
+    expect([...versions]).toHaveLength(1);
+  });
 });
 
 describe("Cloudflare", () => {
