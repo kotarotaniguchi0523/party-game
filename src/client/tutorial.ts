@@ -2,7 +2,8 @@
  * 遊び方のアニメ（src/components/Tutorial.tsx）の、コマの並びと再生の進み方と、見たことの印の置き場所。
  * 再生の状態は時刻を受け取る純粋な関数で進め（タイマーは画面が持つ）、止めているあいだは残り時間を減らさない。
  * 再生の状態は atom（src/client/tutorial-playback-atoms.ts）、見たことの印と部品の読み込みは atom（src/client/tutorial-atoms.ts）に
- * 持ち、ここは進め方の関数と印の置き場所だけを置く。
+ * 持ち、ここは進め方の関数と印の置き場所だけを置く。アニメの部品が受け取るもの（TutorialProps）もここに置く（読み込む前の
+ * トップから、部品を読み込まずに型だけ使えるように）。
  */
 
 /** 遊び方のアニメの部品（Tutorial.tsx）が受け取るもの。 */
@@ -134,9 +135,12 @@ export const tutorialSeenStorage = {
     }
   },
   setItem: (key: string, seen: boolean): void => {
+    if (!seen) {
+      tutorialSeenStorage.removeItem(key);
+      return;
+    }
     try {
-      if (seen) localStorage.setItem(key, "1");
-      else localStorage.removeItem(key);
+      localStorage.setItem(key, "1");
     } catch {
       // 印は置けない。その画面のあいだは tutorial-atoms.ts が覚える
     }

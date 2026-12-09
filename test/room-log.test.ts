@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { createLogger } from "../src/server/log.server";
 import type { Outgoing } from "../src/server/room/usecase/commands";
-import { logRejection, logTransitions, markOf, sharedView } from "../src/server/room/service/room-log";
+import { logRejection, logTransitions, markOf, restoredMark, sharedView } from "../src/server/room/service/room-log";
 import type { ClientMessage } from "../src/shared/protocol";
 import { DEFAULT_SETTINGS } from "../src/shared/rules";
 import { captureConsole } from "./fakes";
@@ -343,19 +343,40 @@ describe("局面の移り変わりのログ", () => {
     expect(lines).toEqual([]);
   });
 
-  it("司会者を持たない前の要約（足す前に保存したもの）からは、司会者が代わったかを書かない", async () => {
+  it("司会者を持たない前の要約（足す前に置いたもの）は、戻した局面の司会者で埋める", () => {
     // Arrange
     const room = lobbyRoom();
-    const before = { ...markOf(room.core.view()), host: undefined };
-    const view = sharedView(claimHost(room.core, room.bob))!;
+    claimHost(room.core, room.bob);
+    const view = room.core.view();
 
     // Act
-    const lines = await captureConsole(() => {
-      logTransitions(createLogger("info", { room: "1234" }), before, view);
-    });
+    const mark = restoredMark({ phase: "lobby", demo: false }, view);
 
     // Assert
-    expect(lines).toEqual([]);
+    expect(mark).toEqual({ phase: "lobby", demo: false, host: room.bob });
+  });
+
+  it("置いた要約の司会者がいない（null）ときは、そのまま残す", () => {
+    // Arrange
+    const room = lobbyRoom();
+    claimHost(room.core, room.bob);
+
+    // Act
+    const mark = restoredMark({ phase: "lobby", demo: false, host: null }, room.core.view());
+
+    // Assert
+    expect(mark.host).toBeNull();
+  });
+
+  it("要約を置いていなければ、戻した局面から作る", () => {
+    // Arrange
+    const room = lobbyRoom();
+
+    // Act
+    const mark = restoredMark(undefined, room.core.view());
+
+    // Assert
+    expect(mark).toEqual(markOf(room.core.view()));
   });
 
   it("全員に配る局面は、返したもののうち最後のもの", () => {

@@ -8,13 +8,13 @@ import { SavedRoomSchema } from "../usecase/saved";
 import type { SavedRoom } from "../usecase/saved";
 import type { DatasetSource } from "./ports";
 import { RoomMarkSchema } from "./room-log";
-import type { RoomMark } from "./room-log";
+import type { StoredMark } from "./room-log";
 
 /**
  * 局面（`room`）。`touchedAt` は部屋番号を空けるかの目安にする最後の操作の時刻、`mark` は最後にログに書いた局面
  * （room-log.ts。置くようにする前に保存したルームにはない）。
  */
-export type Stored = { saved: SavedRoom; touchedAt: number; mark?: RoomMark };
+export type Stored = { saved: SavedRoom; touchedAt: number; mark?: StoredMark };
 /** ルームを作ったときのデータセットとその版（`data`）。作るときに1回だけ置き、新しい版を上げてもこのルームはこれを使い続ける。 */
 export type StoredData = { version: string; datasets: readonly Dataset[] };
 

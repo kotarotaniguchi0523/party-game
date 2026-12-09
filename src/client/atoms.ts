@@ -21,7 +21,7 @@ import { DEMO_DATASET, DEMO_SONG } from "../shared/demo";
 import { ranking as rank, settleRound } from "../shared/payout";
 import { isDemoStage } from "../shared/protocol";
 import type { AdminAction, Bet, ClientMessage, Phase, RoomView, ServerMessage, Stage } from "../shared/protocol";
-import { canRemoveLastTeam, CHIPS, hasPlayers } from "../shared/rules";
+import { CHIPS, hasPlayers, removeTeamBlock } from "../shared/rules";
 import type { Chip } from "../shared/rules";
 
 /** 設計の 6.3。参加証を持ってルームの画面に入ったあとの状態だけを持つ。 */
@@ -161,12 +161,13 @@ const WATCH: ReadonlySet<Stage> = new Set([
   "practicing",
   "practiceRevealed",
 ]);
-/** いまの見る局面（切れているあいだに進んで同じ局面に戻っても別のものに数えるよう、版番号を添える）。見る局面でなければ null。 */
-const watching = atom((get) => {
-  const now = get(stage);
-  return now !== undefined && WATCH.has(now) ? `${now}:${get(version)}` : null;
-});
-/** 司会者のシート（S5）が開いているか。書くと開く、閉じる。見る局面に進んだら setView が閉じる（設計の 6.6）。 */
+/** 見る局面と版番号（切れているあいだに進んで同じ局面に戻っても別のものに数えるよう、版番号を添える）。見る局面でなければ null。 */
+function watchKey(view: RoomView | null): string | null {
+  if (!view) return null;
+  const now = stageOf(view);
+  return WATCH.has(now) ? `${now}:${view.version}` : null;
+}
+/** 司会者のシート（S5）が開いているか。書くと開く、閉じる。見る局面に進んだら receiveSnapshot が閉じる（設計の 6.6）。 */
 export const hostSheetOpen = atom(false);
 /** 結果の画面を出す局面（本番の開示。デモを開いていない）。 */
 const showsRoundResult = (view: RoomView) => view.phase === "revealed" && view.demo === null;
@@ -266,9 +267,9 @@ export const winners = atom((get) => get(ranking).filter((entry) => entry.rank =
 export const teamMembers = atomFamily((teamId: string) =>
   atom((get) => (get(members) ?? []).filter((member) => member.teamId === teamId)),
 );
-/** 最後のチームを外せるか。下限より多く、最後のチームに誰もいないとき（サーバーも同じ条件で断る）。 */
-export const canRemoveTeam = atom((get) =>
-  canRemoveLastTeam({ teams: get(roomTeams) ?? [], members: get(members) ?? [] }),
+/** 最後のチームを外せない訳（rules.ts の removeTeamBlock。サーバーも同じ条件で断る）。外せれば null。 */
+export const removeTeamBlocked = atom((get) =>
+  removeTeamBlock({ teams: get(roomTeams) ?? [], members: get(members) ?? [] }),
 );
 /** どのチームにも入っていないメンバー（参加した順）。ロビーで別の欄に並べる。 */
 export const teamlessMembers = atom((get) => (get(members) ?? []).filter((member) => member.teamId === null));
@@ -580,17 +581,12 @@ function receiveSnapshot(get: Getter, set: Setter, message: Extract<ServerMessag
   set(fanfareRound, (current) => nextFanfare(before, view, current));
   set(finale, (shown) => nextFinale(before, view, shown));
   set(rejection, null);
-  setView(get, set, message.view);
+  // 見る局面に進んだら（同じ局面でも版が変われば進んだと数える）、司会者のシートを閉じる。賭けが入っても局面は変わらない
+  const watching = watchKey(view);
+  if (watching !== null && watching !== watchKey(before)) set(hostSheetOpen, false);
+  set(snapshot, view);
   set(clockOffset, message.serverNow - get(clock).read());
   set(connection, "live");
-}
-
-/** 届いた局面を入れる。見る局面に進んだら（同じ局面でも版が変われば進んだと数える）、司会者のシートを閉じる。 */
-function setView(get: Getter, set: Setter, view: RoomView): void {
-  const before = get(watching);
-  set(snapshot, view);
-  const after = get(watching);
-  if (after !== null && after !== before) set(hostSheetOpen, false);
 }
 
 /** 司会者が代わった（`before` から `after`）ときに、司会者モードを待っていた端末の状態を合わせる。 */
@@ -620,7 +616,7 @@ export const receive = atom(null, (get, set, message: ServerMessage) => {
       break;
     case "bet.applied": {
       const view = get(snapshot);
-      if (view) setView(get, set, applyBet(view, message));
+      if (view) set(snapshot, applyBet(view, message));
       settle(message.op.kind === "place" ? message.op.bet.opId : message.op.opId);
       break;
     }

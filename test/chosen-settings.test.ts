@@ -6,6 +6,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { chosenIn } from "../src/components/chosen-settings";
 import type { Root } from "../src/components/chosen-settings";
 import { DEFAULT_SETTINGS } from "../src/shared/rules";
+import type { Settings } from "../src/shared/rules";
 
 /** 項目ごとに選ばれている札の値を持つページ。`input[name="…"]:checked` だけに答える。 */
 function page(checked: Record<string, string>): Root {
@@ -40,5 +41,28 @@ describe("動き出す前に押した設定の札", () => {
 
     // Assert
     expect(settings).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it("どの項目もいまの設定と同じなら、いまの設定をそのまま返す（描き直さない）", () => {
+    // Arrange
+    const now = { ...DEFAULT_SETTINGS };
+
+    // Act
+    const settings = chosenIn(page({ initialCoins: String(now.initialCoins), songCount: String(now.songCount) }), now);
+
+    // Assert
+    expect(settings).toBe(now);
+  });
+
+  it.each<{ name: string; checked: Record<string, string>; change: Partial<Settings> }>([
+    { name: "最初のコイン", checked: { initialCoins: "1500" }, change: { initialCoins: 1500 } },
+    { name: "曲数", checked: { songCount: "5" }, change: { songCount: 5 } },
+    { name: "賭けの時間", checked: { betSeconds: "30" }, change: { betSeconds: 30 } },
+  ])("$name だけ違っても、新しい設定にする", ({ checked, change }) => {
+    // Act
+    const settings = chosenIn(page(checked), DEFAULT_SETTINGS);
+
+    // Assert
+    expect(settings).toEqual({ ...DEFAULT_SETTINGS, ...change });
   });
 });

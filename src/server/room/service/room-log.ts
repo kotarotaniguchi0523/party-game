@@ -14,20 +14,31 @@ import type { Outgoing } from "../usecase/commands";
 /**
  * 最後に書いた局面の要約。保存した局面と一緒に置き、休止から起きたあとの移り変わりも書けるようにする。
  * `host` は司会者のメンバー ID（いなければ null）。代わったかを比べるためだけに持ち、ログには書かない。
- * これを足す前に保存した要約には `host` がないので、そのときは代わったかを書かない。
  */
+export type RoomMark = { phase: Phase; demo: boolean; host: string | null };
+
+/** 置いた要約の形。`host` を足す前に置いた要約にはないので、読むときに restoredMark で埋める。 */
 export const RoomMarkSchema = v.object({
   phase: PhaseSchema,
   demo: v.boolean(),
   host: v.optional(v.nullable(v.string())),
 });
-export type RoomMark = v.InferOutput<typeof RoomMarkSchema>;
+export type StoredMark = v.InferOutput<typeof RoomMarkSchema>;
 
 export const markOf = (view: RoomView): RoomMark => ({
   phase: view.phase,
   demo: view.demo !== null,
   host: view.hostId,
 });
+
+/**
+ * 休止から起きたときの要約。置いてなければ戻した局面から作る。`host` のない要約（足す前に置いたもの）は、戻した局面の
+ * 司会者で埋める（休んでいるあいだに司会者は代わらないので、起きたあとに代わったら書ける）。
+ */
+export function restoredMark(stored: StoredMark | undefined, view: RoomView): RoomMark {
+  if (!stored) return markOf(view);
+  return { ...stored, host: stored.host === undefined ? view.hostId : stored.host };
+}
 
 /** 全員に配る局面のうち、最後のもの（いちばん新しい局面）。配らないなら undefined。 */
 export const sharedView = (out: readonly Outgoing[]): RoomView | undefined =>
@@ -100,7 +111,7 @@ export function logTransitions(log: Log, before: RoomMark, view: RoomView): void
     log.info(message, { ...at, from: before.phase, ...countersOf(message, view) });
   }
   if (demoMoved && view.demo !== null) log.info("demo started", at);
-  if (before.host !== undefined && before.host !== view.hostId) log.info(hostMessageOf(before.host, view.hostId), at);
+  if (before.host !== view.hostId) log.info(hostMessageOf(before.host, view.hostId), at);
 }
 
 /**

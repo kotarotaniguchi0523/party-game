@@ -3436,11 +3436,11 @@ describe("チームを減らす", () => {
     const alice = new FakeNetwork(room).connect(room.alice);
 
     // Act
-    const removable = alice.store.get(atoms.canRemoveTeam);
+    const block = alice.store.get(atoms.removeTeamBlocked);
 
     // Assert
     expect(alice.store.get(atoms.teamIds)).toEqual(["t1", "t2", "t3"]);
-    expect(removable).toBe(true);
+    expect(block).toBeNull();
   });
 
   it("下限（2チーム）では、最後のチームにだれもいなくても減らせない", () => {
@@ -3451,11 +3451,11 @@ describe("チームを減らす", () => {
     const alice = new FakeNetwork(room).connect(room.alice);
 
     // Act
-    const removable = alice.store.get(atoms.canRemoveTeam);
+    const block = alice.store.get(atoms.removeTeamBlocked);
 
     // Assert
     expect(alice.store.get(atoms.teamIds)).toEqual(["t1", "t2"]);
-    expect(removable).toBe(false);
+    expect(block).toBe("fewest");
   });
 
   it("最後のチームにだれかいれば減らせない", () => {
@@ -3465,9 +3465,9 @@ describe("チームを減らす", () => {
     const alice = new FakeNetwork(room).connect(room.alice);
 
     // Act
-    const removable = alice.store.get(atoms.canRemoveTeam);
+    const block = alice.store.get(atoms.removeTeamBlocked);
 
     // Assert
-    expect(removable).toBe(false);
+    expect(block).toBe("occupied");
   });
 });

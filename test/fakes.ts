@@ -106,15 +106,21 @@ export class FakeStorage implements Storage {
   }
 }
 
-/** `act` を流すあいだだけ、`globalThis[name]` を `value` にする。終わったら（投げても）元に戻す。 */
-function withGlobal<T>(name: string, value: unknown, act: () => T): T {
-  const real = Object.getOwnPropertyDescriptor(globalThis, name);
-  Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+/** `act` を流すあいだだけ、`globalThis` の名前ごとの値を `values` にする。終わったら（投げても）元に戻す。 */
+function withGlobals<T>(values: Record<string, unknown>, act: () => T): T {
+  const names = Object.keys(values);
+  const real = names.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
+  for (const name of names) {
+    Object.defineProperty(globalThis, name, { value: values[name], configurable: true, writable: true });
+  }
   try {
     return act();
   } finally {
-    if (real) Object.defineProperty(globalThis, name, real);
-    else Reflect.deleteProperty(globalThis, name);
+    for (const [i, name] of names.entries()) {
+      const descriptor = real[i];
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else Reflect.deleteProperty(globalThis, name);
+    }
   }
 }
 
@@ -122,7 +128,7 @@ function withGlobal<T>(name: string, value: unknown, act: () => T): T {
  * `act` を流すあいだだけ、端末の保存先（globalThis.localStorage）を `storage` にする。終わったら（投げても）元に戻す。
  * Node には localStorage がないので、ふだんは置かれていない。
  */
-export const withLocalStorage = <T>(storage: Storage, act: () => T): T => withGlobal("localStorage", storage, act);
+export const withLocalStorage = <T>(storage: Storage, act: () => T): T => withGlobals({ localStorage: storage }, act);
 
 /** 端末の「動きを減らす」の偽物（fakeMedia）。 */
 export type FakeMedia = {
@@ -141,7 +147,7 @@ export type FakeMedia = {
 
 /**
  * 端末の「動きを減らす」の偽物。`set` で切り替えると、change を聞いている相手に知らせる。聞かれた条件は `asked` に残す
- * （withMedia で置くと、「動きを減らす」の条件のときだけ `initial` を返し、ほかの条件には当てはまらない）。
+ * （どの条件を聞かれても同じ答えを返すので、「動きを減らす」の条件を聞いたかは `asked` で確かめる）。
  */
 export function fakeMedia(initial: boolean): FakeMedia {
   const listeners = new Set<() => void>();
@@ -170,9 +176,9 @@ export function fakeMedia(initial: boolean): FakeMedia {
 export function withMedia<T>(media: FakeMedia, act: () => T): T {
   const matchMedia = (condition: string) => {
     media.asked.push(condition);
-    return condition === "(prefers-reduced-motion: reduce)" ? media.query : { ...media.query, matches: false };
+    return media.query;
   };
-  return withGlobal("matchMedia", matchMedia, act);
+  return withGlobals({ matchMedia }, act);
 }
 
 /**
@@ -430,25 +436,12 @@ export class FakePage {
 
 /** `act` を流すあいだだけ、`page` を画面（globalThis の document、addEventListener、removeEventListener）にする。 */
 export function withPage<T>(page: FakePage, act: () => T): T {
-  const names = ["document", "addEventListener", "removeEventListener"] as const;
-  const real = names.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
   const fake = {
     document: page.document,
     addEventListener: page.window.addEventListener.bind(page.window),
     removeEventListener: page.window.removeEventListener.bind(page.window),
   };
-  for (const name of names) {
-    Object.defineProperty(globalThis, name, { value: fake[name], configurable: true, writable: true });
-  }
-  try {
-    return act();
-  } finally {
-    for (const [i, name] of names.entries()) {
-      const descriptor = real[i];
-      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
-      else Reflect.deleteProperty(globalThis, name);
-    }
-  }
+  return withGlobals(fake, act);
 }
 
 /** AudioParam に組んだ変化。`set` は時刻 `at` に `value` にし、`linear`、`exponential` は `at` までに直線で、指数で `value` にする。 */

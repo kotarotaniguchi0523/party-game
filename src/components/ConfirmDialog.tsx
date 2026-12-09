@@ -4,6 +4,7 @@ import { useAtomValue, useSetAtom } from "jotai/react";
 import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import type { DialogProps } from "react-aria-components";
 import * as atoms from "../client/atoms";
+import { SoftButton } from "./SoftButton";
 
 type CenteredDialogProps = Pick<DialogProps, "role" | "children" | "aria-describedby"> & {
   isOpen?: boolean;
@@ -42,8 +43,7 @@ type AlertProps = {
 /**
  * 進めるかを確かめるダイアログ。指の位置に関係なく目に入るよう画面の真ん中に出し、進めるボタンと「やめる」を左右に離す。
  * 開いたら「やめる」に置き（開いたのは本人の操作。Enter や Space の押し間違いで進めない）、問いと説明を読み上げる。
- * つながっていないあいだは送れない（ためずに捨てる）ので、進めるボタンは押しても送らない。無効にするとフォーカスが外れるので、
- * 押せないことは aria-disabled で知らせる。
+ * つながっていないあいだは送れない（ためずに捨てる）ので、進めるボタンは押しても送らない（SoftButton）。
  */
 export function ConfirmAlert({ isOpen, title, description, confirm, onConfirm, onCancel }: AlertProps): JSX.Element {
   const live = useAtomValue(atoms.live);
@@ -65,15 +65,9 @@ export function ConfirmAlert({ isOpen, title, description, confirm, onConfirm, o
         <Button className="button plain" autoFocus onPress={() => onCancel()}>
           やめる
         </Button>
-        <Button
-          className="button primary"
-          aria-disabled={!live || undefined}
-          onPress={() => {
-            if (live) onConfirm();
-          }}
-        >
+        <SoftButton className="button primary" usable={live} onPress={onConfirm}>
           {confirm}
-        </Button>
+        </SoftButton>
       </div>
     </CenteredDialog>
   );

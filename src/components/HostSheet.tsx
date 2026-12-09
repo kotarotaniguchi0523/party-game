@@ -1,5 +1,5 @@
 import { useAtom, useAtomValue, useSetAtom } from "jotai/react";
-import { useId, useState } from "react";
+import { useState } from "react";
 import type { JSX, ReactNode } from "react";
 import {
   Button,
@@ -17,6 +17,7 @@ import type { Dataset } from "../shared/dataset";
 import type { AdminAction } from "../shared/protocol";
 import { MAX_TEAMS, MIN_TEAMS, songsLeft } from "../shared/rules";
 import { SettingsFields } from "./SettingsFields";
+import { SoftButton } from "./SoftButton";
 
 /**
  * S5 司会者モード。盤面とは色を変えた、下から出るシート。チップの列と離して上の帯のボタンから開く。
@@ -53,36 +54,21 @@ type ActProps = {
   children: ReactNode;
 };
 
-/**
- * 司会者の操作のボタン。押したボタンが、押した結果（返事待ち、チームの上限）やつながっていないことで無効になると
- * フォーカスが外れるので、無効にはしない。返事待ちは isPending、押せないときは aria-disabled で知らせ、押しても何もしない。
- */
+/** 司会者の操作のボタン。返事待ちは isPending、押せないとき（つながっていない、`blocked` のわけがある）は押しても送らない。 */
 function Act({ action, tone, blocked, children }: ActProps) {
   const live = useAtomValue(atoms.live);
   const busy = useAtomValue(atoms.adminBusy);
   const request = useSetAtom(atoms.requestAdmin);
-  const why = useId();
-  const usable = live && blocked === undefined;
   return (
-    <>
-      <Button
-        className={`button ${tone ?? "plain"}`}
-        isPending={busy}
-        aria-disabled={!usable || undefined}
-        aria-describedby={blocked === undefined ? undefined : why}
-        onPress={() => {
-          if (usable) request(action);
-        }}
-      >
-        {children}
-      </Button>
-      {/* 見た目はボタンの薄さで分かるので、わけは読み上げにだけ出す（hidden でも説明には使われる） */}
-      {blocked !== undefined && (
-        <span id={why} hidden>
-          {blocked}
-        </span>
-      )}
-    </>
+    <SoftButton
+      className={`button ${tone ?? "plain"}`}
+      isPending={busy}
+      usable={live && blocked === undefined}
+      reason={blocked}
+      onPress={() => request(action)}
+    >
+      {children}
+    </SoftButton>
   );
 }
 
@@ -110,16 +96,17 @@ function AddTeam() {
   );
 }
 
+/** チームを減らせない訳の読み上げ。 */
+const REMOVE_TEAM_BLOCKED = {
+  fewest: `チームは${MIN_TEAMS}つより減らせません`,
+  occupied: "最後のチームに人がいるので減らせません。先にチームを変えてもらってください",
+} as const;
+
 /** 最後のチームを外す。誰もいないチームだけ（入っている人がいれば、先にチームを変えてもらう）。 */
 function RemoveTeam() {
-  const removable = useAtomValue(atoms.canRemoveTeam);
-  const teamCount = useAtomValue(atoms.teamIds).length;
-  const reason =
-    teamCount <= MIN_TEAMS
-      ? `チームは${MIN_TEAMS}つより減らせません`
-      : "最後のチームに人がいるので減らせません。先にチームを変えてもらってください";
+  const block = useAtomValue(atoms.removeTeamBlocked);
   return (
-    <Act action={{ kind: "removeTeam" }} blocked={removable ? undefined : reason}>
+    <Act action={{ kind: "removeTeam" }} blocked={block === null ? undefined : REMOVE_TEAM_BLOCKED[block]}>
       チームを減らす
     </Act>
   );

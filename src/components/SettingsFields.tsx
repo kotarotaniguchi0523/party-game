@@ -2,6 +2,7 @@ import type { JSX } from "react";
 import { Label, Radio, RadioGroup } from "react-aria-components";
 import { BET_SECONDS, INITIAL_COINS, SONG_COUNTS } from "../shared/rules";
 import type { Settings } from "../shared/rules";
+import { optionOf } from "./chosen-settings";
 
 type Props = { value: Settings; onChange: (change: Partial<Settings>) => void; isDisabled?: boolean };
 
@@ -62,7 +63,7 @@ function Choice<T extends number>({ label, name, unit, options, value, isDisable
       value={String(value)}
       isDisabled={isDisabled}
       onChange={(picked) => {
-        const option = options.find((each) => String(each) === picked);
+        const option = optionOf(options, picked);
         if (option !== undefined) onChange(option);
       }}
     >

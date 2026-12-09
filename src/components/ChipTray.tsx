@@ -1,9 +1,10 @@
 import { useAtomValue, useSetAtom } from "jotai/react";
 import { useId } from "react";
 import type { JSX } from "react";
-import { Button, ToggleButton, ToggleButtonGroup } from "react-aria-components";
+import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import * as atoms from "../client/atoms";
 import { flyBack } from "../client/effects/flight";
+import { SoftButton, SpokenReason } from "./SoftButton";
 import { CHIPS } from "../shared/rules";
 import { formatCoins } from "./team";
 
@@ -49,28 +50,27 @@ export function ChipTray({ undoable }: { undoable: boolean }): JSX.Element {
             if (chip) select(chip);
           }}
         >
-          {CHIPS.map((amount) => (
-            <ToggleButton
-              key={amount}
-              id={amount}
-              className={`chip chip-face chip-${amount}`}
-              isDisabled={teamless || amount > spendable}
-              aria-describedby={!teamless && amount > spendable ? short : undefined}
-            >
-              {amount}
-            </ToggleButton>
-          ))}
+          {CHIPS.map((amount) => {
+            const over = amount > spendable;
+            return (
+              <ToggleButton
+                key={amount}
+                id={amount}
+                className={`chip chip-face chip-${amount}`}
+                isDisabled={teamless || over}
+                aria-describedby={!teamless && over ? short : undefined}
+              >
+                {amount}
+              </ToggleButton>
+            );
+          })}
         </ToggleButtonGroup>
-        {/* 見た目はチップの薄さで分かるので、わけは読み上げにだけ出す（hidden でも説明には使われる） */}
-        <span id={short} hidden>
-          手持ちが足りません
-        </span>
-        {/* 最後の1枚を外すと外すチップがなくなる。そこで無効にするとフォーカスが外れるので、aria-disabled で知らせる
-            （押しても undoLast が何もしない） */}
-        <Button
+        <SpokenReason id={short}>手持ちが足りません</SpokenReason>
+        {/* 最後の1枚を外すと外すチップがなくなる。そこで無効にするとフォーカスが外れるので、押せないことだけ知らせる */}
+        <SoftButton
           className="undo"
           isDisabled={!undoable}
-          aria-disabled={!lastChip || undefined}
+          usable={lastChip !== null}
           onPress={() => {
             // 締切を過ぎたなどで外せなかったときは、飛ばさない
             const undone = undo();
@@ -78,7 +78,7 @@ export function ChipTray({ undoable }: { undoable: boolean }): JSX.Element {
           }}
         >
           取り消し
-        </Button>
+        </SoftButton>
       </div>
     </footer>
   );
