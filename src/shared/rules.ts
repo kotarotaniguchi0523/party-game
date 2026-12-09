@@ -30,6 +30,10 @@ export type Settings = v.InferOutput<typeof SettingsSchema>;
 
 export const DEFAULT_SETTINGS: Settings = { initialCoins: 1000, songCount: 10, betSeconds: 20 };
 
+/** 設定の札の値（文字）に当たる選択肢（INITIAL_COINS などのうち）。選べない値なら undefined。 */
+export const optionOf = <T extends number>(options: readonly T[], value: string | undefined): T | undefined =>
+  options.find((option) => String(option) === value);
+
 /** 開示した曲数が、設定の曲数に達していない。 */
 export const songsLeft = (played: number, settings: Settings): boolean => played < settings.songCount;
 

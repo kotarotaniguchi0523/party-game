@@ -18,12 +18,12 @@ import type { Outgoing } from "../usecase/commands";
 export type RoomMark = { phase: Phase; demo: boolean; host: string | null };
 
 /** 置いた要約の形。`host` を足す前に置いた要約にはないので、読むときに restoredMark で埋める。 */
-export const RoomMarkSchema = v.object({
+export const StoredMarkSchema = v.object({
   phase: PhaseSchema,
   demo: v.boolean(),
   host: v.optional(v.nullable(v.string())),
 });
-export type StoredMark = v.InferOutput<typeof RoomMarkSchema>;
+export type StoredMark = v.InferOutput<typeof StoredMarkSchema>;
 
 export const markOf = (view: RoomView): RoomMark => ({
   phase: view.phase,

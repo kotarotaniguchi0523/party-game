@@ -61,6 +61,8 @@ function TutorialDialog({ onClose, audible: audibleAtOpen }: TutorialProps): JSX
   const { step, run } = playback;
   const { scene, ms: sceneMs } = TUTORIAL_STEPS[step]!;
   const { title, caption } = CAPTIONS[scene];
+  /** 何コマ目か（「2 / 5」）。進み具合、見える説明、読み上げる説明で同じ文にする。 */
+  const count = `${step + 1} / ${TUTORIAL_STEPS.length}`;
   /** コマの上で押し始めた（左ボタンか指）。外から押したまま入ってきて離したのや、右クリックでは止めない。 */
   const pressing = useRef(false);
   // 「動きを減らす」の端末では自動で進めない（止めて開き、次へ・戻るでも止めたまま。「再生」を押せば進める）
@@ -147,7 +149,7 @@ function TutorialDialog({ onClose, audible: audibleAtOpen }: TutorialProps): JSX
               minValue={0}
               maxValue={TUTORIAL_STEPS.length}
               value={step + 1}
-              valueLabel={`${step + 1} / ${TUTORIAL_STEPS.length}`}
+              valueLabel={count}
             >
               {TUTORIAL_STEPS.map((each, i) => (
                 <span key={each.scene} data-state={progressOf(i, step)}>
@@ -183,9 +185,7 @@ function TutorialDialog({ onClose, audible: audibleAtOpen }: TutorialProps): JSX
             </div>
             {/* 読み上げる説明に同じ文があるあいだは、見える説明を読み上げから外す（たどると2回読まれる） */}
             <div className="tut-caption" id={captionId} aria-hidden={spoken || undefined}>
-              <p className="tut-count">
-                {step + 1} / {TUTORIAL_STEPS.length}
-              </p>
+              <p className="tut-count">{count}</p>
               <h3>{title}</h3>
               <p>{caption}</p>
             </div>
@@ -196,7 +196,7 @@ function TutorialDialog({ onClose, audible: audibleAtOpen }: TutorialProps): JSX
              * 文は頭から見せ直すたびに入れ直し、最初のコマで「戻る」を押して見せ直したときも読み上げる
              */}
             <VisuallyHidden elementType="p" aria-live="polite" aria-atomic>
-              {spoken && <span key={run}>{`${step + 1} / ${TUTORIAL_STEPS.length}。${title}。${caption}`}</span>}
+              {spoken && <span key={run}>{`${count}。${title}。${caption}`}</span>}
             </VisuallyHidden>
             <div className="tut-controls">
               {/* 最初のコマでは頭から見せ直す（押せなくすると、押したところでキーボードの居場所がなくなる） */}

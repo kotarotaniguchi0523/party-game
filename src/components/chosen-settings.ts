@@ -1,15 +1,11 @@
 /**
  * ゲーム設定の札（SettingsFields）のうち、選ばれている札を読む。札（radio）の name は項目の名前にしてある。
  */
-import { BET_SECONDS, INITIAL_COINS, SONG_COUNTS } from "../shared/rules";
+import { BET_SECONDS, INITIAL_COINS, optionOf, SONG_COUNTS } from "../shared/rules";
 import type { Settings } from "../shared/rules";
 
 /** 札を探すところ（ページの要素）。 */
 export type Root = Pick<HTMLElement, "querySelector">;
-
-/** 札の値（文字）に当たる選択肢。選べない値なら undefined。SettingsFields が押された札を読むのにも使う。 */
-export const optionOf = <T extends number>(options: readonly T[], value: string | undefined): T | undefined =>
-  options.find((option) => String(option) === value);
 
 /** `root` の中で、項目 `name` の選ばれている札の値。選ばれていないか、選べない値なら `now`。 */
 function picked<T extends number>(root: Root, name: keyof Settings, options: readonly T[], now: T): T {

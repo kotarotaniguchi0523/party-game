@@ -7,7 +7,7 @@ import type { Dataset } from "../../../shared/dataset";
 import { SavedRoomSchema } from "../usecase/saved";
 import type { SavedRoom } from "../usecase/saved";
 import type { DatasetSource } from "./ports";
-import { RoomMarkSchema } from "./room-log";
+import { StoredMarkSchema } from "./room-log";
 import type { StoredMark } from "./room-log";
 
 /**
@@ -18,7 +18,7 @@ export type Stored = { saved: SavedRoom; touchedAt: number; mark?: StoredMark };
 /** ルームを作ったときのデータセットとその版（`data`）。作るときに1回だけ置き、新しい版を上げてもこのルームはこれを使い続ける。 */
 export type StoredData = { version: string; datasets: readonly Dataset[] };
 
-const StoredSchema = v.object({ saved: SavedRoomSchema, touchedAt: v.number(), mark: v.optional(RoomMarkSchema) });
+const StoredSchema = v.object({ saved: SavedRoomSchema, touchedAt: v.number(), mark: v.optional(StoredMarkSchema) });
 const StoredDataSchema = v.object({ version: v.string(), datasets: v.array(v.unknown()) });
 
 /** 置いてある局面。形が合わなければ null。 */
