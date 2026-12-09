@@ -19,16 +19,18 @@ const TAP_SLOP = 10;
  * iOS の Safari はタップできる要素の上でないと click を送らないので、pointer の知らせで見る。
  */
 export function onTap(handler: () => void): () => void {
-  let start: { x: number; y: number } | null = null;
-  const press = ({ clientX: x, clientY: y }: PointerEvent) => {
-    start = { x, y };
+  // 置いた指（主な指か、マウスの左ボタン）と、置いた場所。ほかの指や右クリックは数えない
+  let start: { id: number; x: number; y: number } | null = null;
+  const press = ({ pointerId: id, isPrimary, button, clientX: x, clientY: y }: PointerEvent) => {
+    start = isPrimary && button === 0 ? { id, x, y } : start;
   };
-  const release = ({ clientX, clientY }: PointerEvent) => {
-    if (start && Math.hypot(clientX - start.x, clientY - start.y) < TAP_SLOP) handler();
+  const release = ({ pointerId, clientX, clientY }: PointerEvent) => {
+    if (start?.id !== pointerId) return;
+    if (Math.hypot(clientX - start.x, clientY - start.y) < TAP_SLOP) handler();
     start = null;
   };
-  const cancel = () => {
-    start = null;
+  const cancel = ({ pointerId }: PointerEvent) => {
+    if (start?.id === pointerId) start = null;
   };
   addEventListener("pointerdown", press, { capture: true });
   addEventListener("pointerup", release, { capture: true });

@@ -339,6 +339,9 @@ class ListenerCount extends EventTarget {
  * `fire` で window へ好きな知らせ（error、unhandledrejection、online、pagehide）を送る。
  * `withPage` のあいだだけ、globalThis の document と addEventListener に置く。
  */
+/** 主な指（1本目の指か、マウスの左ボタン）の pointer の知らせに載る値。 */
+export const PRIMARY = { pointerId: 1, isPrimary: true, button: 0 } as const;
+
 export class FakePage {
   readonly document = Object.assign(new ListenerCount(), { visibilityState: "visible" });
   readonly window = new ListenerCount();
@@ -355,12 +358,12 @@ export class FakePage {
     this.document.dispatchEvent(new Event("visibilitychange"));
   }
   tap(): void {
-    this.fire("pointerdown", { clientX: 10, clientY: 400 });
-    this.fire("pointerup", { clientX: 10, clientY: 400 });
+    this.fire("pointerdown", { ...PRIMARY, clientX: 10, clientY: 400 });
+    this.fire("pointerup", { ...PRIMARY, clientX: 10, clientY: 400 });
   }
   scroll(): void {
-    this.fire("pointerdown", { clientX: 10, clientY: 400 });
-    this.fire("pointercancel");
+    this.fire("pointerdown", { ...PRIMARY, clientX: 10, clientY: 400 });
+    this.fire("pointercancel", PRIMARY);
   }
   /**
    * window へ `type` の知らせを送る。`fields` は知らせに載る値（ErrorEvent の error、message、filename など、

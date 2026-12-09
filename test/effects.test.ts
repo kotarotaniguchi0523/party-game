@@ -3,7 +3,7 @@ import { bindEffect, runEffect } from "../src/client/effects/runner";
 import type { Scene } from "../src/client/effects/runner";
 import type { Problem } from "../src/client/report";
 import { stageChange } from "../src/client/transition";
-import { FakePage, FakeScene, withPage } from "./fakes";
+import { FakePage, FakeScene, PRIMARY, withPage } from "./fakes";
 
 /** 読み込みが済む（または失敗する）までの非同期を流し切る。 */
 const flush = async () =>
@@ -340,8 +340,23 @@ describe("演出を画面につなぐ（effects/runner.ts の bindEffect）", ()
     [
       "指を置いてから大きく動かして離す",
       (page: FakePage) => {
-        page.fire("pointerdown", { clientX: 10, clientY: 400 });
-        page.fire("pointerup", { clientX: 10, clientY: 300 });
+        page.fire("pointerdown", { ...PRIMARY, clientX: 10, clientY: 400 });
+        page.fire("pointerup", { ...PRIMARY, clientX: 10, clientY: 300 });
+      },
+    ],
+    [
+      "右クリック",
+      (page: FakePage) => {
+        page.fire("pointerdown", { ...PRIMARY, button: 2, clientX: 10, clientY: 400 });
+        page.fire("pointerup", { ...PRIMARY, button: 2, clientX: 10, clientY: 400 });
+      },
+    ],
+    [
+      "1本目の指を置いたまま、2本目の指を置いて離す",
+      (page: FakePage) => {
+        page.fire("pointerdown", { ...PRIMARY, clientX: 10, clientY: 400 });
+        page.fire("pointerdown", { pointerId: 2, isPrimary: false, button: 0, clientX: 12, clientY: 400 });
+        page.fire("pointerup", { pointerId: 2, isPrimary: false, button: 0, clientX: 12, clientY: 400 });
       },
     ],
   ] as const)("%s では早送りしない", async ([, touch]) => {
@@ -366,9 +381,9 @@ describe("演出を画面につなぐ（effects/runner.ts の bindEffect）", ()
 
     // Act
     withPage(page, () => {
-      page.fire("pointerdown", { clientX: 10, clientY: 400 });
+      page.fire("pointerdown", { ...PRIMARY, clientX: 10, clientY: 400 });
       bindEffect(effect);
-      page.fire("pointerup", { clientX: 10, clientY: 400 });
+      page.fire("pointerup", { ...PRIMARY, clientX: 10, clientY: 400 });
     });
 
     // Assert

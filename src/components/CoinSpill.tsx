@@ -71,6 +71,11 @@ export const CoinSpill = memo(function CoinSpill({
     const finish = () => {
       for (const animation of element.getAnimations({ subtree: true })) animation.finish();
     };
+    // 見えてから画面を隠すまでのあいだに始まったら（ほかのアプリへ移った）、音も動きもなしに積み終わった形にする
+    if (document.visibilityState === "hidden") {
+      finish();
+      return;
+    }
     // 大きい山ほど、注ぐ音を密にする
     const stopSound = playJingle(seconds, 10 + level * 6);
     const settle = () => {
