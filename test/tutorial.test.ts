@@ -791,6 +791,28 @@ describe("遊び方のアニメの部品の読み込み", () => {
     expect(view).toBeNull();
   });
 
+  it("部品を読む関数がないまま「アニメで見る」を押し直しても、読めなかった知らせをまた出す（押しても何も起きないままにしない）", async () => {
+    // Arrange
+    const store = createStore();
+    const stop = store.sub(atoms.tutorialUnavailable, () => {
+      // 知らせを見ている画面
+    });
+    store.set(atoms.replayTutorial);
+    await store.get(atoms.tutorialView);
+    const first = store.get(atoms.tutorialUnavailable);
+
+    // Act
+    store.set(atoms.dismissTutorialFailure);
+    store.set(atoms.replayTutorial);
+    await store.get(atoms.tutorialView);
+    const again = store.get(atoms.tutorialUnavailable);
+    stop();
+
+    // Assert
+    expect(first).toBe(true);
+    expect(again).toBe(true);
+  });
+
   it("部品を読む関数を入れる前に読んでも、入れたあと読めた部品は、押し直しても読み直さない", async () => {
     // Arrange
     const fake = loader(Shown);

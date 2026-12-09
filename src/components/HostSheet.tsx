@@ -63,7 +63,8 @@ function Act({ action, tone, blocked, children }: ActProps) {
     <SoftButton
       className={`button ${tone ?? "plain"}`}
       isPending={busy}
-      usable={live && blocked === undefined}
+      usable={blocked === undefined}
+      offline={!live}
       reason={blocked}
       onPress={() => request(action)}
     >

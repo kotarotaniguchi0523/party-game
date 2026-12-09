@@ -65,7 +65,7 @@ export function ConfirmAlert({ isOpen, title, description, confirm, onConfirm, o
         <Button className="button plain" autoFocus onPress={() => onCancel()}>
           やめる
         </Button>
-        <SoftButton className="button primary" usable={live} onPress={onConfirm}>
+        <SoftButton className="button primary" usable offline={!live} onPress={onConfirm}>
           {confirm}
         </SoftButton>
       </div>
