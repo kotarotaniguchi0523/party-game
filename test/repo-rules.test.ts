@@ -20,6 +20,8 @@ const pkg = v.parse(PackageSchema, JSON.parse(read("package.json")));
 const allDependencies = { ...pkg.dependencies, ...pkg.devDependencies };
 const ci = read(".github/workflows/ci.yml");
 const lock = read("pnpm-lock.yaml");
+// 入っているパッケージの一覧（最後の packages: から後）。overrides などの行は数えない
+const lockPackages = lock.slice(lock.lastIndexOf("\npackages:\n"));
 
 /** 入れないと決めた依存と、その理由（入れるなら、先に決め直してここを変える）。 */
 const NOT_USED: { name: string; reason: string }[] = [
@@ -140,22 +142,16 @@ describe("依存", () => {
     expect(unpinned).toEqual([]);
   });
 
-  // Vite プラグインは設定の形（@cloudflare/config）、ビルドの出力（build-output-utils）、型（runtime-types）、miniflare の版を、
-  // vitest プラグインは miniflare の版を決め打ちで持ち、cf も同じものを使う。
-  // 1つだけ上げると版が分かれ、ビルドとテストとデプロイで結果がずれるので、3つそろえて上げる
+  // Vite プラグインと vitest プラグインはこれらの版を決め打ちで持ち、cf も同じものを使う。
+  // 道具を1つだけ上げると版が分かれ、ビルドとテストとデプロイで結果がずれるので、cf と2つのプラグインはそろえて上げる
   it.for(["@cloudflare/config", "@cloudflare/build-output-utils", "@cloudflare/runtime-types", "miniflare"])(
     "%s はロックファイルに1つの版しかない",
     (name) => {
       // Arrange
-      const entry = new RegExp(
-        `^ {2}'?${name.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`)}@(?<version>[^:(']+)`,
-        "gmu",
-      );
-      // overrides などの見出しの行を数えないよう、入っているパッケージの一覧（最後の packages:）から読む
-      const installed = lock.slice(lock.lastIndexOf("\npackages:\n"));
+      const entry = new RegExp(`^ {2}'?${name}@(?<version>[^:(']+)`, "gmu");
 
       // Act
-      const versions = new Set([...installed.matchAll(entry)].map((match) => match.groups?.version));
+      const versions = new Set([...lockPackages.matchAll(entry)].map((match) => match.groups?.version));
 
       // Assert
       expect([...versions]).toHaveLength(1);
