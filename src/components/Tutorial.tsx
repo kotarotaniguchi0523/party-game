@@ -1,6 +1,6 @@
 import { Provider, useAtom } from "jotai/react";
 import { useHydrateAtoms } from "jotai/react/utils";
-import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, JSX } from "react";
 import { Button, Dialog, Heading, Modal, ModalOverlay, ProgressBar, VisuallyHidden } from "react-aria-components";
 import * as atoms from "../client/tutorial-playback-atoms";
@@ -78,8 +78,9 @@ function TutorialDialog({ onClose, audible: audibleAtOpen }: TutorialProps): JSX
   const spoken = (touched && playback.holds.includes("user")) || ended || stepped;
   const captionId = useId();
 
-  // 頭から測り直す。初めの描画は、見た目（tutorial.css）を読み終えるまで画面に出ないので、出たときを始まりにする
-  useEffect(() => {
+  // 頭から測り直す。初めの描画は、見た目（tutorial.css）を読み終えるまで画面に出ないので、出たときを始まりにする。
+  // 描く前に止めておく（「動きを減らす」の端末で、動いている一時停止の形が一瞬出ない）
+  useLayoutEffect(() => {
     const now = performance.now();
     dispatch({ type: "go", step: 0, now });
     if (still()) dispatch({ type: "hold", hold: "user", now });

@@ -41,7 +41,8 @@ export function ChipTray({ undoable }: { undoable: boolean }): JSX.Element {
         <ToggleButtonGroup
           className="chips"
           aria-label="チップ"
-          aria-describedby={info}
+          // 使えないチップはキーボードで止まらない（無効）ので、使えないわけは並びの説明にも足す
+          aria-describedby={!teamless && CHIPS.some((amount) => amount > spendable) ? `${info} ${short}` : info}
           selectionMode="single"
           disallowEmptySelection
           selectedKeys={[selected]}
@@ -65,7 +66,7 @@ export function ChipTray({ undoable }: { undoable: boolean }): JSX.Element {
             );
           })}
         </ToggleButtonGroup>
-        <SpokenReason id={short}>手持ちが足りません</SpokenReason>
+        <SpokenReason id={short}>手持ちより大きいチップは使えません</SpokenReason>
         {/* 最後の1枚を外すと外すチップがなくなる。そこで無効にするとフォーカスが外れるので、押せないことだけ知らせる */}
         <SoftButton
           className="undo"
