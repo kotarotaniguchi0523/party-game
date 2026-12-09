@@ -1,4 +1,4 @@
-import { Provider, useAtom } from "jotai/react";
+import { Provider, useAtom, useSetAtom } from "jotai/react";
 import { useHydrateAtoms } from "jotai/react/utils";
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, JSX } from "react";
@@ -78,12 +78,15 @@ function TutorialDialog({ onClose, audible: audibleAtOpen }: TutorialProps): JSX
   const spoken = (touched && playback.holds.includes("user")) || ended || stepped;
   const captionId = useId();
 
-  // 最初のコマは、初めの描画で再生の状態を読んだとき（atoms.playback）から測る。見た目（tutorial.css）は部品と一緒に読み終えて
-  // いる（load-tutorial.ts）ので、読んだときが出たとき。「動きを減らす」の端末では描く前に止めておく（動いている一時停止の形が
-  // 一瞬出ない）。ここで頭から見せ直すと、最初のコマを2回作るので、見せ直さない
+  // 最初のコマを、画面に出たときから測り直す。初めの描画は、見た目（tutorial.css）を読み終えるまで画面に出ない。頭から
+  // 見せ直す（go）と最初のコマを作り直すので、測り始めだけを直す。描く前に止めておく（「動きを減らす」の端末で、動いている
+  // 一時停止の形が一瞬出ない）
+  const startAt = useSetAtom(atoms.startPlaybackAt);
   useLayoutEffect(() => {
-    if (still()) dispatch({ type: "hold", hold: "user", now: performance.now() });
-  }, [dispatch]);
+    const now = performance.now();
+    startAt(now);
+    if (still()) dispatch({ type: "hold", hold: "user", now });
+  }, [dispatch, startAt]);
 
   // いまのコマの残り時間が来たら次へ。止めたり、コマを移ったりしたら測り直す。最後のコマは見せ終えたらそのまま
   useEffect(() => {

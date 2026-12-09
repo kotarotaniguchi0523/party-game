@@ -15,5 +15,10 @@ export const playback = atom(
   (get) => get(playbackState),
   (get, set, action: PlaybackAction) => set(playbackState, reducePlayback(get(playbackState), action)),
 );
+/**
+ * 最初のコマを、いま（`now`）から測り直す。開いた画面が出たとき（見た目を読み終えて描いたとき）に呼ぶ。頭から見せ直すのでは
+ * ないので run は変えない（最初のコマを作り直さない）。
+ */
+export const startPlaybackAt = atom(null, (_get, set, now: number) => set(playbackState, startPlayback(now)));
 /** 音を鳴らすか。「アニメで見る」で開いたときと、アニメの中のボタンを押したあと（iPhone は押した中でしか音を出せない）。 */
 export const tutorialAudible = atom(false);
