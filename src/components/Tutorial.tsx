@@ -2,7 +2,7 @@ import { Provider, useAtom } from "jotai/react";
 import { useHydrateAtoms } from "jotai/react/utils";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { CSSProperties, JSX } from "react";
-import { Button, Dialog, Heading, Modal, ModalOverlay, ProgressBar } from "react-aria-components";
+import { Button, Dialog, Heading, Modal, ModalOverlay, ProgressBar, VisuallyHidden } from "react-aria-components";
 import * as atoms from "../client/tutorial-playback-atoms";
 import { unlockAudio } from "../client/effects/sound";
 import { isEnded, isLastStep, isPaused, remainingMs, TUTORIAL_STEPS } from "../client/tutorial";
@@ -100,8 +100,9 @@ function TutorialDialog({ onClose, audible: audibleAtOpen }: TutorialProps): JSX
     setStepped(true);
     const now = performance.now();
     dispatch({ type: "go", step: to, now });
-    // 飛ぶと止めるボタンの止め方は外れるので、「動きを減らす」の端末で止めていたら止め直す
-    if (reducedMotion && paused) dispatch({ type: "hold", hold: "user", now });
+    // 飛ぶと止めるボタンの止め方は外れるので、「動きを減らす」の端末でボタンで止めていたら止め直す
+    // （マウスが乗っているだけで止まっているのは止め直さない。離せば、再生を押したとおりに進む）
+    if (reducedMotion && playback.holds.includes("user")) dispatch({ type: "hold", hold: "user", now });
   };
   const hover = (type: "hold" | "release") => dispatch({ type, hold: "hover", now: performance.now() });
   /** 一時停止・再生のボタンと、コマのタップ。止まっていれば（マウスが乗っているからでも）動かし、動いていれば止める。 */
@@ -175,13 +176,20 @@ function TutorialDialog({ onClose, audible: audibleAtOpen }: TutorialProps): JSX
             >
               <TutorialSceneView key={run} scene={scene} ms={sceneMs} audible={audible} paused={paused} />
             </div>
-            <div className="tut-caption" aria-live={paused || ended || stepped ? "polite" : "off"} aria-atomic>
+            <div className="tut-caption">
               <p className="tut-count">
                 {step + 1} / {TUTORIAL_STEPS.length}
               </p>
               <h3>{title}</h3>
               <p>{caption}</p>
             </div>
+            {/*
+             * 読み上げる説明。見える説明の aria-live を切り替えると、切り替えたのと同じ描画で文が変わり、読み上げない読み上げソフトが
+             * 多いので、いつも polite の別の場所に、読み上げるときだけ同じ文を入れる（自動で進んだら空にして、読み上げない）
+             */}
+            <VisuallyHidden elementType="p" aria-live="polite" aria-atomic>
+              {paused || ended || stepped ? `${step + 1} / ${TUTORIAL_STEPS.length}。${title}。${caption}` : ""}
+            </VisuallyHidden>
             <div className="tut-controls">
               {/* 最初のコマでは頭から見せ直す（押せなくすると、押したところでキーボードの居場所がなくなる） */}
               <Button className="button plain" onPress={() => go(step - 1)}>

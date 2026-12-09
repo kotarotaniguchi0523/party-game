@@ -128,8 +128,10 @@ export const songCount = atom((get) => get(settings)?.songCount);
 export const noMembers = atom((get) => !hasPlayers(get(members) ?? []));
 /** いま司会者モードをオンにしているメンバー（ルームに1人だけ）。 */
 export const hostId = atom((get) => get(snapshot)?.hostId ?? null);
+/** 司会者 `host` がこの端末のメンバー `me` か（どちらも決まっていなければ違う）。 */
+const isMe = (host: string | null, me: string | null): boolean => host !== null && host === me;
 /** この端末が司会者モードか。オン・オフはサーバーが持ち、ルームに1人だけ（つなぎ直してもオンのまま）。 */
-export const hostMode = atom((get) => get(hostId) !== null && get(hostId) === get(myId));
+export const hostMode = atom((get) => isMe(get(hostId), get(myId)));
 /** メニューの司会者モードのスイッチ。送ったオン・オフの返事を待つあいだは、送った値を見せる（司会の操作はサーバーの値で出す）。 */
 export const hostSwitch = atom((get) => {
   const request = get(hostRequest);
@@ -567,7 +569,7 @@ function receiveSnapshot(get: Getter, set: Setter, message: Extract<ServerMessag
     // 司会者モードとチームの変更の返事（host.busy、局面）も失われたかもしれない。つなぎ直した局面で決まるので、待つのをやめる。
     // 送ったオン・オフにならなかったら（スイッチが戻る）、戻した訳を知らせる
     const asked = get(hostRequest);
-    if (asked.status === "sending" && asked.on !== (view.hostId === get(myId))) set(notify, HOST_NOT_SWITCHED);
+    if (asked.status === "sending" && asked.on !== isMe(view.hostId, get(myId))) set(notify, HOST_NOT_SWITCHED);
     set(hostRequest, { type: "lost" });
     set(teamRequests, []);
   }
@@ -602,7 +604,7 @@ function followHost(get: Getter, set: Setter, before: string | null, after: stri
     set(adminRequest, { type: "cancel" });
     set(hostSheetOpen, false);
     // 送ったオン・オフのとおりに代わったら待つのをやめ、代わるかを聞いていたら聞くのをやめる
-    set(hostRequest, { type: "moved", mine: after === get(myId) });
+    set(hostRequest, { type: "moved", mine: isMe(after, get(myId)) });
   }
 }
 
