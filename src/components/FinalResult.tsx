@@ -15,7 +15,7 @@ import { formatCoins, formatDelta, teamStyle } from "./team";
 
 /**
  * S7 最終結果。優勝チームを大きく出し、順位と最終コイン、最高配当ワード、1ラウンドでいちばん増えたチームを添える。
- * 最終結果に進んだのを受けたときは、紙吹雪が終わってから、下の受け皿に金貨を払い出して積み上げる（順位が上ほど多い）。
+ * 最終結果に進んだのを受けたときは、紙吹雪が終わってから、順位の下の受け皿に金貨を払い出して積み上げる（順位が上ほど多い）。
  */
 export function FinalResult(): JSX.Element {
   const phase = useAtomValue(atoms.phase);
@@ -36,9 +36,9 @@ export function FinalResult(): JSX.Element {
           <Winner celebrate={celebrate} />
         </CoinHoard>
         <RankingTable />
+        <CoinSpill seed="final-spill" level={level} pour={celebrate} started={celebrated} />
         <Awards />
       </main>
-      <CoinSpill seed="final-spill" level={level} pour={celebrate} started={celebrated} />
       {/* 演出の層は受け皿より上に出す（.final は isolation で重なりを閉じるので、その外に置く）。結果発表のコインの雨と同じく、上の帯よりも上に出る */}
       {celebrate && <Celebration won={myStanding?.rank === 1} onSettled={() => setCelebrated(true)} />}
     </>

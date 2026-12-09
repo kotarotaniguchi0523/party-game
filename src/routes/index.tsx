@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
-import { Suspense, useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { Suspense, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import type { SyntheticEvent } from "react";
 import { Button, Disclosure, DisclosurePanel, Form, Heading, Input, Label, TextField } from "react-aria-components";
 import * as v from "valibot";
@@ -34,6 +34,19 @@ function Home() {
   // 部屋番号のルームをのぞいて（/room/$code の loader）画面が出るまで、参加するボタンを待たせる
   const [entering, startEntering] = useTransition();
   const room = v.safeParse(RoomCodeParamSchema, code);
+  const typeCode = (input: string) => {
+    const { value, preload } = typeRoomCode(code, input);
+    setCode(value);
+    // 4桁そろったら、そのルームの loader（参加証を読むか、ルームをのぞくだけ）を先に流し、参加するで待つ時間を減らす
+    if (preload) void router.preloadRoute({ to: "/room/$code", params: { code: preload } });
+  };
+  const codeInput = useRef<HTMLInputElement>(null);
+  // 動き出す前（事前生成した HTML のうち）に打った部屋番号は、React が入力欄にそのまま残すが、code には入っていない
+  // （参加するが押せないまま、番号だけが見える）。動き出したときに欄の中身を拾い、打ったのと同じに扱う
+  const pickUpTyped = useEffectEvent(() => {
+    const typed = codeInput.current?.value ?? "";
+    if (typed !== code) typeCode(typed);
+  });
   // 遊び方のアニメは、初めての訪問で自動で開き、遊び方の「アニメで見る」で開き直せる。事前生成した HTML には出さない
   const firstVisit = useSyncExternalStore(
     tutorialSeen.subscribe,
@@ -52,6 +65,7 @@ function Home() {
   useEffect(() => {
     const { activeElement } = document;
     if (activeElement !== main.current && main.current?.contains(activeElement)) tutorialSeen.skipThisPage();
+    pickUpTyped();
   }, []);
   return (
     <main ref={main} className="page" onClickCapture={touched} onKeyDownCapture={touched} onFocusCapture={touched}>
@@ -88,18 +102,9 @@ function Home() {
             if (room.success) startEntering(async () => navigate({ to: "/room/$code", params: { code: room.output } }));
           }}
         >
-          <TextField
-            className="field"
-            value={code}
-            onChange={(input) => {
-              const { value, preload } = typeRoomCode(code, input);
-              setCode(value);
-              // 4桁そろったら、そのルームの loader（参加証を読むか、ルームをのぞくだけ）を先に流し、参加するで待つ時間を減らす
-              if (preload) void router.preloadRoute({ to: "/room/$code", params: { code: preload } });
-            }}
-          >
+          <TextField className="field" value={code} onChange={typeCode}>
             <Label>部屋番号で参加</Label>
-            <Input inputMode="numeric" autoComplete="off" placeholder="4桁の番号" />
+            <Input ref={codeInput} inputMode="numeric" autoComplete="off" placeholder="4桁の番号" />
           </TextField>
           <Button type="submit" className="button glossy blue" isDisabled={!room.success} isPending={entering}>
             {entering ? "確かめています…" : "参加する"}

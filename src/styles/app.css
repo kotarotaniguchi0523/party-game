@@ -2002,17 +2002,16 @@ button {
 /* ---- 払い出しの受け皿（CoinSpill、置き方は src/client/spill-layout.ts） ---- */
 
 /*
- * パチンコの下皿のように、結果の画面の下の端に貼りつける。床（::before）に金貨の柱と寝た金貨を並べ、手前の縁（::after）で足もとを隠す。
- * 上には払い出し口の分（金貨 1 枚分）を空ける。結果を隠しすぎないよう、金貨はほかの飾りより小さくする。
- * 飾りなのでタップを通す（後ろの盤面は、結果の画面では押しても何もしない）
+ * パチンコの下皿のように、結果の下に置く棚。床（::before）に金貨の柱と寝た金貨を並べ、手前の縁（::after）で足もとを隠す。
+ * 上には払い出し口の分（金貨 1 枚分）を空ける。画面の下に貼りつけると、最初の画面で下の行（盤面や順位）を隠すので、
+ * 結果の流れの中に置く。金貨はほかの飾りより小さくする。飾りなのでタップを通す
  */
 .spill {
   --coin: clamp(20px, 6vw, 28px);
-  --lip: calc(0.4 * var(--coin) + env(safe-area-inset-bottom));
-  --floor: calc(0.3 * var(--coin) + env(safe-area-inset-bottom));
-  position: sticky;
-  bottom: 0;
-  z-index: 20;
+  --lip: calc(0.4 * var(--coin));
+  --floor: calc(0.3 * var(--coin));
+  position: relative;
+  margin-block: 12px;
   height: calc((var(--spill-height) + 1) * var(--coin) + var(--floor));
   overflow: hidden;
   pointer-events: none;
