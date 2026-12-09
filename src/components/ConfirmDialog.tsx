@@ -1,5 +1,5 @@
 import { useId } from "react";
-import type { JSX } from "react";
+import type { JSX, ReactNode } from "react";
 import { useAtomValue, useSetAtom } from "jotai/react";
 import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import type { DialogProps } from "react-aria-components";
@@ -29,49 +29,75 @@ export function CenteredDialog({
   );
 }
 
+type AlertProps = {
+  isOpen: boolean;
+  title: ReactNode;
+  description: ReactNode;
+  /** 進めるボタンの文字（「はい」「代わる」）。 */
+  confirm: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+};
+
 /**
- * 大事な操作の確認。指の位置に関係なく目に入るよう画面の真ん中に出し、「はい」と「やめる」を左右に離す。
- * 開いたら「やめる」に置き（Enter や Space の押し間違いで進めない）、問いと説明を読み上げる。
+ * 進めるかを確かめるダイアログ。指の位置に関係なく目に入るよう画面の真ん中に出し、進めるボタンと「やめる」を左右に離す。
+ * 開いたら「やめる」に置き（開いたのは本人の操作。Enter や Space の押し間違いで進めない）、問いと説明を読み上げる。
+ * つながっていないあいだは送れない（ためずに捨てる）ので、進めるボタンは押しても送らない。無効にするとフォーカスが外れるので、
+ * 押せないことは aria-disabled で知らせる。
  */
-export function ConfirmDialog(): JSX.Element {
-  const action = useAtomValue(atoms.confirm);
-  const cancel = useSetAtom(atoms.cancelAdmin);
-  const admin = useSetAtom(atoms.admin);
+export function ConfirmAlert({ isOpen, title, description, confirm, onConfirm, onCancel }: AlertProps): JSX.Element {
   const live = useAtomValue(atoms.live);
-  const description = useId();
+  const describedBy = useId();
   return (
     <CenteredDialog
       role="alertdialog"
-      aria-describedby={description}
-      isOpen={action !== null}
+      aria-describedby={describedBy}
+      isOpen={isOpen}
       onOpenChange={(open) => {
-        if (!open) cancel();
+        if (!open) onCancel();
       }}
     >
-      <Heading slot="title">{action && atoms.CONFIRM_QUESTION[action.kind]}</Heading>
-      <p id={description}>
-        {action && atoms.NO_UNDO.has(action.kind)
-          ? "この操作は取り消せません。"
-          : "押し間違えたら、司会者モードの「取り消し」で1つ前に戻せます。"}
-      </p>
+      <Heading slot="title">{title}</Heading>
+      <p id={describedBy}>{description}</p>
       <div className="confirm-buttons">
-        {/* 開いたダイアログの「やめる」へフォーカスを移す（ダイアログを開いたのは本人の操作。押し間違いで進めない） */}
+        {/* 開いたダイアログの「やめる」へフォーカスを移す（上の説明） */}
         {/* oxlint-disable-next-line jsx-a11y/no-autofocus */}
-        <Button className="button plain" autoFocus onPress={() => cancel()}>
+        <Button className="button plain" autoFocus onPress={() => onCancel()}>
           やめる
         </Button>
-        {/* 押すと返事待ちになってダイアログが閉じる。つながっていないあいだも無効にしない（フォーカスが外れる）。押せない
-            ことは aria-disabled で知らせ、押しても送らない */}
         <Button
           className="button primary"
           aria-disabled={!live || undefined}
           onPress={() => {
-            if (action && live) admin(action);
+            if (live) onConfirm();
           }}
         >
-          はい
+          {confirm}
         </Button>
       </div>
     </CenteredDialog>
+  );
+}
+
+/** 大事な司会の操作の確認。押すと返事待ちになってダイアログが閉じる。 */
+export function ConfirmDialog(): JSX.Element {
+  const action = useAtomValue(atoms.confirm);
+  const cancel = useSetAtom(atoms.cancelAdmin);
+  const admin = useSetAtom(atoms.admin);
+  return (
+    <ConfirmAlert
+      isOpen={action !== null}
+      title={action && atoms.CONFIRM_QUESTION[action.kind]}
+      description={
+        action && atoms.NO_UNDO.has(action.kind)
+          ? "この操作は取り消せません。"
+          : "押し間違えたら、司会者モードの「取り消し」で1つ前に戻せます。"
+      }
+      confirm="はい"
+      onConfirm={() => {
+        if (action) admin(action);
+      }}
+      onCancel={cancel}
+    />
   );
 }

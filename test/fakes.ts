@@ -106,19 +106,73 @@ export class FakeStorage implements Storage {
   }
 }
 
+/** `act` を流すあいだだけ、`globalThis[name]` を `value` にする。終わったら（投げても）元に戻す。 */
+function withGlobal<T>(name: string, value: unknown, act: () => T): T {
+  const real = Object.getOwnPropertyDescriptor(globalThis, name);
+  Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+  try {
+    return act();
+  } finally {
+    if (real) Object.defineProperty(globalThis, name, real);
+    else Reflect.deleteProperty(globalThis, name);
+  }
+}
+
 /**
  * `act` を流すあいだだけ、端末の保存先（globalThis.localStorage）を `storage` にする。終わったら（投げても）元に戻す。
  * Node には localStorage がないので、ふだんは置かれていない。
  */
-export function withLocalStorage<T>(storage: Storage, act: () => T): T {
-  const real = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
-  Object.defineProperty(globalThis, "localStorage", { value: storage, configurable: true, writable: true });
-  try {
-    return act();
-  } finally {
-    if (real) Object.defineProperty(globalThis, "localStorage", real);
-    else Reflect.deleteProperty(globalThis, "localStorage");
-  }
+export const withLocalStorage = <T>(storage: Storage, act: () => T): T => withGlobal("localStorage", storage, act);
+
+/** 端末の「動きを減らす」の偽物（fakeMedia）。 */
+export type FakeMedia = {
+  /** matchMedia が返す条件の偽物。 */
+  query: {
+    matches: boolean;
+    addEventListener: (type: string, listener: () => void) => void;
+    removeEventListener: (type: string, listener: () => void) => void;
+  };
+  /** 聞かれた条件。 */
+  asked: string[];
+  /** change を聞いている相手。 */
+  listeners: Set<() => void>;
+  set: (matches: boolean) => void;
+};
+
+/**
+ * 端末の「動きを減らす」の偽物。`set` で切り替えると、change を聞いている相手に知らせる。聞かれた条件は `asked` に残す
+ * （withMedia で置くと、「動きを減らす」の条件のときだけ `initial` を返し、ほかの条件には当てはまらない）。
+ */
+export function fakeMedia(initial: boolean): FakeMedia {
+  const listeners = new Set<() => void>();
+  const asked: string[] = [];
+  const query = {
+    matches: initial,
+    addEventListener: (type: string, listener: () => void) => {
+      if (type === "change") listeners.add(listener);
+    },
+    removeEventListener: (type: string, listener: () => void) => {
+      if (type === "change") listeners.delete(listener);
+    },
+  };
+  return {
+    query,
+    asked,
+    listeners,
+    set: (matches: boolean) => {
+      query.matches = matches;
+      for (const listener of listeners) listener();
+    },
+  };
+}
+
+/** `act` を流すあいだだけ、端末の matchMedia を `media` にする（Node には matchMedia がない）。 */
+export function withMedia<T>(media: FakeMedia, act: () => T): T {
+  const matchMedia = (condition: string) => {
+    media.asked.push(condition);
+    return condition === "(prefers-reduced-motion: reduce)" ? media.query : { ...media.query, matches: false };
+  };
+  return withGlobal("matchMedia", matchMedia, act);
 }
 
 /**

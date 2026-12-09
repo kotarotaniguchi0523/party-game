@@ -1,11 +1,11 @@
 import { useAtomValue, useSetAtom } from "jotai/react";
-import { useId, ViewTransition } from "react";
+import { ViewTransition } from "react";
 import type { CSSProperties, JSX } from "react";
-import { Button, Dialog, DialogTrigger, Heading, Popover, Switch } from "react-aria-components";
+import { Button, Dialog, DialogTrigger, Popover, Switch } from "react-aria-components";
 import * as atoms from "../client/atoms";
 import { isDemoStage } from "../shared/protocol";
 import type { Phase, Stage } from "../shared/protocol";
-import { CenteredDialog } from "./ConfirmDialog";
+import { ConfirmAlert } from "./ConfirmDialog";
 import { HostSheet } from "./HostSheet";
 import { formatCoins, teamStyle } from "./team";
 
@@ -149,40 +149,15 @@ function TakeOverDialog() {
   const host = useAtomValue(atoms.host);
   const takeOver = useSetAtom(atoms.takeOverHost);
   const cancel = useSetAtom(atoms.cancelTakeOver);
-  // つながっていないあいだは送れない（ためずに捨てる）ので、確認ダイアログと同じく押しても送らない
-  const live = useAtomValue(atoms.live);
-  const description = useId();
   const name = host?.nickname ?? "ほかの人";
   return (
-    <CenteredDialog
-      role="alertdialog"
-      aria-describedby={description}
+    <ConfirmAlert
       isOpen={busy}
-      onOpenChange={(open) => {
-        if (!open) cancel();
-      }}
-    >
-      <Heading slot="title">司会者を代わりますか？</Heading>
-      <p id={description}>
-        いまは{name}さんが司会者モードです。代わると、{name}さんの司会者モードはオフになります。
-      </p>
-      <div className="confirm-buttons">
-        {/* 開いたダイアログの「やめる」へフォーカスを移す（ダイアログを開いたのは本人の操作。押し間違いで代わらない） */}
-        {/* oxlint-disable-next-line jsx-a11y/no-autofocus */}
-        <Button className="button plain" autoFocus onPress={() => cancel()}>
-          やめる
-        </Button>
-        {/* 無効にするとフォーカスが外れるので、つながっていないことは aria-disabled で知らせ、押しても送らない */}
-        <Button
-          className="button primary"
-          aria-disabled={!live || undefined}
-          onPress={() => {
-            if (live) takeOver();
-          }}
-        >
-          代わる
-        </Button>
-      </div>
-    </CenteredDialog>
+      title="司会者を代わりますか？"
+      description={`いまは${name}さんが司会者モードです。代わると、${name}さんの司会者モードはオフになります。`}
+      confirm="代わる"
+      onConfirm={takeOver}
+      onCancel={cancel}
+    />
   );
 }

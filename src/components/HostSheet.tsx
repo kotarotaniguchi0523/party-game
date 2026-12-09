@@ -48,54 +48,63 @@ export function HostSheet(): JSX.Element {
 type ActProps = {
   action: AdminAction;
   tone?: "primary" | "danger";
-  isDisabled?: boolean;
-  /** 押せない（isDisabled）わけ。押せないあいだ、ボタンの説明として読み上げる。 */
-  reason?: string;
+  /** 押せないわけ。あれば押せず、押せないあいだ、ボタンの説明として読み上げる。 */
+  blocked?: string;
   children: ReactNode;
 };
 
 /**
- * 司会者の操作のボタン。押したボタンが、押した結果（返事待ち、チームの上限）で無効になるとフォーカスが外れるので、
- * 無効にするのはつながっていないときだけにする。返事待ちは isPending、押せないときは aria-disabled で知らせ、押しても何もしない。
+ * 司会者の操作のボタン。押したボタンが、押した結果（返事待ち、チームの上限）やつながっていないことで無効になると
+ * フォーカスが外れるので、無効にはしない。返事待ちは isPending、押せないときは aria-disabled で知らせ、押しても何もしない。
  */
-function Act({ action, tone, isDisabled, reason, children }: ActProps) {
+function Act({ action, tone, blocked, children }: ActProps) {
   const live = useAtomValue(atoms.live);
   const busy = useAtomValue(atoms.adminBusy);
   const request = useSetAtom(atoms.requestAdmin);
   const why = useId();
-  const explained = isDisabled && reason !== undefined;
+  const usable = live && blocked === undefined;
   return (
     <>
       <Button
         className={`button ${tone ?? "plain"}`}
-        isDisabled={!live}
         isPending={busy}
-        aria-disabled={isDisabled || undefined}
-        aria-describedby={explained ? why : undefined}
+        aria-disabled={!usable || undefined}
+        aria-describedby={blocked === undefined ? undefined : why}
         onPress={() => {
-          if (!isDisabled) request(action);
+          if (usable) request(action);
         }}
       >
         {children}
       </Button>
       {/* 見た目はボタンの薄さで分かるので、わけは読み上げにだけ出す（hidden でも説明には使われる） */}
-      {explained && (
+      {blocked !== undefined && (
         <span id={why} hidden>
-          {reason}
+          {blocked}
         </span>
       )}
     </>
   );
 }
 
-/** チームに入っている人がいないので、ゲームを始められない。 */
-const NO_MEMBERS = "チームに入っている人がいないので、まだ始められません";
+/** ゲームを始める（デモからも）。チームに入っている人がいなければ始められない。 */
+function StartGame({ tone, children }: Pick<ActProps, "tone" | "children">) {
+  const noMembers = useAtomValue(atoms.noMembers);
+  return (
+    <Act
+      action={{ kind: "startGame" }}
+      tone={tone}
+      blocked={noMembers ? "チームに入っている人がいないので、まだ始められません" : undefined}
+    >
+      {children}
+    </Act>
+  );
+}
 
 // デモ中にも出すもの（ロビーのチーム追加、開示の取り消し）
 function AddTeam() {
   const teamCount = useAtomValue(atoms.teamIds).length;
   return (
-    <Act action={{ kind: "addTeam" }} isDisabled={teamCount >= MAX_TEAMS} reason={`チームは${MAX_TEAMS}つまでです`}>
+    <Act action={{ kind: "addTeam" }} blocked={teamCount >= MAX_TEAMS ? `チームは${MAX_TEAMS}つまでです` : undefined}>
       チームを追加
     </Act>
   );
@@ -110,7 +119,7 @@ function RemoveTeam() {
       ? `チームは${MIN_TEAMS}つより減らせません`
       : "最後のチームに人がいるので減らせません。先にチームを変えてもらってください";
   return (
-    <Act action={{ kind: "removeTeam" }} isDisabled={!removable} reason={reason}>
+    <Act action={{ kind: "removeTeam" }} blocked={removable ? undefined : reason}>
       チームを減らす
     </Act>
   );
@@ -123,7 +132,6 @@ function UndoReveal() {
 /** デモ中の操作。デモを始めた局面（ロビーか開示のあと）の操作も残す。 */
 function PracticeActions({ revealed }: { revealed: boolean }) {
   const phase = useAtomValue(atoms.phase);
-  const noMembers = useAtomValue(atoms.noMembers);
   return (
     <div className="actions">
       <p className="sheet-note">練習中です。本番の点数には数えません。</p>
@@ -138,9 +146,7 @@ function PracticeActions({ revealed }: { revealed: boolean }) {
       )}
       {phase === "lobby" && (
         <>
-          <Act action={{ kind: "startGame" }} isDisabled={noMembers} reason={NO_MEMBERS}>
-            デモを終了して開始
-          </Act>
+          <StartGame>デモを終了して開始</StartGame>
           <AddTeam />
         </>
       )}
@@ -153,7 +159,6 @@ function PracticeActions({ revealed }: { revealed: boolean }) {
 function HostActions() {
   const stage = useAtomValue(atoms.stage);
   const settings = useAtomValue(atoms.settings)!;
-  const noMembers = useAtomValue(atoms.noMembers);
   const played = useAtomValue(atoms.played)!;
   const request = useSetAtom(atoms.requestAdmin);
   const live = useAtomValue(atoms.live);
@@ -178,9 +183,7 @@ function HostActions() {
             <RemoveTeam />
           </div>
           <Act action={{ kind: "demoStart" }}>デモ（ルール説明）</Act>
-          <Act action={{ kind: "startGame" }} tone="primary" isDisabled={noMembers} reason={NO_MEMBERS}>
-            ゲームを開始
-          </Act>
+          <StartGame tone="primary">ゲームを開始</StartGame>
         </div>
       );
     case "waiting":
@@ -320,7 +323,7 @@ function Songs({ dataset, kind, label }: { dataset: Dataset; kind: "showTitle" |
           </Radio>
         ))}
       </RadioGroup>
-      <Act action={{ kind, songId: songId ?? "" }} tone="primary" isDisabled={noSong} reason="曲を選んでください">
+      <Act action={{ kind, songId: songId ?? "" }} tone="primary" blocked={noSong ? "曲を選んでください" : undefined}>
         {label}
       </Act>
     </>

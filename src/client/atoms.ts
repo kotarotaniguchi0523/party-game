@@ -166,10 +166,7 @@ const watching = atom((get) => {
   const now = get(stage);
   return now !== undefined && WATCH.has(now) ? `${now}:${get(version)}` : null;
 });
-/**
- * 司会者のシート（S5）が開いているか。書くと開く、閉じる。みんなが盤面や結果を見る局面に進んだら、局面を入れるところ（setView）で
- * 閉じる（設計の 6.6）。局面は届いたメッセージ（session.ts の showChange）の更新で変わるので、閉じるのも同じ更新に乗る。
- */
+/** 司会者のシート（S5）が開いているか。書くと開く、閉じる。見る局面に進んだら setView が閉じる（設計の 6.6）。 */
 export const hostSheetOpen = atom(false);
 /** 結果の画面を出す局面（本番の開示。デモを開いていない）。 */
 const showsRoundResult = (view: RoomView) => view.phase === "revealed" && view.demo === null;

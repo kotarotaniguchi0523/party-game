@@ -7,25 +7,9 @@
  * 開く（時間では進まない）。時間で進むところは「動きを減らさない」端末で見る。時間はページの時計（page.clock）で進め、
  * コマの長さだけ実際に待たない。
  */
-import type { Page } from "@playwright/test";
 import { TUTORIAL_SEEN_KEY, TUTORIAL_STEPS } from "../../src/client/tutorial";
 import { expect, test } from "../fixtures";
-
-/** 遊び方のアニメのダイアログと、その中のボタン。 */
-function tutorialOf(page: Page) {
-  const dialog = page.getByRole("dialog", { name: "遊び方" });
-  return {
-    dialog,
-    /** 何コマ目か（「2 / 5」）。 */
-    count: dialog.getByText(/^\d+ \/ \d+$/u),
-    skip: dialog.getByRole("button", { name: "スキップ" }),
-    next: dialog.getByRole("button", { name: "次へ" }),
-    back: dialog.getByRole("button", { name: "戻る" }),
-    pause: dialog.getByRole("button", { name: "一時停止" }),
-    resume: dialog.getByRole("button", { name: "再生" }),
-    start: dialog.getByRole("button", { name: "はじめる" }),
-  };
-}
+import { tutorialOf } from "../pages/tutorial";
 
 const STEPS = TUTORIAL_STEPS.length;
 /** 最初のコマの長さ。 */
