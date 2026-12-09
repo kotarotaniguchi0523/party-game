@@ -266,6 +266,28 @@ describe("局面の移り変わりのログ", () => {
         }),
       ],
     },
+    {
+      name: "司会者が外れる",
+      arrange: () => lobbyRoom(),
+      act: (room) => room.core.handle(room.alice, { type: "host.release" }),
+      lines: [info("host released", { phase: "lobby", round: 0 })],
+    },
+    {
+      name: "いなかった司会者が付く",
+      arrange: () => {
+        const room = lobbyRoom();
+        room.core.handle(room.alice, { type: "host.release" });
+        return room;
+      },
+      act: (room) => room.core.handle(room.bob, { type: "host.claim", takeover: false }),
+      lines: [info("host claimed", { phase: "lobby", round: 0 })],
+    },
+    {
+      name: "受付中に司会者がほかの人に代わる",
+      arrange: () => bettingRoom(),
+      act: (room) => claimHost(room.core, room.bob),
+      lines: [info("host taken over", { phase: "betting", round: 1 })],
+    },
   ])("$name", async ({ arrange, act, lines }) => {
     // Arrange
     const room = arrange();
@@ -305,12 +327,32 @@ describe("局面の移り変わりのログ", () => {
     },
     { name: "断った操作", arrange: () => lobbyRoom(), act: hostDoes({ kind: "reveal" }) },
     { name: "締切の前のアラーム", arrange: () => bettingRoom(), act: (room) => room.core.deadline() },
-  ])("局面もデモの開閉も変わらないものは書かない: $name", async ({ arrange, act }) => {
+    {
+      name: "司会者がもう一度オンにする",
+      arrange: () => lobbyRoom(),
+      act: (room) => claimHost(room.core, room.alice),
+    },
+  ])("局面もデモの開閉も司会者も変わらないものは書かない: $name", async ({ arrange, act }) => {
     // Arrange
     const room = arrange();
 
     // Act
     const lines = await transitions(room, act);
+
+    // Assert
+    expect(lines).toEqual([]);
+  });
+
+  it("司会者を持たない前の要約（足す前に保存したもの）からは、司会者が代わったかを書かない", async () => {
+    // Arrange
+    const room = lobbyRoom();
+    const before = { ...markOf(room.core.view()), host: undefined };
+    const view = sharedView(claimHost(room.core, room.bob))!;
+
+    // Act
+    const lines = await captureConsole(() => {
+      logTransitions(createLogger("info", { room: "1234" }), before, view);
+    });
 
     // Assert
     expect(lines).toEqual([]);
@@ -513,6 +555,7 @@ describe("ログに入れないもの", () => {
 
     expect(lines.map((line) => (line.entry as { message: string }).message)).toEqual(
       expect.arrayContaining([
+        "host claimed",
         "demo started",
         "game started",
         "betting locked",

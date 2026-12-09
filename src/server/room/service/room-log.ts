@@ -2,7 +2,7 @@
  * ルームの出来事のログ。ユースケースと RoomCore は I/O を持たないので、ログはサービス（room-service.ts）が書く。
  * ここは、RoomCore が返したもの（全員に配る局面、送った人への却下）から、何を書くかを決めるだけ。
  *
- * 本番（info）では局面が移ったときだけ 1 行書く。賭けごとには書かない（20 人のゲームで 2,000 通を超えるため）。
+ * 本番（info）では局面が移ったときと、司会者が代わったときだけ 1 行書く。賭けごとには書かない（20 人のゲームで 2,000 通を超えるため）。
  * 却下したメッセージは、検証（debug）でだけ理由を 1 行書く。どの行にも、ニックネーム、参加証、メンバーの ID は入れない。
  */
 import * as v from "valibot";
@@ -11,11 +11,23 @@ import type { ClientMessage, Phase, RoomView } from "../../../shared/protocol";
 import type { Log } from "../../log.server";
 import type { Outgoing } from "../usecase/commands";
 
-/** 最後に書いた局面の要約。保存した局面と一緒に置き、休止から起きたあとの移り変わりも書けるようにする。 */
-export const RoomMarkSchema = v.object({ phase: PhaseSchema, demo: v.boolean() });
+/**
+ * 最後に書いた局面の要約。保存した局面と一緒に置き、休止から起きたあとの移り変わりも書けるようにする。
+ * `host` は司会者のメンバー ID（いなければ null）。代わったかを比べるためだけに持ち、ログには書かない。
+ * これを足す前に保存した要約には `host` がないので、そのときは代わったかを書かない。
+ */
+export const RoomMarkSchema = v.object({
+  phase: PhaseSchema,
+  demo: v.boolean(),
+  host: v.optional(v.nullable(v.string())),
+});
 export type RoomMark = v.InferOutput<typeof RoomMarkSchema>;
 
-export const markOf = (view: RoomView): RoomMark => ({ phase: view.phase, demo: view.demo !== null });
+export const markOf = (view: RoomView): RoomMark => ({
+  phase: view.phase,
+  demo: view.demo !== null,
+  host: view.hostId,
+});
 
 /** 全員に配る局面のうち、最後のもの（いちばん新しい局面）。配らないなら undefined。 */
 export const sharedView = (out: readonly Outgoing[]): RoomView | undefined =>
@@ -67,9 +79,15 @@ function countersOf(message: string, view: RoomView): Record<string, number> {
   }
 }
 
+/** 司会者の移り変わりの見出し。いなかったところに付いた、外れた、ほかの人に代わった。 */
+function hostMessageOf(from: string | null, to: string | null): string {
+  if (from === null) return "host claimed";
+  return to === null ? "host released" : "host taken over";
+}
+
 /**
- * `before` から全員に配る局面 `view` へ移ったことを info で書く。局面が変わったら 1 行、デモを開いたか閉じたら 1 行。
- * 項目は `phase`（移った先）、`from`（前の局面）、`round`（何曲目か）と、見出しごとの数だけ。
+ * `before` から全員に配る局面 `view` へ移ったことを info で書く。局面が変わったら 1 行、デモを開いたか閉じたら 1 行、
+ * 司会者が代わったら 1 行。項目は `phase`（移った先）、`from`（前の局面）、`round`（何曲目か）と、見出しごとの数だけ。
  */
 export function logTransitions(log: Log, before: RoomMark, view: RoomView): void {
   const round = view.played + (IN_ROUND.has(view.phase) ? 1 : 0);
@@ -82,6 +100,7 @@ export function logTransitions(log: Log, before: RoomMark, view: RoomView): void
     log.info(message, { ...at, from: before.phase, ...countersOf(message, view) });
   }
   if (demoMoved && view.demo !== null) log.info("demo started", at);
+  if (before.host !== undefined && before.host !== view.hostId) log.info(hostMessageOf(before.host, view.hostId), at);
 }
 
 /**
