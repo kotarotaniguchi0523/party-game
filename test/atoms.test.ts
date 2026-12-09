@@ -10,6 +10,7 @@ import { withoutAnswers } from "../src/shared/dataset";
 import type { AdminAction } from "../src/shared/protocol";
 import { DEFAULT_SETTINGS } from "../src/shared/rules";
 import {
+  artistB,
   artistTie,
   asIs,
   bettingRoom,
@@ -3061,6 +3062,22 @@ describe("司会者モード", () => {
     // Assert
     expect(alice.store.get(atoms.stage)).toBe("betting");
     expect(alice.store.get(atoms.hostSheetOpen)).toBe(false);
+  });
+
+  it("結果の画面で開いたシートは、歌手を変えても（曲を待つ局面に移るので）開いたまま", () => {
+    // Arrange
+    const room = revealedRoom();
+    const network = new FakeNetwork(room);
+    const alice = network.connect(room.alice);
+    alice.store.set(atoms.hostSheetOpen, true);
+
+    // Act
+    network.go(room.alice, { kind: "changeArtist", artistId: artistB.artist.id });
+
+    // Assert
+    expect(alice.store.get(atoms.stage)).toBe("waiting");
+    expect(alice.store.get(atoms.snapshot)?.artistId).toBe(artistB.artist.id);
+    expect(alice.store.get(atoms.hostSheetOpen)).toBe(true);
   });
 
   it("司会者が代わるとシートを閉じ、また司会者になっても閉じたところから始める", () => {

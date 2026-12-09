@@ -1,6 +1,7 @@
 import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import { useAtomValue, useSetAtom } from "jotai/react";
 import { useHydrateAtoms } from "jotai/react/utils";
+import { getDefaultStore } from "jotai/vanilla";
 import { createElement, Suspense, useEffect, useEffectEvent, useRef, useState, useTransition } from "react";
 import type { JSX, SyntheticEvent } from "react";
 import { Button, Disclosure, DisclosurePanel, Form, Heading, Input, Label, TextField } from "react-aria-components";
@@ -16,6 +17,8 @@ import { CHIPS } from "../shared/rules";
 
 /** 遊び方のアニメの部品を読む関数（atoms.tutorialLoader に入れる。描くたびに同じものを渡す）。 */
 const TUTORIAL_LOADER = { load: loadTutorial };
+// 開発中にこのファイル（か読み込む部品）を差し替えたら、新しい読む関数に入れ替える（useHydrateAtoms は store ごとに1回しか入れない）
+if (import.meta.hot) getDefaultStore().set(atoms.tutorialLoader, TUTORIAL_LOADER);
 
 // ビルド時に事前生成する（tanstackStart の prerender）
 export const Route = createFileRoute("/")({

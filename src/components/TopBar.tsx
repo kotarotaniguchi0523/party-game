@@ -1,5 +1,5 @@
 import { useAtomValue, useSetAtom } from "jotai/react";
-import { ViewTransition } from "react";
+import { useState, ViewTransition } from "react";
 import type { CSSProperties, JSX } from "react";
 import { Button, Dialog, DialogTrigger, Popover, Switch } from "react-aria-components";
 import * as atoms from "../client/atoms";
@@ -150,11 +150,14 @@ function TakeOverDialog() {
   const takeOver = useSetAtom(atoms.takeOverHost);
   const cancel = useSetAtom(atoms.cancelTakeOver);
   const name = host?.nickname ?? "ほかの人";
+  // 閉じる動きのあいだも、聞いたときの司会者の名前を出したままにする（代わったあとの局面で、自分の名前に変わらない）
+  const [asked, setAsked] = useState(name);
+  if (busy && name !== asked) setAsked(name);
   return (
     <ConfirmAlert
       isOpen={busy}
       title="司会者を代わりますか？"
-      description={`いまは${name}さんが司会者モードです。代わると、${name}さんの司会者モードはオフになります。`}
+      description={`いまは${asked}さんが司会者モードです。代わると、${asked}さんの司会者モードはオフになります。`}
       confirm="代わる"
       onConfirm={takeOver}
       onCancel={cancel}
