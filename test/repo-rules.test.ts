@@ -138,6 +138,23 @@ describe("依存", () => {
     // Assert
     expect(unpinned).toEqual([]);
   });
+
+  // cf、Vite プラグイン、vitest プラグインは、それぞれ設定の形と miniflare の版を決め打ちで持つ。
+  // 1つだけ上げると設定を確かめる版が分かれ、ビルドとテストとデプロイで結果がずれるので、3つそろえて上げる
+  it.for(["@cloudflare/config", "@cloudflare/runtime-types", "miniflare"])(
+    "%s はロックファイルに1つの版しかない（Cloudflare の道具をそろえて上げる）",
+    (name) => {
+      // Arrange
+      const lock = read("pnpm-lock.yaml");
+      const entry = new RegExp(`^ {2}'?${name}@(?<version>[^:('\\s]+)`, "gmu");
+
+      // Act
+      const versions = new Set([...lock.matchAll(entry)].map((match) => match.groups?.version));
+
+      // Assert
+      expect([...versions]).toHaveLength(1);
+    },
+  );
 });
 
 describe("Cloudflare", () => {
