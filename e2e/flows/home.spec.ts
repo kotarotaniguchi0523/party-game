@@ -11,22 +11,21 @@ const CLIENT_ENTRY = "**/@id/virtual:tanstack-start-dev-client-entry*";
 
 test("動き出す前に部屋番号を打っても、動き出したら参加するが押せる", async ({ page, phone }) => {
   // Arrange: クライアントの入り口を止めたまま開く
-  const { promise: typed, resolve: releaseEntry } = Promise.withResolvers<null>();
-  let held = false;
+  const held = Promise.withResolvers<null>();
+  const typed = Promise.withResolvers<null>();
   await page.route(CLIENT_ENTRY, async (route) => {
-    held = true;
-    await typed;
+    held.resolve(null);
+    await typed.promise;
     await route.continue();
   });
   await page.goto("/", { waitUntil: "commit" });
-  await phone.home.roomCode.waitFor();
+  await held.promise;
 
   // Act: 動き出す前に打ち、それから入り口を返す
   await phone.home.type("1234");
-  releaseEntry(null);
+  typed.resolve(null);
 
   // Assert
-  expect(held).toBe(true);
   await expect(phone.home.join).toBeEnabled();
   await expect(phone.home.roomCode).toHaveValue("1234");
 });

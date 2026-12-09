@@ -42,10 +42,14 @@ function Home() {
   };
   const codeInput = useRef<HTMLInputElement>(null);
   // 動き出す前（事前生成した HTML のうち）に打った部屋番号は、React が入力欄にそのまま残すが、code には入っていない
-  // （参加するが押せないまま、番号だけが見える）。動き出したときに欄の中身を拾い、打ったのと同じに扱う
+  // （参加するが押せないまま、番号だけが見える）。動き出したときに欄の中身を拾い、打ったのと同じに扱う。
+  // 数字でない文字は code に入らず、React も欄を書き直さないので、拾った番号に欄をそろえる
   const pickUpTyped = useEffectEvent(() => {
-    const typed = codeInput.current?.value ?? "";
-    if (typed !== code) typeCode(typed);
+    const input = codeInput.current;
+    if (!input || input.value === code) return;
+    const typed = input.value;
+    typeCode(typed);
+    input.value = typeRoomCode(code, typed).value;
   });
   // 遊び方のアニメは、初めての訪問で自動で開き、遊び方の「アニメで見る」で開き直せる。事前生成した HTML には出さない
   const firstVisit = useSyncExternalStore(
