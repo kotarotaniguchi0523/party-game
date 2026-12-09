@@ -40,8 +40,11 @@ test("ルームを作り、2人が部屋番号で参加して、1曲を賭けて
     // Act
     await hanako.room.bet(100, 0);
 
-    // Assert
+    // Assert（チップの並びの説明として、賭けた額と手持ちを読み上げる。どのチップも手持ちを超えないので、使えないわけは出ない）
     await expect(host.room.cards.nth(0)).toHaveAccessibleName(/、賭け 100枚$/u);
+    const chips = hanako.page.getByRole("radiogroup", { name: "チップ" });
+    await expect(chips).toHaveAccessibleDescription(/手持ち/u);
+    await expect(chips).not.toHaveAccessibleDescription(/使えません/u);
   });
 
   await test.step("締め切りのあとに司会者が答えを開示すると、司会者とはなこにラウンド1の結果が出る", async () => {

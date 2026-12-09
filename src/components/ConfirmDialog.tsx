@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import type { JSX, ReactNode } from "react";
 import { useAtomValue, useSetAtom } from "jotai/react";
 import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
@@ -78,12 +78,15 @@ export function ConfirmDialog(): JSX.Element {
   const action = useAtomValue(atoms.confirm);
   const cancel = useSetAtom(atoms.cancelAdmin);
   const admin = useSetAtom(atoms.admin);
+  // 閉じる動きのあいだも、聞いていた操作の問いと説明を出したままにする（取り消せない操作が、取り消せる説明に変わらない）
+  const [shown, setShown] = useState(action);
+  if (action !== null && action !== shown) setShown(action);
   return (
     <ConfirmAlert
       isOpen={action !== null}
-      title={action && atoms.CONFIRM_QUESTION[action.kind]}
+      title={shown && atoms.CONFIRM_QUESTION[shown.kind]}
       description={
-        action && atoms.NO_UNDO.has(action.kind)
+        shown && atoms.NO_UNDO.has(shown.kind)
           ? "この操作は取り消せません。"
           : "押し間違えたら、司会者モードの「取り消し」で1つ前に戻せます。"
       }

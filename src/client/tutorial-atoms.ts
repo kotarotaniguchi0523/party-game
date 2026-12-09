@@ -31,7 +31,7 @@ tutorialReplay.onMount = (set) => () => set(false);
 type TutorialComponent = ComponentType<TutorialProps> | null;
 /**
  * 部品を読む関数。トップが本物（src/components/load-tutorial.ts の loadTutorial）を入れる（この層から部品を読み込まない）。
- * テストは読めたときと読めなかったときの偽物を入れる。入れる前（null）に開いたら、読めなかったことにする。
+ * テストは読めたときと読めなかったときの偽物を入れる。入れる前（null）に開いたら読めないが、入れたらその回のまま読む。
  */
 export const tutorialLoader = atom<{ load: () => Promise<TutorialComponent> } | null>(null);
 /** 何回目の読み込みか（読み直すたびに新しい印に替える。印は store ごとに作る）。 */
@@ -45,7 +45,9 @@ const failedRounds = new WeakSet<object>();
 export const tutorialView = atom(async (get) => {
   const loader = get(tutorialLoader);
   const round = get(loadRound);
-  const view = loader ? await loader.load() : null;
+  // 読む関数がまだなければ読めない（読めなかった回にはしない。入ったら読み直す）
+  if (!loader) return null;
+  const view = await loader.load();
   if (view === null) failedRounds.add(round);
   return view;
 });

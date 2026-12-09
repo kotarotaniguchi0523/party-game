@@ -27,26 +27,29 @@ const preloadStyle = async (href: string) =>
 /** これだけ待っても読み終えなければ、読めなかったことにする（「アニメで見る」を押したまま待たせ続けない）。 */
 const LOAD_MS = 15_000;
 
-/** `ms` たったら null で終わる。 */
-const timeout = async (ms: number) =>
-  new Promise<null>((resolve) => {
-    setTimeout(() => resolve(null), ms);
-  });
+/** `loading` の結果。投げたらサーバーへ知らせて null（待つのをやめたあとに投げても、知らせずに捨てない）。 */
+async function reported<T>(loading: Promise<T>): Promise<T | null> {
+  try {
+    return await loading;
+  } catch (error) {
+    reportProblem({ kind: "chunk", error });
+    return null;
+  }
+}
 
 /**
- * 遊び方のアニメの部品と見た目を読み込む。読めなかったら（通信が切れた、待つ長さを過ぎた）サーバーへ知らせて null を返す。
+ * 遊び方のアニメの部品と見た目を読み込む。読めなかったら（通信が切れた、待つ長さを過ぎた）null を返す。読み込みが投げたら
+ * （待つ長さを過ぎたあとでも）サーバーへ知らせる。
  * トップが src/client/tutorial-atoms.ts の `tutorialLoader` に入れ、`tutorialView`（非同期の atom）が読む。画面は Suspense の中で読む。
  */
 export async function loadTutorial(): Promise<ComponentType<TutorialProps> | null> {
-  try {
-    // 読み込みが止まったまま終わらないこともある（電波が弱い）ので、待つ長さを決めておく
-    const loaded = await Promise.race([
-      Promise.all([import("./Tutorial"), preloadStyle(tutorialCss)]),
-      timeout(LOAD_MS),
-    ]);
-    if (loaded?.[1]) return loaded[0].Tutorial;
-  } catch (error) {
-    reportProblem({ kind: "chunk", error });
-  }
-  return null;
+  const loading = reported(Promise.all([import("./Tutorial"), preloadStyle(tutorialCss)]));
+  // 読み込みが止まったまま終わらないこともある（電波が弱い）ので、待つ長さを決めておく
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), LOAD_MS);
+  });
+  const loaded = await Promise.race([loading, timedOut]);
+  clearTimeout(timer);
+  return loaded?.[1] ? loaded[0].Tutorial : null;
 }
