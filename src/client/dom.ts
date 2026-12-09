@@ -9,20 +9,21 @@ export function centerOf(element: Element): { x: number; y: number } {
   return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
 }
 
-/** タップとみなす、指（やマウス）を置いてから離すまでに動いてよい距離（CSS px）。これより動いたら、スクロールや引きずり。 */
-const TAP_SLOP = 10;
+/** タップとみなす、指（やマウス）を置いてから離すまでに動いてよい距離（CSS px）。ブラウザがタップとみなす幅（Chrome で 15dp ほど）に合わせる。 */
+const TAP_SLOP = 16;
 
 /**
  * 画面のどこかのタップで `handler` を呼ぶ（捕まえる段で聞くので、ボタンの上でも呼ぶ）。返す関数で外す。
  * タップは、指を置いてほとんど動かさずに離したとき。指を置いて動かすスクロールでは呼ばない（タッチは pointercancel が来る）。
  * 呼び始める前に置いた指は数えない（前の演出を終わらせたタップが、続けて始まった演出まで終わらせない）。
- * iOS の Safari はタップできる要素の上でないと click を送らないので、pointer の知らせで見る。
+ * 2本目の指を置いたら（つまむなど）タップにしない。iOS の Safari はタップできる要素の上でないと click を送らないので、pointer の知らせで見る。
  */
 export function onTap(handler: () => void): () => void {
   // 置いた指（主な指か、マウスの左ボタン）と、置いた場所。ほかの指や右クリックは数えない
   let start: { id: number; x: number; y: number } | null = null;
   const press = ({ pointerId: id, isPrimary, button, clientX: x, clientY: y }: PointerEvent) => {
-    start = isPrimary && button === 0 ? { id, x, y } : start;
+    // 2本目の指が来たら、ひとつのタップでなく指でのしぐさなので、置いていた指も数えない
+    start = isPrimary && button === 0 ? { id, x, y } : null;
   };
   const release = ({ pointerId, clientX, clientY }: PointerEvent) => {
     if (start?.id !== pointerId) return;

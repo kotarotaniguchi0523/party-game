@@ -14,7 +14,7 @@ export class HomePage {
     this.join = page.getByRole("button", { name: "参加する" });
   }
 
-  /** 開いて、画面が動き出す（hydration）まで待つ。 */
+  /** 開いて、読み込みが落ち着く（networkidle）まで待つ。動き出す（hydration）とは限らないが、先に打った番号はトップが拾う。 */
   async open(): Promise<void> {
     await this.page.goto("/");
     await this.page.waitForLoadState("networkidle");

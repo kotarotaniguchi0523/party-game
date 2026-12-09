@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { onTap } from "../src/client/dom";
 import { bindEffect, runEffect } from "../src/client/effects/runner";
 import type { Scene } from "../src/client/effects/runner";
 import type { Problem } from "../src/client/report";
@@ -498,5 +499,52 @@ describe("局面の移り変わりの種類（transition.ts）", () => {
 
     // Assert
     expect(change).toBe(expected);
+  });
+});
+
+describe("画面のタップ（dom.ts の onTap）", () => {
+  /** 主な指を (10, 400) に置き、`dx` px 右へ動かして離す。 */
+  const drag = (page: FakePage, dx: number) => {
+    page.fire("pointerdown", { ...PRIMARY, clientX: 10, clientY: 400 });
+    page.fire("pointerup", { ...PRIMARY, clientX: 10 + dx, clientY: 400 });
+  };
+
+  it.for([
+    [15, 1],
+    [16, 0],
+  ] as const)("置いてから %i px 動かして離したら、%i 回タップとして呼ぶ", ([dx, expected]) => {
+    // Arrange
+    const page = new FakePage();
+    const taps = { count: 0 };
+
+    // Act
+    withPage(page, () => {
+      onTap(() => {
+        taps.count += 1;
+      });
+      drag(page, dx);
+    });
+
+    // Assert
+    expect(taps.count).toBe(expected);
+  });
+
+  it("2本目の指を置いたら、1本目の指をそのまま離してもタップにしない", () => {
+    // Arrange
+    const page = new FakePage();
+    const taps = { count: 0 };
+
+    // Act
+    withPage(page, () => {
+      onTap(() => {
+        taps.count += 1;
+      });
+      page.fire("pointerdown", { ...PRIMARY, clientX: 10, clientY: 400 });
+      page.fire("pointerdown", { pointerId: 2, isPrimary: false, button: 0, clientX: 80, clientY: 400 });
+      page.fire("pointerup", { ...PRIMARY, clientX: 10, clientY: 400 });
+    });
+
+    // Assert
+    expect(taps.count).toBe(0);
   });
 });

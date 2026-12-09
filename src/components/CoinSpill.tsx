@@ -53,6 +53,7 @@ export const CoinSpill = memo(function CoinSpill({
   const [poured, setPoured] = useState(false);
   useEffect(() => {
     // 画面を隠しているあいだは画面に入らないので、前の演出が隠れて終わっても、戻って受け皿が見えてから注ぐ
+    // （隠しているあいだに見逃した払い出しを、戻ったときに見せる。演出の runner と違い、止まっていた途中から動かすのではない）
     if (!pour || !started || poured) return;
     const observer = new IntersectionObserver(
       // 知らせが遅れると、同じ受け皿の知らせが古い順にいくつか届くので、どれか1つでも半分入っていればよい
