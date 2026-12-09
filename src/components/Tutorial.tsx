@@ -185,10 +185,13 @@ function TutorialDialog({ onClose, audible: audibleAtOpen }: TutorialProps): JSX
             </div>
             {/*
              * 読み上げる説明。見える説明の aria-live を切り替えると、切り替えたのと同じ描画で文が変わり、読み上げない読み上げソフトが
-             * 多いので、いつも polite の別の場所に、読み上げるときだけ同じ文を入れる（自動で進んだら空にして、読み上げない）
+             * 多いので、いつも polite の別の場所に、読み上げるときだけ同じ文を入れる（自動で進んだら空にして、読み上げない）。
+             * ポインターを載せただけで止まったとき（hover）は読み上げない（載せるたび、外すたびに読み上げが割り込む）
              */}
             <VisuallyHidden elementType="p" aria-live="polite" aria-atomic>
-              {paused || ended || stepped ? `${step + 1} / ${TUTORIAL_STEPS.length}。${title}。${caption}` : ""}
+              {playback.holds.includes("user") || ended || stepped
+                ? `${step + 1} / ${TUTORIAL_STEPS.length}。${title}。${caption}`
+                : ""}
             </VisuallyHidden>
             <div className="tut-controls">
               {/* 最初のコマでは頭から見せ直す（押せなくすると、押したところでキーボードの居場所がなくなる） */}
