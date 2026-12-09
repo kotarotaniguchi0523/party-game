@@ -821,7 +821,11 @@ describe("ルームのログ", () => {
     // Assert
     const text = JSON.stringify(lines);
 
-    expect(entries(lines).map((entry) => entry.message)).toEqual(["room connection refused", "game started"]);
+    expect(entries(lines).map((entry) => entry.message)).toEqual([
+      "room connection refused",
+      "host claimed",
+      "game started",
+    ]);
     expect(secrets.filter((secret) => text.includes(secret))).toEqual([]);
   });
 });
