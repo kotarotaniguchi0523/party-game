@@ -1,5 +1,5 @@
 import { useAtomValue, useSetAtom } from "jotai/react";
-import { useState, ViewTransition } from "react";
+import { useId, useState, ViewTransition } from "react";
 import type { CSSProperties, JSX } from "react";
 import { Button, Dialog, DialogTrigger, Popover, Switch } from "react-aria-components";
 import * as atoms from "../client/atoms";
@@ -7,6 +7,7 @@ import { isDemoStage } from "../shared/protocol";
 import type { Phase, Stage } from "../shared/protocol";
 import { ConfirmAlert } from "./ConfirmDialog";
 import { HostSheet } from "./HostSheet";
+import { OfflineReason } from "./SoftButton";
 import { formatCoins, teamStyle } from "./team";
 
 const PHASE_LABEL: Record<Phase, string> = {
@@ -111,6 +112,7 @@ function Menu() {
   const me = useAtomValue(atoms.me);
   const myTeam = useAtomValue(atoms.myTeam);
   const live = useAtomValue(atoms.live);
+  const offlineReason = useId();
   return (
     <>
       <DialogTrigger>
@@ -124,13 +126,20 @@ function Menu() {
                 {me.nickname}（{myTeam?.name ?? "チームなし"}）
               </p>
             )}
-            {/* つながっていないあいだは切り替えない。無効にするとフォーカスが外れるので、読むだけにする */}
-            <Switch className="switch" isSelected={hostSwitch} isReadOnly={!live} onChange={setHostMode}>
+            {/* つながっていないあいだは切り替えない。無効にするとフォーカスが外れるので、読むだけにして、わけを読み上げる */}
+            <Switch
+              className="switch"
+              isSelected={hostSwitch}
+              isReadOnly={!live}
+              aria-describedby={live ? undefined : offlineReason}
+              onChange={setHostMode}
+            >
               <span className="switch-track" aria-hidden>
                 <span className="switch-thumb" />
               </span>
               司会者モード
             </Switch>
+            {!live && <OfflineReason id={offlineReason} />}
             <p className="menu-note">
               オンにすると、ゲームを進める操作が「司会」ボタンから出せます。賭けはそのまま続けられます。司会者はルームに1人だけです。
             </p>

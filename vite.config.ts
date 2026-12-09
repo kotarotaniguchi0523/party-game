@@ -28,9 +28,12 @@ const NO_DURABLE: RestrictedPath = {
   message: "試験段階の xstate/durable は使わない。保存は xstate/persist と usecase/saved.ts",
 };
 
-/** atom を作る関数。端末の状態は src/client の atoms.ts と、名前が -atoms.ts で終わるファイル（端末の設定、遊び方のアニメ）にだけ置く。 */
-const ATOMS_ONLY =
-  "atom は src/client の atoms.ts と *-atoms.ts にだけ作る。使う側は `import * as atoms` で読み、jotai/react のフックに渡す";
+/** 端末の状態を置くファイル（ルームの状態、端末の設定、遊び方のアニメとその再生）。増やすときはここに名前を足す。 */
+const ATOM_FILES = ["atoms", "device-atoms", "tutorial-atoms", "tutorial-playback-atoms"];
+/** atom のファイルを読み込む書き方（`import * as atoms` だけはまとめて読み込んでよい）。 */
+const ATOM_IMPORTS = ATOM_FILES.flatMap((name) => [`**/client/${name}`, `./${name}`]);
+/** atom を作る関数。端末の状態は ATOM_FILES のファイルにだけ置く。 */
+const ATOMS_ONLY = `atom は src/client の atom のファイル（${ATOM_FILES.map((name) => `${name}.ts`).join("、")}）にだけ作る。使う側は \`import * as atoms\` で読み、jotai/react のフックに渡す`;
 const ATOM_MAKERS: RestrictedPath[] = [
   { name: "jotai", importNames: ["atom"], message: ATOMS_ONLY },
   { name: "jotai/vanilla", importNames: ["atom"], message: ATOMS_ONLY },
@@ -239,7 +242,7 @@ export default defineConfig({
       // 実行時に残る（no-import-type-side-effects が止める書き方）とぶつかる
       "import/consistent-type-specifier-style": ["error", "prefer-top-level"],
       // まとめて読み込むのは、決まりのある3つだけ（atoms は `import * as atoms`、valibot は v、fast-check は fc）
-      "import/no-namespace": ["error", { ignore: ["**/client/*atoms", "./*atoms", "valibot", "fast-check"] }],
+      "import/no-namespace": ["error", { ignore: [...ATOM_IMPORTS, "valibot", "fast-check"] }],
       // case の { } は、中で宣言するときだけ付ける
       "unicorn/switch-case-braces": ["error", "avoid"],
       // 型は type で書く（interface は宣言のマージがあるので、合わせる相手がない限り使わない）
@@ -406,7 +409,7 @@ export default defineConfig({
     },
     overrides: [
       // ---- src の読み込みの決まり。後ろの override が同じ規則の設定を置き換えるので、広いものから順に置く ----
-      // atom を作るのは src/client の atom のファイル（atoms.ts と *-atoms.ts）だけ
+      // atom を作るのは src/client の atom のファイル（ATOM_FILES）だけ
       { files: ["src/**"], rules: { "eslint/no-restricted-imports": ["error", { paths: SRC_RESTRICTED }] } },
       {
         // 端末の層（と端末とサーバーで共有する src/shared）は XState を読み込まない
@@ -416,7 +419,7 @@ export default defineConfig({
         },
       },
       {
-        files: ["src/client/*atoms.ts"],
+        files: ATOM_FILES.map((name) => `src/client/${name}.ts`),
         rules: { "eslint/no-restricted-imports": ["error", { paths: TEST_TOOLS, patterns: [SERVER_ONLY_XSTATE] }] },
       },
       // ルームの層の向き（roomLayer）。domain は値の形と計算だけで、機械（XState）も知らない

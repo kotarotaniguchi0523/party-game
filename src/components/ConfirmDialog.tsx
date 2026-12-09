@@ -60,7 +60,7 @@ export function ConfirmAlert({ isOpen, title, description, confirm, onConfirm, o
       <Heading slot="title">{title}</Heading>
       <p id={describedBy}>{description}</p>
       <div className="confirm-buttons">
-        {/* 開いたダイアログの「やめる」へフォーカスを移す（上の説明） */}
+        {/* 取り消せない操作の確認なので、開いたら安全な「やめる」にフォーカスを置く（Enter で実行させない）。そのため autofocus を使う */}
         {/* oxlint-disable-next-line jsx-a11y/no-autofocus */}
         <Button className="button plain" autoFocus onPress={() => onCancel()}>
           やめる

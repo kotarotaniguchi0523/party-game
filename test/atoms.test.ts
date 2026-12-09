@@ -2766,15 +2766,15 @@ describe("司会者モード", () => {
     return { room, network, alice: network.connect(room.alice), bob: network.connect(room.bob) };
   }
 
-  it("参加証も局面もないうちは、司会者モードでも代わるかを聞いてもいない", () => {
+  it("参加証も局面もないうちは、司会者モードでも代わるかを聞いてもいず、司会者のシートも閉じている", () => {
     // Arrange
     const store = createStore();
 
     // Act
-    const state = [store.get(atoms.hostMode), store.get(atoms.hostBusy)];
+    const state = [store.get(atoms.hostMode), store.get(atoms.hostBusy), store.get(atoms.hostSheetOpen)];
 
     // Assert
-    expect(state).toEqual([false, false]);
+    expect(state).toEqual([false, false, false]);
   });
 
   it("オンにすると、返事を待たずにスイッチをオンにし、ほかの人がオンだったら戻して代わるかを聞く", () => {

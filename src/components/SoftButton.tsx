@@ -12,8 +12,10 @@ export function SpokenReason({ id, children }: { id: string; children: ReactNode
   );
 }
 
-/** つながっていないので、押しても送れないわけ。 */
-const OFFLINE = "つながっていないので、いまは送れません";
+/** つながっていないので、押しても送れないわけ（読み上げにだけ出す）。 */
+export function OfflineReason({ id }: { id: string }): JSX.Element {
+  return <SpokenReason id={id}>つながっていないので、いまは送れません</SpokenReason>;
+}
 
 type SoftButtonProps = Pick<ButtonProps, "className" | "isPending" | "isDisabled"> & {
   /** 押して働くか。false でも無効にはしない。 */
@@ -42,7 +44,7 @@ export function SoftButton({
 }: SoftButtonProps): JSX.Element {
   const why = useId();
   const pressable = usable && !offline;
-  const spoken = reason ?? (offline ? OFFLINE : undefined);
+  const described = reason !== undefined || offline;
   return (
     <>
       <Button
@@ -50,14 +52,14 @@ export function SoftButton({
         isPending={isPending}
         isDisabled={isDisabled}
         aria-disabled={!pressable || undefined}
-        aria-describedby={spoken === undefined ? undefined : why}
+        aria-describedby={described ? why : undefined}
         onPress={() => {
           if (pressable) onPress();
         }}
       >
         {children}
       </Button>
-      {spoken !== undefined && <SpokenReason id={why}>{spoken}</SpokenReason>}
+      {reason === undefined ? offline && <OfflineReason id={why} /> : <SpokenReason id={why}>{reason}</SpokenReason>}
     </>
   );
 }

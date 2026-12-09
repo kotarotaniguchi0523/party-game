@@ -832,6 +832,28 @@ describe("遊び方のアニメの部品の読み込み", () => {
     expect(fake.calls.count).toBe(1);
   });
 
+  it("読んでいるあいだに読む関数が替わり、古い読み込みがあとから読めずに終わっても、新しく読めた部品を読み直さない", async () => {
+    // Arrange
+    const slow = Promise.withResolvers<ComponentType<TutorialProps> | null>();
+    const fake = loader(Shown);
+    const store = createStore();
+    store.set(atoms.tutorialLoader, { load: async () => slow.promise });
+    const old = store.get(atoms.tutorialView);
+    store.set(atoms.tutorialLoader, { load: fake.load });
+    const loaded = await store.get(atoms.tutorialView);
+    slow.resolve(null);
+    await old;
+
+    // Act
+    store.set(atoms.replayTutorial);
+    const again = await store.get(atoms.tutorialView);
+
+    // Assert
+    expect(loaded).toBe(Shown);
+    expect(again).toBe(Shown);
+    expect(fake.calls.count).toBe(1);
+  });
+
   it("トップを離れると「アニメで見る」で開いたことを下ろし、戻っても開き直さない", () => {
     // Arrange
     const store = createStore();

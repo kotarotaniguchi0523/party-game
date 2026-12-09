@@ -46,7 +46,9 @@ export const tutorialView = atom(async (get) => {
   const loader = get(tutorialLoader);
   const round = get(loadRound);
   const view = loader ? await loader.load() : null;
-  // 読む関数が入る前に読んだ回は、入ったらその回のまま読み直す。読めたら、読めなかった印を外す（押し直しても読み直さない）
+  // 読む関数が入る前に読んだ回は、入ったらその回のまま読み直す。読めたら、読めなかった印を外す（押し直しても読み直さない）。
+  // 読むあいだに読む関数が替わったら、古い読み込みの結果では印を付け外ししない（新しい読み込みが決める）
+  if (get(tutorialLoader) !== loader) return view;
   if (view === null) failedRounds.add(round);
   else failedRounds.delete(round);
   return view;
