@@ -38,6 +38,26 @@ test.describe("初めての訪問", () => {
     await expect(tutorial.resume).toBeVisible();
   });
 
+  test("開いたコマはダイアログの説明で読み上げ、次へ・戻るで移ったコマは読み上げる場所に入れる", async ({
+    page,
+    phone,
+  }) => {
+    // Arrange
+    await phone.home.open();
+    const tutorial = tutorialOf(page);
+    await expect(tutorial.count).toHaveText(`1 / ${STEPS}`);
+    await expect(tutorial.dialog).toHaveAccessibleDescription(new RegExp(`^1 / ${STEPS}`, "u"));
+    await expect(tutorial.spoken).toHaveText("");
+
+    // Act
+    await tutorial.next.click();
+    await expect(tutorial.spoken).toHaveText(new RegExp(`^2 / ${STEPS}。`, "u"));
+    await tutorial.back.click();
+
+    // Assert
+    await expect(tutorial.spoken).toHaveText(new RegExp(`^1 / ${STEPS}。`, "u"));
+  });
+
   test("スキップで閉じると、読み込み直してももう出ない", async ({ page, phone }) => {
     // Arrange
     await phone.home.open();

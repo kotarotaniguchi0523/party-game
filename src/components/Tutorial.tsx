@@ -1,6 +1,6 @@
 import { Provider, useAtom } from "jotai/react";
 import { useHydrateAtoms } from "jotai/react/utils";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { CSSProperties, JSX } from "react";
 import { Button, Dialog, Heading, Modal, ModalOverlay, ProgressBar, VisuallyHidden } from "react-aria-components";
 import * as atoms from "../client/tutorial-playback-atoms";
@@ -67,10 +67,14 @@ function TutorialDialog({ onClose, audible: audibleAtOpen }: TutorialProps): JSX
   const reducedMotion = useReducedMotion();
   const still = useEffectEvent(() => reducedMotion);
   /**
-   * いまのコマを読み上げるか。自動で進むたびに読み上げると、読んでいる途中に割り込むので、止めているときと、次へ・戻るで
-   * 移ったときだけ読み上げる（時間が来て進んだら、また読み上げない）。
+   * いまのコマを読み上げるか。自動で進むたびに読み上げると、読んでいる途中に割り込むので、ボタンで止めたとき（開いてから
+   * ボタンを押したあと）と、次へ・戻るで移ったときと、見終えたときだけ読み上げる（時間が来て進んだら、また読み上げない）。
+   * 開いたときのコマは、ダイアログの説明（見える説明）として読み上げる。
    */
   const [stepped, setStepped] = useState(false);
+  const [touched, setTouched] = useState(false);
+  const spoken = (touched && playback.holds.includes("user")) || ended || stepped;
+  const captionId = useId();
 
   // 頭から測り直す。初めの描画は、見た目（tutorial.css）を読み終えるまで画面に出ないので、出たときを始まりにする
   useEffect(() => {
@@ -94,6 +98,7 @@ function TutorialDialog({ onClose, audible: audibleAtOpen }: TutorialProps): JSX
   const pressed = () => {
     unlockAudio();
     setAudible(true);
+    setTouched(true);
   };
   const go = (to: number) => {
     pressed();
@@ -128,7 +133,7 @@ function TutorialDialog({ onClose, audible: audibleAtOpen }: TutorialProps): JSX
         }}
       >
         <Modal className="tut-modal">
-          <Dialog className="tut-dialog" data-paused={paused || undefined}>
+          <Dialog className="tut-dialog" data-paused={paused || undefined} aria-describedby={captionId}>
             <header className="tut-head">
               <Heading slot="title">遊び方</Heading>
               <Button className="tut-skip" slot="close">
@@ -176,7 +181,8 @@ function TutorialDialog({ onClose, audible: audibleAtOpen }: TutorialProps): JSX
             >
               <TutorialSceneView key={run} scene={scene} ms={sceneMs} audible={audible} paused={paused} />
             </div>
-            <div className="tut-caption">
+            {/* 読み上げる説明に同じ文があるあいだは、見える説明を読み上げから外す（たどると2回読まれる） */}
+            <div className="tut-caption" id={captionId} aria-hidden={spoken || undefined}>
               <p className="tut-count">
                 {step + 1} / {TUTORIAL_STEPS.length}
               </p>
@@ -186,12 +192,11 @@ function TutorialDialog({ onClose, audible: audibleAtOpen }: TutorialProps): JSX
             {/*
              * 読み上げる説明。見える説明の aria-live を切り替えると、切り替えたのと同じ描画で文が変わり、読み上げない読み上げソフトが
              * 多いので、いつも polite の別の場所に、読み上げるときだけ同じ文を入れる（自動で進んだら空にして、読み上げない）。
-             * ポインターを載せただけで止まったとき（hover）は読み上げない（載せるたび、外すたびに読み上げが割り込む）
+             * ポインターを載せただけで止まったとき（hover）は読み上げない（載せるたび、外すたびに読み上げが割り込む）。
+             * 文は頭から見せ直すたびに入れ直し、最初のコマで「戻る」を押して見せ直したときも読み上げる
              */}
             <VisuallyHidden elementType="p" aria-live="polite" aria-atomic>
-              {playback.holds.includes("user") || ended || stepped
-                ? `${step + 1} / ${TUTORIAL_STEPS.length}。${title}。${caption}`
-                : ""}
+              {spoken && <span key={run}>{`${step + 1} / ${TUTORIAL_STEPS.length}。${title}。${caption}`}</span>}
             </VisuallyHidden>
             <div className="tut-controls">
               {/* 最初のコマでは頭から見せ直す（押せなくすると、押したところでキーボードの居場所がなくなる） */}
