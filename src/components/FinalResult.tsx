@@ -39,7 +39,7 @@ export function FinalResult(): JSX.Element {
         <Awards />
       </main>
       <CoinSpill seed="final-spill" level={level} pour={celebrate} started={celebrated} />
-      {/* 演出の層は受け皿より上に出す（.final は isolation で重なりを閉じるので、その外に置く）。結果発表のコインの雨と同じく、上の帯よりも上に出る */}
+      {/* 演出の層は上の帯よりも上に出す（.final は isolation で重なりを閉じるので、その外に置く）。結果発表のコインの雨と同じ */}
       {celebrate && <Celebration won={myStanding?.rank === 1} onSettled={() => setCelebrated(true)} />}
     </>
   );

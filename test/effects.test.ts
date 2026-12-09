@@ -335,6 +335,46 @@ describe("演出を画面につなぐ（effects/runner.ts の bindEffect）", ()
     expect(effect.state).toBe("finishing");
   });
 
+  it.for([
+    ["スクロール（指を置いて動かすと、取り消しが来る）", (page: FakePage) => page.scroll()],
+    [
+      "指を置いてから大きく動かして離す",
+      (page: FakePage) => {
+        page.fire("pointerdown", { clientX: 10, clientY: 400 });
+        page.fire("pointerup", { clientX: 10, clientY: 300 });
+      },
+    ],
+  ] as const)("%s では早送りしない", async ([, touch]) => {
+    // Arrange
+    const { effect } = await playing();
+    const page = new FakePage();
+
+    // Act
+    withPage(page, () => {
+      bindEffect(effect);
+      touch(page);
+    });
+
+    // Assert
+    expect(effect.state).toBe("playing");
+  });
+
+  it("つなぐ前に置いた指を、つないだあとで離しても早送りしない（前の演出を終わらせたタップ）", async () => {
+    // Arrange
+    const { effect } = await playing();
+    const page = new FakePage();
+
+    // Act
+    withPage(page, () => {
+      page.fire("pointerdown", { clientX: 10, clientY: 400 });
+      bindEffect(effect);
+      page.fire("pointerup", { clientX: 10, clientY: 400 });
+    });
+
+    // Assert
+    expect(effect.state).toBe("playing");
+  });
+
   it("画面を隠したら、終わりの形にして片付ける（戻っても続きを動かさない）", async () => {
     // Arrange
     const { scene, settled, effect } = await playing();
@@ -404,8 +444,8 @@ describe("演出を画面につなぐ（effects/runner.ts の bindEffect）", ()
       return [count, page.listening];
     });
 
-    // Assert
-    expect(during).toBe(2);
+    // Assert: タップは指を置く、離す、取り消すの3つ
+    expect(during).toBe(4);
     expect(after).toBe(0);
   });
 });

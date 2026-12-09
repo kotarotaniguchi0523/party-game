@@ -335,7 +335,8 @@ class ListenerCount extends EventTarget {
 
 /**
  * ブラウザの画面（document と window のイベント）の偽物。`hide`、`show` で画面を隠した、出した知らせ（visibilitychange）を、
- * `tap` で画面のタップ（pointerdown）を、`fire` で window へ好きな知らせ（error、unhandledrejection、online、pagehide）を送る。
+ * `tap` で画面のタップ（同じ場所での pointerdown と pointerup）を、`scroll` でスクロール（pointerdown と pointercancel）を、
+ * `fire` で window へ好きな知らせ（error、unhandledrejection、online、pagehide）を送る。
  * `withPage` のあいだだけ、globalThis の document と addEventListener に置く。
  */
 export class FakePage {
@@ -354,7 +355,12 @@ export class FakePage {
     this.document.dispatchEvent(new Event("visibilitychange"));
   }
   tap(): void {
-    this.window.dispatchEvent(new Event("pointerdown"));
+    this.fire("pointerdown", { clientX: 10, clientY: 400 });
+    this.fire("pointerup", { clientX: 10, clientY: 400 });
+  }
+  scroll(): void {
+    this.fire("pointerdown", { clientX: 10, clientY: 400 });
+    this.fire("pointercancel");
   }
   /**
    * window へ `type` の知らせを送る。`fields` は知らせに載る値（ErrorEvent の error、message、filename など、

@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
-import { prefersReducedMotion } from "../client/dom";
+import { onTap, prefersReducedMotion } from "../client/dom";
 import { playJingle } from "../client/effects/sound";
 import { COIN_DROP, COIN_FALL, layoutSpill } from "../client/spill-layout";
 import type { SpillItem } from "../client/spill-layout";
@@ -33,7 +33,7 @@ function Item({ item }: { item: SpillItem }) {
  * 置き方は spill-layout.ts の layoutSpill（`level` は山の大きさ 1〜5）。`pour` が false なら、積み終わった形で出す。
  * `pour` が true なら、`started` になってから受け皿の半分が画面に入るまで何も見せず（見えないところで注がない）、
  * 入ったら真ん中の上の払い出し口からジャラジャラと注ぎ、柱が1枚ずつ伸びていくのを見せる（動きは styles の .spill。ここは音と早送りだけ）。
- * どこかをタップするか、画面を隠したら、積み終わった形まで早送りする（受け皿まで送るスクロールでは早送りしない）。
+ * 注ぎ始めてからどこかをタップするか、画面を隠したら、積み終わった形まで早送りする（スクロールでは早送りしない）。
  * 動きを減らす設定では、注がずに積み終わった形で出す。飾りなので読み上げず、タップも通す。
  */
 export const CoinSpill = memo(function CoinSpill({
@@ -58,7 +58,8 @@ export const CoinSpill = memo(function CoinSpill({
       ([entry]) => {
         if (entry && entry.intersectionRatio >= 0.5) setPoured(true);
       },
-      { threshold: 0.5 },
+      // 半分をまたいだ知らせが 0.5 にわずかに届かなくても、もっと入ったときにまた知らせが来るよう、刻みを置く
+      { threshold: [0.5, 0.75, 1] },
     );
     observer.observe(host.current!);
     return () => observer.disconnect();
@@ -80,11 +81,11 @@ export const CoinSpill = memo(function CoinSpill({
     const hide = () => {
       if (document.visibilityState === "hidden") settle();
     };
-    // pointerdown はスクロールの指の置き始めでも来るので、タップ（click）だけで早送りする
-    addEventListener("click", settle, { capture: true });
+    // 受け皿まで送るスクロールや、前の演出を終わらせたタップでは早送りしない
+    const untap = onTap(settle);
     document.addEventListener("visibilitychange", hide);
     return () => {
-      removeEventListener("click", settle, { capture: true });
+      untap();
       document.removeEventListener("visibilitychange", hide);
       stopSound();
     };

@@ -8,3 +8,34 @@ export function centerOf(element: Element): { x: number; y: number } {
   const rect = element.getBoundingClientRect();
   return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
 }
+
+/** タップとみなす、指（やマウス）を置いてから離すまでに動いてよい距離（CSS px）。これより動いたら、スクロールや引きずり。 */
+const TAP_SLOP = 10;
+
+/**
+ * 画面のどこかのタップで `handler` を呼ぶ（捕まえる段で聞くので、ボタンの上でも呼ぶ）。返す関数で外す。
+ * タップは、指を置いてほとんど動かさずに離したとき。指を置いて動かすスクロールでは呼ばない（タッチは pointercancel が来る）。
+ * 呼び始める前に置いた指は数えない（前の演出を終わらせたタップが、続けて始まった演出まで終わらせない）。
+ * iOS の Safari はタップできる要素の上でないと click を送らないので、pointer の知らせで見る。
+ */
+export function onTap(handler: () => void): () => void {
+  let start: { x: number; y: number } | null = null;
+  const press = ({ clientX: x, clientY: y }: PointerEvent) => {
+    start = { x, y };
+  };
+  const release = ({ clientX, clientY }: PointerEvent) => {
+    if (start && Math.hypot(clientX - start.x, clientY - start.y) < TAP_SLOP) handler();
+    start = null;
+  };
+  const cancel = () => {
+    start = null;
+  };
+  addEventListener("pointerdown", press, { capture: true });
+  addEventListener("pointerup", release, { capture: true });
+  addEventListener("pointercancel", cancel, { capture: true });
+  return () => {
+    removeEventListener("pointerdown", press, { capture: true });
+    removeEventListener("pointerup", release, { capture: true });
+    removeEventListener("pointercancel", cancel, { capture: true });
+  };
+}
