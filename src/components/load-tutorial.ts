@@ -1,7 +1,7 @@
 import type { ComponentType } from "react";
 import { reportProblem } from "../client/reporter";
 import tutorialCss from "../styles/tutorial.css?url";
-import type { TutorialProps } from "./Tutorial";
+import type { TutorialProps } from "../client/tutorial";
 
 /**
  * 見た目（tutorial.css）を先に読んでおき、読めたかを返す。Tutorial が置く stylesheet の link は、読めなくても React が
@@ -35,7 +35,7 @@ const timeout = async (ms: number) =>
 
 /**
  * 遊び方のアニメの部品と見た目を読み込む。読めなかったら（通信が切れた、待つ長さを過ぎた）サーバーへ知らせて null を返す。
- * 読むのは src/client/tutorial-atoms.ts の `tutorialView`（非同期の atom）で、画面は Suspense の中で読む。
+ * トップが src/client/tutorial-atoms.ts の `tutorialLoader` に入れ、`tutorialView`（非同期の atom）が読む。画面は Suspense の中で読む。
  */
 export async function loadTutorial(): Promise<ComponentType<TutorialProps> | null> {
   try {

@@ -1,5 +1,6 @@
 import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import { useAtomValue, useSetAtom } from "jotai/react";
+import { useHydrateAtoms } from "jotai/react/utils";
 import { createElement, Suspense, useEffect, useEffectEvent, useRef, useState, useTransition } from "react";
 import type { JSX, SyntheticEvent } from "react";
 import { Button, Disclosure, DisclosurePanel, Form, Heading, Input, Label, TextField } from "react-aria-components";
@@ -8,9 +9,13 @@ import * as atoms from "../client/tutorial-atoms";
 import { unlockAudio } from "../client/effects/sound";
 import { RoomCodeParamSchema, typeRoomCode } from "../client/room-url";
 import { ButtonLink } from "../components/ButtonLink";
+import { loadTutorial } from "../components/load-tutorial";
 import { Hoard, Sparkles, StageDressing } from "../components/Dressing";
 import { EDGE_HOARD, TOP_HOARD } from "../components/hoards";
 import { CHIPS } from "../shared/rules";
+
+/** 遊び方のアニメの部品を読む関数（atoms.tutorialLoader に入れる。描くたびに同じものを渡す）。 */
+const TUTORIAL_LOADER = { load: loadTutorial };
 
 // ビルド時に事前生成する（tanstackStart の prerender）
 export const Route = createFileRoute("/")({
@@ -20,6 +25,8 @@ export const Route = createFileRoute("/")({
 /** S1 トップ。ルームを作る、部屋番号で入る、遊び方。 */
 function Home() {
   const navigate = useNavigate();
+  // 遊び方のアニメの部品を読む関数を入れる（atom の層は部品を読み込まない）
+  useHydrateAtoms([[atoms.tutorialLoader, TUTORIAL_LOADER]]);
   const holdTutorial = useSetAtom(atoms.holdTutorial);
   /**
    * トップを触った（押す、打つ、選ぶ。スクロールは除く）。読み込みを待つあいだに触っていたら、ページを読み込み直すまで
@@ -60,7 +67,7 @@ function Home() {
   // 「アニメで見る」を待たせる
   const [opening, startOpening] = useTransition();
   // 「アニメで見る」で開こうとして、遊び方のアニメを読めなかった。ボタンの下に知らせ、押し直したら（読み直すあいだは）消す。
-  // 押し直しても、ブラウザは読めなかった JS を覚えていて読み直さないことがあるので、知らせでは読み込み直しを勧める
+  // 押し直すと読み直すが、ブラウザは読めなかった JS を覚えていて読み直さないことがあるので、読み込み直しも勧める
   const unavailable = useAtomValue(atoms.tutorialUnavailable);
   const main = useRef<HTMLElement>(null);
   // 事前生成した HTML のうちに入力欄などを触っていたら（動き出す前なので touched は聞いていない）、触ったことにする
@@ -141,7 +148,7 @@ function Home() {
           </Button>
           {unavailable && (
             <p className="form-error" role="alert">
-              アニメを読み込めませんでした。通信を確かめて、もう一度押してください。
+              アニメを読み込めませんでした。通信を確かめて、もう一度押すか、ページを読み込み直してください。
             </p>
           )}
           <ol>

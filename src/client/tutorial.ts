@@ -1,8 +1,20 @@
 /**
  * 遊び方のアニメ（src/components/Tutorial.tsx）の、コマの並びと再生の進み方と、見たことの印の置き場所。
  * 再生の状態は時刻を受け取る純粋な関数で進め（タイマーは画面が持つ）、止めているあいだは残り時間を減らさない。
- * 再生の状態と見たことの印は atom（src/client/tutorial-atoms.ts）に持ち、ここは進め方の関数だけを置く。
+ * 再生の状態は atom（src/client/tutorial-playback-atoms.ts）、見たことの印と部品の読み込みは atom（src/client/tutorial-atoms.ts）に
+ * 持ち、ここは進め方の関数と印の置き場所だけを置く。
  */
+
+/** 遊び方のアニメの部品（Tutorial.tsx）が受け取るもの。 */
+export type TutorialProps = {
+  /** 閉じた（スキップ、最後の「はじめる」、Esc）。 */
+  onClose: () => void;
+  /**
+   * 開いたときから音を鳴らす（遊び方のボタンで開いたとき）。自動で開いたときは、どれかのボタンを押すまで鳴らさない。
+   * 音の合図は作り物の動きから取るので、動きを減らす設定の端末では鳴らない。
+   */
+  audible: boolean;
+};
 
 /** コマの名前。画面の作り物（Tutorial.tsx）と styles（tutorial.css）が、コマごとの絵を選ぶのに使う。 */
 export type TutorialScene = "lobby" | "title" | "bet" | "reveal" | "final";
@@ -105,11 +117,11 @@ export function reducePlayback(playback: Playback, action: PlaybackAction): Play
   }
 }
 
-/** 見たことの印を置く場所（localStorage）。形を変えたら版を上げ、もう一度見せる。印は src/client/tutorial-atoms.ts の `tutorialSeen` が読み書きする。 */
+/** 見たことの印を置く場所（localStorage）。形を変えたら版を上げ、もう一度見せる。印は src/client/tutorial-atoms.ts が読み書きする。 */
 export const TUTORIAL_SEEN_KEY = "party-game:tutorial-seen:v1";
 
 /**
- * 見たことの印の置き場所（localStorage）。印があれば見た。atomWithStorage（tutorial-atoms.ts の `tutorialSeen`）に渡す形。
+ * 見たことの印の置き場所（localStorage）。印があれば見た。atomWithStorage（tutorial-atoms.ts の見た印）に渡す形。
  * 保存を切っている端末では localStorage に触るだけで例外になるので、投げずに印がないものとして進める（その画面のあいだ
  * 閉じたことは tutorial-atoms.ts が手元に持つ）。
  */

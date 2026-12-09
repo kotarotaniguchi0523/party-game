@@ -10,7 +10,8 @@ const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 const askReducedMotion = (): boolean => typeof matchMedia === "function" && matchMedia(REDUCED_MOTION).matches;
 /**
  * 見張っているあいだの「動きを減らす」。見張り始めたときと、設定を変えたときに端末から入れる。見張る前は null で、そのときは
- * 端末に聞く（見張っていない atom は前に読んだ値を覚えていて、設定を変えても追いつかない。追いつくのは見張っているあいだ）。
+ * 端末に聞く。見張っていない atom は前に読んだ値を覚えていて（見張るのをやめたあとも）、設定を変えても追いつかないので、
+ * ブラウザでは dom.ts が動き出したときから見張り続ける。
  */
 const reducedMotionSetting = atom<boolean | null>(null);
 reducedMotionSetting.onMount = (set) => {
@@ -23,7 +24,6 @@ reducedMotionSetting.onMount = (set) => {
 };
 /**
  * 端末で「動きを減らす」がオンになっている。演出を出さずに結果だけを見せる。設定を変えたら、読んでいる画面に知らせる。
- * 既定の store に置く。React の外（画面の切り替え、経路の移動、チップの飛び方）は dom.ts の prefersReducedMotion で読み、
- * 初めて読んだときから端末のあいだずっと見張る。
+ * 既定の store に置く。React の外（画面の切り替え、経路の移動、チップの飛び方）は dom.ts の prefersReducedMotion で読む。
  */
 export const reducedMotion = atom((get) => get(reducedMotionSetting) ?? askReducedMotion());

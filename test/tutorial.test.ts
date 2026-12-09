@@ -18,8 +18,7 @@ import {
   TUTORIAL_STEPS,
   tutorialSeenStorage,
 } from "../src/client/tutorial";
-import type { Playback, PlaybackAction } from "../src/client/tutorial";
-import type { TutorialProps } from "../src/components/Tutorial";
+import type { Playback, PlaybackAction, TutorialProps } from "../src/client/tutorial";
 import type { ComponentType } from "react";
 import { FakeStorage, withLocalStorage } from "./fakes";
 
@@ -654,6 +653,25 @@ describe("遊び方のアニメの部品の読み込み", () => {
     expect(open).toBe(true);
   });
 
+  it("読めた部品は、閉じてから「アニメで見る」を押し直しても読み直さない", async () => {
+    // Arrange
+    const fake = loader(Shown);
+    const { store, stop } = watched(fake);
+    store.set(atoms.replayTutorial);
+    await store.get(atoms.tutorialView);
+    store.set(atoms.closeTutorial);
+
+    // Act
+    store.set(atoms.dismissTutorialFailure);
+    store.set(atoms.replayTutorial);
+    const view = await store.get(atoms.tutorialView);
+    stop();
+
+    // Assert
+    expect(fake.calls.count).toBe(1);
+    expect(view).toBe(Shown);
+  });
+
   it("自動で開いて読めなかったときは、知らせない", async () => {
     // Arrange
     const { store, stop } = watched(loader(null));
@@ -728,6 +746,49 @@ describe("遊び方のアニメの部品の読み込み", () => {
     expect(dismissed).toBe(false);
     expect(loading).toBe(false);
     expect(again).toBe(true);
+  });
+
+  it("初めて「アニメで見る」を押して（知らせを消してから開く）読めなかったら、知らせる", async () => {
+    // Arrange
+    const fake = loader(null);
+    const { store, stop } = watched(fake);
+
+    // Act
+    store.set(atoms.dismissTutorialFailure);
+    store.set(atoms.replayTutorial);
+    await store.get(atoms.tutorialView);
+    const unavailable = store.get(atoms.tutorialUnavailable);
+    stop();
+
+    // Assert
+    expect(fake.calls.count).toBe(1);
+    expect(unavailable).toBe(true);
+  });
+
+  it("自動で開いて読めなかったあと、「アニメで見る」を1回押せば読み直し、また読めなければ知らせる", async () => {
+    // Arrange
+    const fake = loader(null);
+    const { store, stop } = watched(fake);
+    await store.get(atoms.tutorialView);
+
+    // Act
+    store.set(atoms.dismissTutorialFailure);
+    store.set(atoms.replayTutorial);
+    await store.get(atoms.tutorialView);
+    const unavailable = store.get(atoms.tutorialUnavailable);
+    stop();
+
+    // Assert
+    expect(fake.calls.count).toBe(2);
+    expect(unavailable).toBe(true);
+  });
+
+  it("部品を読む関数を入れる前に開いたら、読めなかったことにする", async () => {
+    // Act
+    const view = await createStore().get(atoms.tutorialView);
+
+    // Assert
+    expect(view).toBeNull();
   });
 
   it("トップを離れると「アニメで見る」で開いたことを下ろし、戻っても開き直さない", () => {

@@ -7,7 +7,7 @@ import * as atoms from "../client/tutorial-playback-atoms";
 import { unlockAudio } from "../client/effects/sound";
 import { isEnded, isLastStep, isPaused, remainingMs, TUTORIAL_STEPS } from "../client/tutorial";
 import { TutorialSceneView } from "./TutorialScenes";
-import type { TutorialScene } from "../client/tutorial";
+import type { TutorialProps, TutorialScene } from "../client/tutorial";
 import tutorialCss from "../styles/tutorial.css?url";
 
 /** コマごとの見出しと一言。読み上げにも出す（作り物の画面は読み上げない）。 */
@@ -33,16 +33,6 @@ const CAPTIONS: Record<TutorialScene, { title: string; caption: string }> = {
     title: "コインがいちばん多いチームの優勝",
     caption: "決めた曲数を終えたら、コインがいちばん多いチームの優勝です。コインはゲームの点数で、お金は扱いません。",
   },
-};
-
-export type TutorialProps = {
-  /** 閉じた（スキップ、最後の「はじめる」、Esc）。 */
-  onClose: () => void;
-  /**
-   * 開いたときから音を鳴らす（遊び方のボタンで開いたとき）。自動で開いたときは、どれかのボタンを押すまで鳴らさない。
-   * 音の合図は作り物の動きから取るので、動きを減らす設定の端末では鳴らない。
-   */
-  audible: boolean;
 };
 
 /**

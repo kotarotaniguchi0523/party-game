@@ -3,10 +3,11 @@
  * ルームの atom（atoms.ts）とは分け、トップがルームの atom を読み込まないようにする。アニメの中の再生は
  * tutorial-playback-atoms.ts（アニメを開くたびに作る store）。使う側は `import * as atoms from "…/tutorial-atoms"` で読む。
  */
+import type { ComponentType } from "react";
 import { atom } from "jotai/vanilla";
-import { atomWithRefresh, atomWithStorage, unwrap } from "jotai/vanilla/utils";
-import { loadTutorial } from "../components/load-tutorial";
+import { atomWithLazy, atomWithStorage, unwrap } from "jotai/vanilla/utils";
 import { TUTORIAL_SEEN_KEY, tutorialSeenStorage } from "./tutorial";
+import type { TutorialProps } from "./tutorial";
 
 /**
  * 前の読み込みまでに見た（閉じた）印。読むまで（事前生成した HTML と、動き出した最初の描画）は見たことにして、自動で開かない。
@@ -26,34 +27,57 @@ export const holdTutorial = atom(null, (_get, set) => set(tutorialHeld, true));
 /** 遊び方の「アニメで見る」で開いた（開いたときから音を鳴らす）。トップを離れたら下ろす（戻っても開き直さない）。 */
 export const tutorialReplay = atom(false);
 tutorialReplay.onMount = (set) => () => set(false);
-/** 部品を読む関数（本物は loadTutorial）。テストは読めたときと読めなかったときの偽物に替える。 */
-export const tutorialLoader = atom({ load: loadTutorial });
+/** 遊び方のアニメの部品（読めなかったら null）。 */
+type TutorialComponent = ComponentType<TutorialProps> | null;
+/**
+ * 部品を読む関数。トップが本物（src/components/load-tutorial.ts の loadTutorial）を入れる（この層から部品を読み込まない）。
+ * テストは読めたときと読めなかったときの偽物を入れる。入れる前（null）に開いたら、読めなかったことにする。
+ */
+export const tutorialLoader = atom<{ load: () => Promise<TutorialComponent> } | null>(null);
+/** 何回目の読み込みか（読み直すたびに新しい印に替える。印は store ごとに作る）。 */
+const loadRound = atomWithLazy<object>(() => ({}));
+/** 読み終えて、読めなかった回。押し直したときに読み直すかを、その場で決めるために覚える。 */
+const failedRounds = new WeakSet<object>();
 /**
  * 遊び方のアニメの部品。開くときに初めて読み（非同期の atom。画面は Suspense の中で読む）、読めなかったら null。
  * 読めなかったものは覚えておき、トップを離れて戻っても読みに行かない。「アニメで見る」を押し直したら読み直す。
  */
-export const tutorialView = atomWithRefresh(async (get) => get(tutorialLoader).load());
-/** 読み終えた部品（読んでいるあいだは undefined、読めなかったら null）。 */
+export const tutorialView = atom(async (get) => {
+  const loader = get(tutorialLoader);
+  const round = get(loadRound);
+  const view = loader ? await loader.load() : null;
+  if (view === null) failedRounds.add(round);
+  return view;
+});
+/** 読み終えた部品（読んでいるあいだは undefined、読めなかったら null）。読み終えたら、読んでいる画面に知らせる。 */
 const tutorialViewLoaded = unwrap(tutorialView);
-/** 遊び方のアニメを出す。初めての訪問で自動で開くか、「アニメで見る」で開いた。 */
+/**
+ * 遊び方のアニメを出す。初めての訪問で自動で開くか、「アニメで見る」で開いた。自動で開こうとして読めなかったときは、開いた
+ * まま何も出さない（読めなかった部品を覚えているので、この画面ではもう読みに行かない）。
+ */
 export const tutorialOpen = atom((get) => get(tutorialReplay) || !get(tutorialSeen));
-/** 読めなかったと知らせたのを消した読み込み（押し直したとき。読み直すあいだは知らせを出さない）。 */
-const dismissedView = atom<Promise<unknown> | null>(null);
+/** 読めなかったと知らせたあと、押し直して消した読み込み（読み直すあいだは知らせを出さない）。 */
+const dismissedRound = atom<object | null>(null);
 /**
  * 「アニメで見る」で開こうとして、読めなかった（自動で開けなかったのは、黙ってやめる）。押し直したら（読み直すあいだ）消し、
  * また読めなかったら出し直す（読み上げ直す）。
  */
 export const tutorialUnavailable = atom(
-  (get) => get(tutorialReplay) && get(tutorialViewLoaded) === null && get(dismissedView) !== get(tutorialView),
+  (get) => get(tutorialReplay) && get(tutorialViewLoaded) === null && get(dismissedRound) !== get(loadRound),
 );
 /**
- * 「アニメで見る」を押した。読めなかった知らせはすぐ消す（Transition の外で呼ぶ。中で呼ぶと、読み直すあいだ前の画面のまま
- * 知らせが残る）。
+ * 「アニメで見る」を押した。出している読めなかった知らせをすぐ消す（Transition の外で呼ぶ。中で呼ぶと、読み直すあいだ前の
+ * 画面のまま知らせが残る）。知らせを出していなければ何もしない（まだ読んでいない部品を、ここで読み始めない）。
  */
-export const dismissTutorialFailure = atom(null, (get, set) => set(dismissedView, get(tutorialView)));
-/** 「アニメで見る」。前に読めなかった部品は読み直す（Transition の中で呼ぶと、読むあいだトップをそのまま見せる）。 */
+export const dismissTutorialFailure = atom(null, (get, set) => {
+  if (get(tutorialUnavailable)) set(dismissedRound, get(loadRound));
+});
+/**
+ * 「アニメで見る」。前に読めなかった部品は読み直し、読んでいるあいだは読み直さない（Transition の中で呼ぶと、読むあいだ
+ * トップをそのまま見せる）。
+ */
 export const replayTutorial = atom(null, (get, set) => {
-  if (get(tutorialViewLoaded) === null) set(tutorialView);
+  if (failedRounds.has(get(loadRound))) set(loadRound, {});
   set(tutorialReplay, true);
 });
 /** 遊び方のアニメを閉じた（スキップ、最後の「はじめる」、Esc）。見た印を置く。 */
