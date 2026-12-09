@@ -1,10 +1,11 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { useState, useTransition } from "react";
+import { useEffect, useEffectEvent, useRef, useState, useTransition } from "react";
 import { Button } from "react-aria-components";
 import * as v from "valibot";
 import { RoomCodeParamSchema } from "../client/room-url";
 import { ButtonLink } from "../components/ButtonLink";
+import { chosenIn } from "../components/chosen-settings";
 import { SettingsFields } from "../components/SettingsFields";
 import { createRoom } from "../server/rooms.functions";
 import { DEFAULT_SETTINGS } from "../shared/rules";
@@ -22,8 +23,18 @@ function NewRoom() {
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [creating, startCreating] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const main = useRef<HTMLElement>(null);
+  // 動き出す前（事前生成した HTML のうち）に押した札は、ブラウザが札に印を付けるだけで settings には入らない
+  // （見た目は初めの札のまま、印だけが押した札に付く）。動き出したときに印を拾い、押したのと同じに扱う
+  const pickUpChosen = useEffectEvent(() => {
+    const root = main.current;
+    if (root) setSettings((now) => chosenIn(root, now));
+  });
+  useEffect(() => {
+    pickUpChosen();
+  }, []);
   return (
-    <main className="page">
+    <main ref={main} className="page">
       <h1 className="page-title">ゲーム設定</h1>
       <SettingsFields
         value={settings}
