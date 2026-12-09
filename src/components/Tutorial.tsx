@@ -78,12 +78,11 @@ function TutorialDialog({ onClose, audible: audibleAtOpen }: TutorialProps): JSX
   const spoken = (touched && playback.holds.includes("user")) || ended || stepped;
   const captionId = useId();
 
-  // 頭から測り直す。初めの描画は、見た目（tutorial.css）を読み終えるまで画面に出ないので、出たときを始まりにする。
-  // 描く前に止めておく（「動きを減らす」の端末で、動いている一時停止の形が一瞬出ない）
+  // 最初のコマは、初めの描画で再生の状態を読んだとき（atoms.playback）から測る。見た目（tutorial.css）は部品と一緒に読み終えて
+  // いる（load-tutorial.ts）ので、読んだときが出たとき。「動きを減らす」の端末では描く前に止めておく（動いている一時停止の形が
+  // 一瞬出ない）。ここで頭から見せ直すと、最初のコマを2回作るので、見せ直さない
   useLayoutEffect(() => {
-    const now = performance.now();
-    dispatch({ type: "go", step: 0, now });
-    if (still()) dispatch({ type: "hold", hold: "user", now });
+    if (still()) dispatch({ type: "hold", hold: "user", now: performance.now() });
   }, [dispatch]);
 
   // いまのコマの残り時間が来たら次へ。止めたり、コマを移ったりしたら測り直す。最後のコマは見せ終えたらそのまま

@@ -10,6 +10,8 @@ import { CenteredDialog } from "./ConfirmDialog";
 import { Hoard } from "./Dressing";
 import { LOBBY_HOARD } from "./hoards";
 import { NicknameField, NoTeamRadio, TeamRadio } from "./MemberFields";
+import { useOffline } from "./offline";
+import { OfflineReason } from "./SoftButton";
 import { choiceOf, formatCoins, teamIdOf } from "./team";
 
 /** S3 ロビー。部屋番号、チームとメンバー、いまの設定。チームとニックネームはここでだけ変えられる。 */
@@ -124,7 +126,7 @@ function ChangeTeam() {
   const teams = useAtomValue(atoms.roomTeams)!;
   const me = useAtomValue(atoms.me);
   const update = useSetAtom(atoms.updateMember);
-  const live = useAtomValue(atoms.live);
+  const { live, offlineReason } = useOffline();
   return (
     <DialogTrigger>
       <Button className="button plain" isDisabled={!live}>
@@ -138,7 +140,8 @@ function ChangeTeam() {
               className="picker"
               aria-label="チーム"
               value={me && choiceOf(me.teamId)}
-              isDisabled={!live}
+              isReadOnly={!live}
+              aria-describedby={offlineReason}
               onChange={(choice) => {
                 update({ teamId: teamIdOf(choice) });
                 close();
@@ -148,6 +151,7 @@ function ChangeTeam() {
                 <TeamRadio key={team.id} team={team} color={index} />
               ))}
               <NoTeamRadio />
+              <OfflineReason id={offlineReason} />
             </RadioGroup>
             <Button className="button plain" slot="close">
               やめる

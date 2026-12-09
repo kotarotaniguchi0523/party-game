@@ -1,5 +1,5 @@
 import { useAtom, useAtomValue, useSetAtom } from "jotai/react";
-import { useId, useState } from "react";
+import { useState } from "react";
 import type { JSX, ReactNode } from "react";
 import {
   Button,
@@ -17,6 +17,7 @@ import type { Dataset } from "../shared/dataset";
 import type { AdminAction } from "../shared/protocol";
 import { MAX_TEAMS, MIN_TEAMS, songsLeft } from "../shared/rules";
 import { SettingsFields } from "./SettingsFields";
+import { useOffline } from "./offline";
 import { OfflineReason, SoftButton } from "./SoftButton";
 
 /**
@@ -63,7 +64,6 @@ function Act({ action, tone, blocked, children }: ActProps) {
     <SoftButton
       className={`button ${tone ?? "plain"}`}
       isPending={busy}
-      usable={blocked === undefined}
       offline={!live}
       reason={blocked}
       onPress={() => request(action)}
@@ -148,8 +148,7 @@ function PracticeActions({ revealed }: { revealed: boolean }) {
 function LobbyActions() {
   const settings = useAtomValue(atoms.settings)!;
   const request = useSetAtom(atoms.requestAdmin);
-  const live = useAtomValue(atoms.live);
-  const offline = useId();
+  const { live, offlineReason } = useOffline();
   return (
     <div className="actions">
       {/* 返事待ちのあいだに選んでも requestAdmin が捨てる。つながっていないあいだも、無効にすると選んだ項目からフォーカスが
@@ -157,10 +156,10 @@ function LobbyActions() {
       <SettingsFields
         value={settings}
         isReadOnly={!live}
-        aria-describedby={live ? undefined : offline}
+        aria-describedby={offlineReason}
         onChange={(change) => request({ kind: "updateSettings", settings: change })}
       />
-      {!live && <OfflineReason id={offline} />}
+      <OfflineReason id={offlineReason} />
       {/* デモ中はチームを減らせない（サーバーが断る）ので、減らすのはロビーでだけ */}
       <div className="act-pair">
         <AddTeam />
@@ -273,28 +272,25 @@ function HostActions() {
 function ArtistPicker() {
   const artistId = useAtomValue(atoms.artistId) ?? null;
   const datasets = useAtomValue(atoms.data);
-  const live = useAtomValue(atoms.live);
   const request = useSetAtom(atoms.requestAdmin);
-  const offline = useId();
+  const { live, offlineReason } = useOffline();
   // 設定と同じく、返事待ちのあいだもつながっていないあいだも無効にしない（選んだ歌手からフォーカスが外れる）
   return (
-    <>
-      <RadioGroup
-        className="picker"
-        value={artistId}
-        isReadOnly={!live}
-        aria-describedby={live ? undefined : offline}
-        onChange={(next) => request({ kind: "changeArtist", artistId: next })}
-      >
-        <Label>{artistId ? "歌手を変える" : "歌手を選ぶ"}</Label>
-        {datasets.map(({ artist }) => (
-          <Radio key={artist.id} value={artist.id} className="pick">
-            {artist.name}
-          </Radio>
-        ))}
-      </RadioGroup>
-      {!live && <OfflineReason id={offline} />}
-    </>
+    <RadioGroup
+      className="picker"
+      value={artistId}
+      isReadOnly={!live}
+      aria-describedby={offlineReason}
+      onChange={(next) => request({ kind: "changeArtist", artistId: next })}
+    >
+      <Label>{artistId ? "歌手を変える" : "歌手を選ぶ"}</Label>
+      {datasets.map(({ artist }) => (
+        <Radio key={artist.id} value={artist.id} className="pick">
+          {artist.name}
+        </Radio>
+      ))}
+      <OfflineReason id={offlineReason} />
+    </RadioGroup>
   );
 }
 

@@ -37,7 +37,7 @@ function NewRoom() {
       <SettingsFields
         value={settings}
         onChange={(change) => setSettings((now) => ({ ...now, ...change }))}
-        isDisabled={creating}
+        isReadOnly={creating}
       />
       <p className="page-note">設定はロビーでも司会者モードから変えられます。歌手はゲームの中で選びます。</p>
       {error && (

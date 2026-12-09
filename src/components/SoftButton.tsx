@@ -12,15 +12,18 @@ export function SpokenReason({ id, children }: { id: string; children: ReactNode
   );
 }
 
-/** つながっていないので、押しても送れないわけ（読み上げにだけ出す）。 */
-export function OfflineReason({ id }: { id: string }): JSX.Element {
-  return <SpokenReason id={id}>つながっていないので、いまは送れません</SpokenReason>;
+/** つながっていないので、押しても送れないわけ。 */
+const OFFLINE = "つながっていないので、いまは送れません";
+
+/** つながっていないので押しても送れないわけ（読み上げにだけ出す）。`id` が undefined（つながっている）なら何も出さない。 */
+export function OfflineReason({ id }: { id: string | undefined }): JSX.Element | null {
+  return id === undefined ? null : <SpokenReason id={id}>{OFFLINE}</SpokenReason>;
 }
 
 type SoftButtonProps = Pick<ButtonProps, "className" | "isPending" | "isDisabled"> & {
-  /** 押して働くか。false でも無効にはしない。 */
-  usable: boolean;
-  /** 押せないわけ（読み上げにだけ出す）。 */
+  /** 押して働くか（既定は働く）。false でも無効にはしない。 */
+  usable?: boolean;
+  /** 押せないわけ（読み上げにだけ出す）。あれば押しても働かない。 */
   reason?: string;
   /** つながっていない（押しても送れない。つながっていないことを、ほかのわけと一緒に読み上げる）。 */
   offline?: boolean;
@@ -36,17 +39,16 @@ export function SoftButton({
   className,
   isPending,
   isDisabled,
-  usable,
+  usable = true,
   reason,
   offline = false,
   onPress,
   children,
 }: SoftButtonProps): JSX.Element {
   const why = useId();
-  const offlineWhy = useId();
-  const pressable = usable && !offline;
   // つながっていないことと、ほかのわけ（曲を選んでいない、など）の両方があれば、両方を読み上げる
-  const described = [offline ? offlineWhy : null, reason === undefined ? null : why].filter((id) => id !== null);
+  const reasons = [offline ? OFFLINE : undefined, reason].filter((text) => text !== undefined);
+  const pressable = usable && reasons.length === 0;
   return (
     <>
       <Button
@@ -54,15 +56,14 @@ export function SoftButton({
         isPending={isPending}
         isDisabled={isDisabled}
         aria-disabled={!pressable || undefined}
-        aria-describedby={described.length > 0 ? described.join(" ") : undefined}
+        aria-describedby={reasons.length > 0 ? why : undefined}
         onPress={() => {
           if (pressable) onPress();
         }}
       >
         {children}
       </Button>
-      {offline && <OfflineReason id={offlineWhy} />}
-      {reason !== undefined && <SpokenReason id={why}>{reason}</SpokenReason>}
+      {reasons.length > 0 && <SpokenReason id={why}>{reasons.join("。")}</SpokenReason>}
     </>
   );
 }

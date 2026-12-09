@@ -607,10 +607,10 @@ describe("遊び方のアニメの部品の読み込み", () => {
     };
     return { calls, load };
   };
-  /** 知らせを見ているトップの store。 */
-  const watched = (fake: ReturnType<typeof loader>) => {
+  /** 知らせを見ているトップの store。`fake` がなければ、部品を読む関数を入れない。 */
+  const watched = (fake?: ReturnType<typeof loader>) => {
     const store = createStore();
-    store.set(atoms.tutorialLoader, { load: fake.load });
+    if (fake) store.set(atoms.tutorialLoader, { load: fake.load });
     const stop = store.sub(atoms.tutorialUnavailable, () => {
       // 知らせを見ている画面
     });
@@ -793,10 +793,7 @@ describe("遊び方のアニメの部品の読み込み", () => {
 
   it("部品を読む関数がないまま「アニメで見る」を押し直しても、読めなかった知らせをまた出す（押しても何も起きないままにしない）", async () => {
     // Arrange
-    const store = createStore();
-    const stop = store.sub(atoms.tutorialUnavailable, () => {
-      // 知らせを見ている画面
-    });
+    const { store, stop } = watched();
     store.set(atoms.replayTutorial);
     await store.get(atoms.tutorialView);
     const first = store.get(atoms.tutorialUnavailable);
