@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { useEffect, useEffectEvent, useRef, useState, useTransition } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { Button } from "react-aria-components";
 import * as v from "valibot";
 import { RoomCodeParamSchema } from "../client/room-url";
@@ -25,12 +25,13 @@ function NewRoom() {
   const [error, setError] = useState<string | null>(null);
   const main = useRef<HTMLElement>(null);
   // 動き出す前（事前生成した HTML のうち）に押した札は、ブラウザが札に印を付けるだけで settings には入らない
-  // （見た目は初めの札のまま、印だけが押した札に付く）。動き出したときに印を拾い、押したのと同じに扱う
+  // （見た目は初めの札のまま、印だけが押した札に付く）。動き出したときに印を拾い、押したのと同じに扱う。
+  // 札（radio）は描き直すたびに React が印を value に戻すので、動き出した描画のすぐあと（ほかの描き直しの前）に拾う
   const pickUpChosen = useEffectEvent(() => {
     const root = main.current;
     if (root) setSettings((now) => chosenIn(root, now));
   });
-  useEffect(() => {
+  useLayoutEffect(() => {
     pickUpChosen();
   }, []);
   return (

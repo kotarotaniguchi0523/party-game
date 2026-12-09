@@ -42,8 +42,9 @@ test("動き出す前に設定の札を押しても、動き出したら押し�
   const release = await openHeld(page, "/new");
   const chosen = { label: "曲数", option: "15曲" } as const;
 
-  // Act: 動き出す前に押し、それから入り口を返す
+  // Act: 動き出す前に押し（ブラウザが札に印を付ける）、それから入り口を返す
   await phone.newRoom.choose(chosen);
+  await expect(page.getByRole("radio", { name: chosen.option })).toBeChecked();
   release();
 
   // Assert: 押した札が塗られ、初めの札（10曲）は塗られない
