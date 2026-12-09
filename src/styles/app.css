@@ -763,7 +763,8 @@ button {
     0 3px 0 #8a5d10;
 }
 
-.segment[data-disabled] {
+/* つながっていないあいだの司会者の設定（フォーカスを残すため、無効にせず読むだけにする）も同じに薄くする */
+.segment:is([data-disabled], [data-readonly]) {
   opacity: 0.5;
 }
 
@@ -792,7 +793,7 @@ button {
   color: #160f3a;
 }
 
-.pick[data-disabled] {
+.pick:is([data-disabled], [data-readonly]) {
   opacity: 0.45;
   cursor: not-allowed;
 }

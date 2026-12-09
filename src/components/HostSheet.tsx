@@ -1,5 +1,5 @@
 import { useAtom, useAtomValue, useSetAtom } from "jotai/react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { JSX, ReactNode } from "react";
 import {
   Button,
@@ -17,7 +17,7 @@ import type { Dataset } from "../shared/dataset";
 import type { AdminAction } from "../shared/protocol";
 import { MAX_TEAMS, MIN_TEAMS, songsLeft } from "../shared/rules";
 import { SettingsFields } from "./SettingsFields";
-import { SoftButton } from "./SoftButton";
+import { OfflineReason, SoftButton } from "./SoftButton";
 
 /**
  * S5 司会者モード。盤面とは色を変えた、下から出るシート。チップの列と離して上の帯のボタンから開く。
@@ -144,12 +144,38 @@ function PracticeActions({ revealed }: { revealed: boolean }) {
   );
 }
 
+/** ロビーの操作（設定、チームの増減、デモ、開始）。 */
+function LobbyActions() {
+  const settings = useAtomValue(atoms.settings)!;
+  const request = useSetAtom(atoms.requestAdmin);
+  const live = useAtomValue(atoms.live);
+  const offline = useId();
+  return (
+    <div className="actions">
+      {/* 返事待ちのあいだに選んでも requestAdmin が捨てる。つながっていないあいだも、無効にすると選んだ項目からフォーカスが
+          外れるので、読むだけにしてわけを読み上げる */}
+      <SettingsFields
+        value={settings}
+        isReadOnly={!live}
+        aria-describedby={live ? undefined : offline}
+        onChange={(change) => request({ kind: "updateSettings", settings: change })}
+      />
+      {!live && <OfflineReason id={offline} />}
+      {/* デモ中はチームを減らせない（サーバーが断る）ので、減らすのはロビーでだけ */}
+      <div className="act-pair">
+        <AddTeam />
+        <RemoveTeam />
+      </div>
+      <Act action={{ kind: "demoStart" }}>デモ（ルール説明）</Act>
+      <StartGame tone="primary">ゲームを開始</StartGame>
+    </div>
+  );
+}
+
 function HostActions() {
   const stage = useAtomValue(atoms.stage);
   const settings = useAtomValue(atoms.settings)!;
   const played = useAtomValue(atoms.played)!;
-  const request = useSetAtom(atoms.requestAdmin);
-  const live = useAtomValue(atoms.live);
 
   const more = songsLeft(played, settings);
   switch (stage) {
@@ -157,23 +183,7 @@ function HostActions() {
     case "practiceRevealed":
       return <PracticeActions revealed={stage === "practiceRevealed"} />;
     case "lobby":
-      return (
-        <div className="actions">
-          {/* 返事待ちのあいだに選んでも requestAdmin が捨てる。無効にすると、選んだ項目からフォーカスが外れる */}
-          <SettingsFields
-            value={settings}
-            isDisabled={!live}
-            onChange={(change) => request({ kind: "updateSettings", settings: change })}
-          />
-          {/* デモ中はチームを減らせない（サーバーが断る）ので、減らすのはロビーでだけ */}
-          <div className="act-pair">
-            <AddTeam />
-            <RemoveTeam />
-          </div>
-          <Act action={{ kind: "demoStart" }}>デモ（ルール説明）</Act>
-          <StartGame tone="primary">ゲームを開始</StartGame>
-        </div>
-      );
+      return <LobbyActions />;
     case "waiting":
       return (
         <div className="actions">
@@ -265,21 +275,26 @@ function ArtistPicker() {
   const datasets = useAtomValue(atoms.data);
   const live = useAtomValue(atoms.live);
   const request = useSetAtom(atoms.requestAdmin);
-  // 設定と同じく、返事待ちのあいだも無効にしない（選んだ歌手からフォーカスが外れる）
+  const offline = useId();
+  // 設定と同じく、返事待ちのあいだもつながっていないあいだも無効にしない（選んだ歌手からフォーカスが外れる）
   return (
-    <RadioGroup
-      className="picker"
-      value={artistId}
-      isDisabled={!live}
-      onChange={(next) => request({ kind: "changeArtist", artistId: next })}
-    >
-      <Label>{artistId ? "歌手を変える" : "歌手を選ぶ"}</Label>
-      {datasets.map(({ artist }) => (
-        <Radio key={artist.id} value={artist.id} className="pick">
-          {artist.name}
-        </Radio>
-      ))}
-    </RadioGroup>
+    <>
+      <RadioGroup
+        className="picker"
+        value={artistId}
+        isReadOnly={!live}
+        aria-describedby={live ? undefined : offline}
+        onChange={(next) => request({ kind: "changeArtist", artistId: next })}
+      >
+        <Label>{artistId ? "歌手を変える" : "歌手を選ぶ"}</Label>
+        {datasets.map(({ artist }) => (
+          <Radio key={artist.id} value={artist.id} className="pick">
+            {artist.name}
+          </Radio>
+        ))}
+      </RadioGroup>
+      {!live && <OfflineReason id={offline} />}
+    </>
   );
 }
 

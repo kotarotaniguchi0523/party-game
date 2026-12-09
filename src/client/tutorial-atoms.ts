@@ -40,7 +40,8 @@ const loadRound = atomWithLazy<object>(() => ({}));
 const failedRounds = new WeakSet<object>();
 /**
  * 遊び方のアニメの部品。開くときに初めて読み（非同期の atom。画面は Suspense の中で読む）、読めなかったら null。
- * 読めなかったものは覚えておき、トップを離れて戻っても読みに行かない。「アニメで見る」を押し直したら読み直す。
+ * 読む関数が入る前に読んだときも読めなかったことにする（入ったら読み直す）。読めなかったものは覚えておき、トップを離れて
+ * 戻っても読みに行かない。「アニメで見る」を押し直したら読み直す。
  */
 export const tutorialView = atom(async (get) => {
   const loader = get(tutorialLoader);
