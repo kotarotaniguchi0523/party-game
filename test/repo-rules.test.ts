@@ -19,9 +19,11 @@ const PackageSchema = v.object({
 const pkg = v.parse(PackageSchema, JSON.parse(read("package.json")));
 const allDependencies = { ...pkg.dependencies, ...pkg.devDependencies };
 const ci = read(".github/workflows/ci.yml");
-const lock = read("pnpm-lock.yaml");
-// 入っているパッケージの一覧（最後の packages: から後）。overrides などの行は数えない
-const lockPackages = lock.slice(lock.lastIndexOf("\npackages:\n"));
+// 入っているパッケージの一覧（最後の packages: から後）。overrides などの行は数えない。改行は \n にそろえて読む
+const lock = read("pnpm-lock.yaml").replaceAll("\r\n", "\n");
+const lockPackagesStart = lock.lastIndexOf("\npackages:\n");
+if (lockPackagesStart === -1) throw new Error("pnpm-lock.yaml に packages: が見つからない");
+const lockPackages = lock.slice(lockPackagesStart);
 
 /** 入れないと決めた依存と、その理由（入れるなら、先に決め直してここを変える）。 */
 const NOT_USED: { name: string; reason: string }[] = [
@@ -142,7 +144,7 @@ describe("依存", () => {
     expect(unpinned).toEqual([]);
   });
 
-  // Vite プラグインと vitest プラグインはこれらの版を決め打ちで持ち、cf も同じものを使う。
+  // Vite プラグインはこの4つの版を、vitest プラグインは miniflare の版を決め打ちで持ち、cf は ^ で同じ版に寄る。
   // 道具を1つだけ上げると版が分かれ、ビルドとテストとデプロイで結果がずれるので、cf と2つのプラグインはそろえて上げる
   it.for(["@cloudflare/config", "@cloudflare/build-output-utils", "@cloudflare/runtime-types", "miniflare"])(
     "%s はロックファイルに1つの版しかない",
