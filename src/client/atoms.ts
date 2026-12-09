@@ -1,5 +1,5 @@
 /**
- * 端末の状態は atom にして、このファイルと device-atoms.ts（端末の設定）、tutorial-atoms.ts（遊び方のアニメ）にだけ置く。
+ * 端末の状態は atom にして、このファイルと device-atoms.ts（端末の設定）、tutorial-atoms.ts と tutorial-playback-atoms.ts（遊び方のアニメ）にだけ置く。
  * 使う側は `import * as atoms from "…/client/atoms"` で読み込み、`atoms.snapshot` や `atoms.cardStack(wordId)` のように書く。
  *
  * このファイルはルームの状態（設計の 6.3）。参加証を持ってルームの画面に入ったあとの状態だけを持ち、ルームごとに作る store

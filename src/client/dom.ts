@@ -2,20 +2,23 @@
 import { getDefaultStore } from "jotai/vanilla";
 import * as atoms from "./device-atoms";
 
+/** 「動きを減らす」を見張り始めたか（初めて読んだときに一度だけ。ページを閉じるまで見張る）。 */
+let watching = false;
+
 /**
  * 端末で「動きを減らす」がオンになっている。演出を出さずに結果だけを見せる。React の外（画面の切り替え、経路の移動、
  * チップの飛び方）が読む。値は atoms.reducedMotion で、端末の設定なので既定の store から読む（React の画面は useReducedMotion）。
+ * 見張っていない atom は前に読んだ値を返すので、ブラウザで初めて読んだときから見張り続け、設定を変えたら追いつく。
  */
-export const prefersReducedMotion = (): boolean => getDefaultStore().get(atoms.reducedMotion);
-
-/**
- * 「動きを減らす」をアプリのあいだずっと見張る（経路を作るときに一度呼ぶ）。見張っていない atom は前に読んだ値を返すので、
- * 見張らないと、画面が読んでいないあいだに設定を変えたとき React の外が古い値を読む。
- */
-export function followReducedMotion(): void {
-  getDefaultStore().sub(atoms.reducedMotion, () => {
-    // 値を新しくしておくだけで、知らせを受けてすることはない
-  });
+export function prefersReducedMotion(): boolean {
+  const store = getDefaultStore();
+  if (!watching && typeof window !== "undefined") {
+    watching = true;
+    store.sub(atoms.reducedMotion, () => {
+      // 値を新しくしておくだけで、知らせを受けてすることはない
+    });
+  }
+  return store.get(atoms.reducedMotion);
 }
 
 /** 要素の真ん中（画面の座標）。 */

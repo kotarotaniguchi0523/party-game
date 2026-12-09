@@ -222,7 +222,7 @@ describe("src の決まり", () => {
   it("atoms を値として読むときは `import * as atoms` で読む（型だけは名前で読んでよい）", () => {
     // Act
     const imports = [...sources, ...listFiles("test")].flatMap((file) =>
-      [...read(file).matchAll(/^import (?!type )(?<what>.+?) from "[^"]*\/(?:device-|tutorial-)?atoms";/gmu)].map(
+      [...read(file).matchAll(/^import (?!type )(?<what>.+?) from "[^"]*\/(?:[a-z]+-)*atoms";/gmu)].map(
         (match) => `${file}: ${match.groups?.what}`,
       ),
     );

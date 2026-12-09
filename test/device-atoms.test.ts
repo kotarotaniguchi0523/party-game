@@ -100,4 +100,25 @@ describe("動きを減らす（reducedMotion）", () => {
     expect(heard).toBe(1);
     expect(media.listeners.size).toBe(0);
   });
+
+  it("見張る前に読んでから設定を変えても、見張り始めたら新しい設定を読む", () => {
+    // Arrange
+    const media = fakeMedia(false);
+    const store = createStore();
+    const before = withMedia(media, () => store.get(atoms.reducedMotion));
+    media.set(true);
+
+    // Act
+    const stop = withMedia(media, () =>
+      store.sub(atoms.reducedMotion, () => {
+        // 見張るだけ
+      }),
+    );
+    const reduced = store.get(atoms.reducedMotion);
+    stop();
+
+    // Assert
+    expect(before).toBe(false);
+    expect(reduced).toBe(true);
+  });
 });

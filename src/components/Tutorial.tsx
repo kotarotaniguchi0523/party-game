@@ -3,7 +3,7 @@ import { useHydrateAtoms } from "jotai/react/utils";
 import { useEffect, useRef } from "react";
 import type { CSSProperties, JSX } from "react";
 import { Button, Dialog, Heading, Modal, ModalOverlay, ProgressBar } from "react-aria-components";
-import * as atoms from "../client/tutorial-atoms";
+import * as atoms from "../client/tutorial-playback-atoms";
 import { unlockAudio } from "../client/effects/sound";
 import { isEnded, isLastStep, isPaused, remainingMs, TUTORIAL_STEPS } from "../client/tutorial";
 import { TutorialSceneView } from "./TutorialScenes";

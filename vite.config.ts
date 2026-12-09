@@ -28,9 +28,9 @@ const NO_DURABLE: RestrictedPath = {
   message: "試験段階の xstate/durable は使わない。保存は xstate/persist と usecase/saved.ts",
 };
 
-/** atom を作る関数。端末の状態は src/client の atoms.ts、device-atoms.ts、tutorial-atoms.ts にだけ置く。 */
+/** atom を作る関数。端末の状態は src/client の atoms.ts と、名前が -atoms.ts で終わるファイル（端末の設定、遊び方のアニメ）にだけ置く。 */
 const ATOMS_ONLY =
-  "atom は src/client の atoms.ts、device-atoms.ts、tutorial-atoms.ts にだけ作る。使う側は `import * as atoms` で読み、jotai/react のフックに渡す";
+  "atom は src/client の atoms.ts と *-atoms.ts にだけ作る。使う側は `import * as atoms` で読み、jotai/react のフックに渡す";
 const ATOM_MAKERS: RestrictedPath[] = [
   { name: "jotai", importNames: ["atom"], message: ATOMS_ONLY },
   { name: "jotai/vanilla", importNames: ["atom"], message: ATOMS_ONLY },
@@ -406,7 +406,7 @@ export default defineConfig({
     },
     overrides: [
       // ---- src の読み込みの決まり。後ろの override が同じ規則の設定を置き換えるので、広いものから順に置く ----
-      // atom を作るのは src/client の atom のファイル（atoms.ts、device-atoms.ts、tutorial-atoms.ts）だけ
+      // atom を作るのは src/client の atom のファイル（atoms.ts と *-atoms.ts）だけ
       { files: ["src/**"], rules: { "eslint/no-restricted-imports": ["error", { paths: SRC_RESTRICTED }] } },
       {
         // 端末の層（と端末とサーバーで共有する src/shared）は XState を読み込まない

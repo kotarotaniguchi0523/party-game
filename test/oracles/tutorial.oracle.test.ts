@@ -31,7 +31,7 @@
  * - 見たことの印: どの操作のあとも、atoms.tutorialSeen は「この画面で閉じた（closeTutorial）か触った（holdTutorial）か、
  *   置き場所にこの印がある」と同じ（保存を切った端末では置き場所を読めないので、印はないとみなす）。読み始める前（事前生成）は
  *   見たことにする。閉じると置き場所に印を置く（置き場所が使えなければ置かない）。見たかどうかが変わったときだけ、聞いている
- *   相手（やめた相手を除く）に1回ずつ知らせる。どの操作も投げない。印は、アプリの名前の下の TUTORIAL_SEEN_KEY に置く。
+ *   相手（やめた相手を除く）に1回ずつ知らせる。トップを離れて戻っても、この画面で閉じたか触ったかは残る。どの操作も投げない。印は、アプリの名前の下の TUTORIAL_SEEN_KEY に置く。
  *
  * オラクルの見方: モデルは、操作のたびに、そのときまで動いていた時間を足していく（本物は動き出した時刻を持つ）。最後のコマで
  * 時間が来ていないのに再生した時間が長さに届いたとき（タイマーより先にほかの操作が届いた）は、見せ終えたかどうかを決めていない
@@ -510,7 +510,8 @@ oracleProperty(
 // ---- Arrange: 印への操作の並び ----
 
 type SeenMove =
-  | { type: "read" | "close" | "hold" | "subscribe" | "reload" }
+  /** remount はトップを離れて戻る（同じ読み込みのまま、聞いている相手をみなやめて読み始め直す） */
+  | { type: "read" | "close" | "hold" | "subscribe" | "reload" | "remount" }
   /** `index` 番目に聞き始めた相手をやめる */
   | { type: "unsubscribe"; index: number };
 /** `blocked` は保存を切った端末（触るだけで投げる）、`stored` は前から置き場所にある名前。 */
@@ -518,7 +519,14 @@ type SeenHistory = { blocked: boolean; stored: "none" | "this" | "other"; moves:
 
 const seenMoveArb: fc.Arbitrary<SeenMove> = fc.oneof(
   fc.record({
-    type: fc.constantFrom("read" as const, "close" as const, "hold" as const, "subscribe" as const, "reload" as const),
+    type: fc.constantFrom(
+      "read" as const,
+      "close" as const,
+      "hold" as const,
+      "subscribe" as const,
+      "reload" as const,
+      "remount" as const,
+    ),
   }),
   fc.record({ type: fc.constant("unsubscribe" as const), index: fc.integer({ min: 0, max: 3 }) }),
 );
@@ -550,6 +558,19 @@ const seenConstructed = [
     name: "保存を切った端末で閉じる",
     enters: ["保存を切った端末"],
     build: seenWith({ blocked: true, stored: "none" }, { type: "subscribe" }, { type: "close" }, { type: "read" }),
+  },
+  {
+    // 保存を切った端末で閉じてトップを離れ、戻る。置き場所は読めないが、この読み込みで閉じたので出さない
+    name: "閉じて離れて戻る",
+    enters: ["保存を切った端末", "離れて戻る"],
+    build: seenWith(
+      { blocked: true, stored: "none" },
+      { type: "subscribe" },
+      { type: "close" },
+      { type: "remount" },
+      { type: "subscribe" },
+      { type: "read" },
+    ),
   },
   {
     // 出さないと決めても印は置かないので、読み込み直すとまた出す
@@ -600,6 +621,10 @@ function seenModel({ blocked, stored, moves }: SeenHistory): SeenExpected[] {
         closed = false;
         listening = [];
         break;
+      case "remount":
+        // 同じ読み込みのまま離れて戻る。閉じたか触ったかは残り、離れるときにみな聞くのをやめる
+        listening = [];
+        break;
       case "read":
         break;
     }
@@ -615,14 +640,17 @@ const OTHER_KEY = `${APP_PREFIX}oracle-other`;
 
 type Atoms = typeof tutorialAtoms;
 
-/** トップを開いたように、新しい store で印を読み始める（読み込みごとに新しい store）。 */
-function openTop(atoms: Atoms, storage: Storage): Store {
-  const store = createStore();
-  withLocalStorage(storage, () =>
+/** トップが印を読み始めた（見張っている）store と、読むのをやめる関数（トップを離れる）。 */
+const tops = new WeakMap<Store, () => void>();
+
+/** トップを開いたように、`store`（なければ新しい store）で印を読み始める（読み込みごとに新しい store）。 */
+function openTop(atoms: Atoms, storage: Storage, store = createStore()): Store {
+  const stop = withLocalStorage(storage, () =>
     store.sub(atoms.tutorialSeen, () => {
       // 読み始める（onMount で置き場所を読む）だけで、知らせは数えない
     }),
   );
+  tops.set(store, stop);
   return store;
 }
 
@@ -692,6 +720,11 @@ function applySeen(atoms: Atoms, store: Store, storage: Storage, each: SeenMove,
       return store;
     case "reload":
       return openTop(atoms, storage);
+    case "remount":
+      // トップを離れる（どの画面も読まなくなる）。戻ると、同じ store で読み始め直す（onMount で置き場所を読み直す）
+      for (const listener of listeners) listener.stop();
+      tops.get(store)?.();
+      return openTop(atoms, storage, store);
   }
 }
 
@@ -700,7 +733,7 @@ oracleProperty(
     id: "tutorial: 見たことの印",
     law: {
       statement:
-        "どの操作のあとも、atoms.tutorialSeen は「この読み込みで閉じた（closeTutorial）か触った（holdTutorial）か、置き場所にこの印の名前がある」と同じ（保存を切った端末では置き場所を読めないので、名前があってもないとみなす）。閉じると置き場所が使えれば印を置き、触っても置かない。見たかどうかが変わったときだけ、聞いている相手（やめた相手を除く）に1回ずつ知らせる。保存を切った端末でもどの操作も投げない。読み込み直す（新しい store で読み始める）と、置き場所の印だけが残る。読み始める前（事前生成）は見たことにする。印は、アプリの名前（party-game:）の下の TUTORIAL_SEEN_KEY に置く。",
+        "どの操作のあとも、atoms.tutorialSeen は「この読み込みで閉じた（closeTutorial）か触った（holdTutorial）か、置き場所にこの印の名前がある」と同じ（保存を切った端末では置き場所を読めないので、名前があってもないとみなす）。閉じると置き場所が使えれば印を置き、触っても置かない。見たかどうかが変わったときだけ、聞いている相手（やめた相手を除く）に1回ずつ知らせる。保存を切った端末でもどの操作も投げない。読み込み直す（新しい store で読み始める）と、置き場所の印だけが残る。トップを離れて戻る（同じ store で読み始め直す）と、閉じたか触ったかも残る（保存を切った端末でも）。読み始める前（事前生成）は見たことにする。印は、アプリの名前（party-game:）の下の TUTORIAL_SEEN_KEY に置く。",
       authority,
       limits: "置き場所は FakeStorage（localStorage の形）。印の値の中身は判定しない。",
     },
@@ -711,7 +744,7 @@ oracleProperty(
       runs: 100,
       fixedSeeds: [20_261_208],
       constructed: seenConstructed,
-      states: ["知らせる", "印が残る", "保存を切った端末", "読み込み直すと出す"],
+      states: ["知らせる", "印が残る", "保存を切った端末", "読み込み直すと出す", "離れて戻る"],
     },
     model: seenModel,
     driver: seenDriver,
@@ -724,6 +757,7 @@ oracleProperty(
         if (each.type === "reload" && obs.stored && obs.seen) reached.add("印が残る");
         if (history.blocked && each.type === "close" && obs.seen) reached.add("保存を切った端末");
         if (each.type === "reload" && i > 0 && observed[i - 1]!.seen && !obs.seen) reached.add("読み込み直すと出す");
+        if (each.type === "remount" && history.blocked && obs.seen) reached.add("離れて戻る");
       }
       return [...reached];
     },

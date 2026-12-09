@@ -55,6 +55,7 @@ function Home() {
   // 遊び方のアニメは、初めての訪問で自動で開き、遊び方の「アニメで見る」で開き直せる。事前生成した HTML には出さない
   const tutorialOpen = useAtomValue(atoms.tutorialOpen);
   const replayTutorial = useSetAtom(atoms.replayTutorial);
+  const dismissTutorialFailure = useSetAtom(atoms.dismissTutorialFailure);
   // 開くのを Transition にして、アニメを読み込むあいだ（下の Suspense の中で非同期の atom を読む）はトップをそのまま見せ、
   // 「アニメで見る」を待たせる
   const [opening, startOpening] = useTransition();
@@ -130,7 +131,9 @@ function Home() {
             isPending={opening}
             onPress={() => {
               unlockAudio();
-              // 前に読めなかった部品は読み直す（読むあいだは知らせを消し、また読めなかったら出し直して読み上げる）
+              // 読めなかった知らせはすぐ消す（Transition の中だと、読み直すあいだ前の画面のまま残る）
+              dismissTutorialFailure();
+              // 前に読めなかった部品は読み直す。読むあいだはボタンを待ち中にし、また読めなかったら知らせを出し直して読み上げる
               startOpening(() => replayTutorial());
             }}
           >
@@ -138,7 +141,7 @@ function Home() {
           </Button>
           {unavailable && (
             <p className="form-error" role="alert">
-              アニメを読み込めませんでした。通信を確かめて、ページを読み込み直してください。
+              アニメを読み込めませんでした。通信を確かめて、もう一度押してください。
             </p>
           )}
           <ol>
