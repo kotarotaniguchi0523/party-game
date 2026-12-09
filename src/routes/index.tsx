@@ -48,6 +48,8 @@ function Home() {
   const pickUpTyped = useEffectEvent(() => {
     const input = codeInput.current;
     if (!input || input.value === code) return;
+    // 打ったのは触ったこと。欄から指を離していても、遊び方のアニメを番号の上に出さない
+    tutorialSeen.skipThisPage();
     input.value = typeCode(input.value);
   });
   // 遊び方のアニメは、初めての訪問で自動で開き、遊び方の「アニメで見る」で開き直せる。事前生成した HTML には出さない

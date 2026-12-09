@@ -333,15 +333,15 @@ class ListenerCount extends EventTarget {
   }
 }
 
+/** 主な指（1本目の指か、マウスの左ボタン）の pointer の知らせに載る値。 */
+export const PRIMARY = { pointerId: 1, isPrimary: true, button: 0 } as const;
+
 /**
  * ブラウザの画面（document と window のイベント）の偽物。`hide`、`show` で画面を隠した、出した知らせ（visibilitychange）を、
  * `tap` で画面のタップ（同じ場所での pointerdown と pointerup）を、`scroll` でスクロール（pointerdown と pointercancel）を、
  * `fire` で window へ好きな知らせ（error、unhandledrejection、online、pagehide）を送る。
  * `withPage` のあいだだけ、globalThis の document と addEventListener に置く。
  */
-/** 主な指（1本目の指か、マウスの左ボタン）の pointer の知らせに載る値。 */
-export const PRIMARY = { pointerId: 1, isPrimary: true, button: 0 } as const;
-
 export class FakePage {
   readonly document = Object.assign(new ListenerCount(), { visibilityState: "visible" });
   readonly window = new ListenerCount();

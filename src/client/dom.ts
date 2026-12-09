@@ -1,4 +1,4 @@
-/** 画面を読む小さな道具。演出、画面の切り替え、経路の移動から使う。 */
+/** 画面を読み、画面のタップを聞く小さな道具。演出、受け皿、画面の切り替え、経路の移動から使う。 */
 
 /** 端末で「動きを減らす」がオンになっている。演出を出さずに結果だけを見せる。 */
 export const prefersReducedMotion = (): boolean => matchMedia("(prefers-reduced-motion: reduce)").matches;

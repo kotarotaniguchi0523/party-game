@@ -55,8 +55,9 @@ export const CoinSpill = memo(function CoinSpill({
     // 画面を隠しているあいだは画面に入らないので、前の演出が隠れて終わっても、戻って受け皿が見えてから注ぐ
     if (!pour || !started || poured) return;
     const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry && entry.intersectionRatio >= 0.5) setPoured(true);
+      // 知らせが遅れると、同じ受け皿の知らせが古い順にいくつか届くので、どれか1つでも半分入っていればよい
+      (entries) => {
+        if (entries.some(({ intersectionRatio }) => intersectionRatio >= 0.5)) setPoured(true);
       },
       // 半分をまたいだ知らせが 0.5 にわずかに届かなくても、もっと入ったときにまた知らせが来るよう、刻みを置く
       { threshold: [0.5, 0.75, 1] },
