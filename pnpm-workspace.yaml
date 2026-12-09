@@ -11,14 +11,16 @@ allowBuilds:
   esbuild: true
   workerd: true
 
+# 公開から 1 日たっていなくても入れる版。版を名指しで書き、1 日たったら消す
+# 2026-12-09: cf CLI 1.0 と Cloudflare の Vite プラグイン 2 に上げるため、それらが引き込む版も足した（12/9 に決めた）
 minimumReleaseAgeExclude:
-  - "@cloudflare/build-output-utils@1.0.0-rc.8"
-  - "@cloudflare/config@1.0.0-rc.7"
-  - "@cloudflare/runtime-types@0.1.38"
-  - "@cloudflare/vite-plugin@2.0.0-rc.9"
-  - "@cloudflare/vitest-plugin@1.10.3"
-  - miniflare@5.20261201.0-beta
-  - valibot@1.6.0
+  - "@cloudflare/build-output-utils@1.0.0"
+  - "@cloudflare/config@1.0.0"
+  - "@cloudflare/runtime-types@1.0.1"
+  - "@cloudflare/vite-plugin@2.0.1"
+  - "@cloudflare/vitest-plugin@1.11.1"
+  - cf@1.0.0
+  - miniflare@5.20261207.1
 
 # 供給網（サプライチェーン）の守り。pnpm の既定と同じ値も、既定が変わっても緩まないようにここに書く
 # 公開から 1 日たっていない版は入れない。ここに書くと、合う版がないときに新しい版へ逃げずに止まる（minimumReleaseAgeStrict）
