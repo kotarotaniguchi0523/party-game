@@ -12,7 +12,7 @@ export const RESCUE_COINS = 100;
 export const DEFAULT_TEAM_COUNT = 3;
 /** ロビーで司会者が増やせる上限と、減らせる下限。 */
 export const MAX_TEAMS = 5;
-const MIN_TEAMS = 2;
+export const MIN_TEAMS = 2;
 export const DEMO_COINS = 1000;
 export const NICKNAME_MAX = 12;
 /** 1つのルームに入れる人数。 */

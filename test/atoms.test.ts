@@ -2939,6 +2939,38 @@ describe("司会者モード", () => {
     expect(alice.store.get(atoms.hostMode)).toBe(false);
   });
 
+  it("オンを送ったまま切れ、つなぎ直した局面でオンになっていなければ、スイッチを戻して知らせる", () => {
+    // Arrange
+    const { bob } = lobbyTerminals();
+    bob.store.set(atoms.setHostMode, true);
+    const sending = bob.store.get(atoms.hostSwitch);
+    bob.drop();
+
+    // Act
+    bob.reconnect();
+
+    // Assert
+    expect(sending).toBe(true);
+    expect(bob.store.get(atoms.hostSwitch)).toBe(false);
+    expect(bob.store.get(atoms.notice)?.text).toBe("司会者モードを切り替えられませんでした");
+  });
+
+  it("代わるのを送ったまま切れても、ルームに届いてオンになっていれば知らせない", () => {
+    // Arrange
+    const { bob } = lobbyTerminals();
+    bob.store.set(atoms.setHostMode, true);
+    bob.flush();
+    bob.store.set(atoms.takeOverHost);
+    bob.drop({ reached: 1 });
+
+    // Act
+    bob.reconnect();
+
+    // Assert
+    expect(bob.store.get(atoms.hostMode)).toBe(true);
+    expect(bob.store.get(atoms.notice)).toBeNull();
+  });
+
   it("ロビーで開いた司会者のシートは、チームを足しても（版が進んでも）開いたまま", () => {
     // Arrange
     const { room, network, alice } = lobbyTerminals();

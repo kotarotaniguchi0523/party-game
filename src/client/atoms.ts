@@ -60,6 +60,8 @@ export const connection = atom<Connection>("connecting");
 export const selectedChip = atom<Chip>(CHIPS[0]);
 /** 送ったが、まだ返事が来ていない操作（trackPending で書き換える）。 */
 export const pendingOps = atomWithReducer<readonly PendingOp[], PendingEvent>([], trackPending);
+/** 司会者モードのオン・オフを送ったのに、つなぎ直した局面でそうならなかったときの知らせ（スイッチは局面のとおりに戻る）。 */
+const HOST_NOT_SWITCHED = "司会者モードを切り替えられませんでした";
 /** 司会者モードのオン・オフ（hostFlow で書き換える）。スイッチに見せる値と、代わるかを聞くかはここから出す。 */
 const hostRequest = atomWithReducer<HostRequest, HostEvent>(HOST_IDLE, hostFlow);
 /**
@@ -562,7 +564,10 @@ function receiveSnapshot(get: Getter, set: Setter, message: Extract<ServerMessag
     if (lost.length > 0) set(returned, (prev) => [...prev, ...lost]);
     set(pendingOps, { type: "lost" });
     set(adminRequest, { type: "settled" });
-    // 司会者モードとチームの変更の返事（host.busy、局面）も失われたかもしれない。つなぎ直した局面で決まるので、待つのをやめる
+    // 司会者モードとチームの変更の返事（host.busy、局面）も失われたかもしれない。つなぎ直した局面で決まるので、待つのをやめる。
+    // 送ったオン・オフにならなかったら（スイッチが戻る）、戻した訳を知らせる
+    const asked = get(hostRequest);
+    if (asked.status === "sending" && asked.on !== (view.hostId === get(myId))) set(notify, HOST_NOT_SWITCHED);
     set(hostRequest, { type: "lost" });
     set(teamRequests, []);
   }

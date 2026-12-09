@@ -1,5 +1,5 @@
 import { useAtomValue, useSetAtom } from "jotai/react";
-import { ViewTransition } from "react";
+import { useId, ViewTransition } from "react";
 import type { CSSProperties, JSX } from "react";
 import { Button, Dialog, DialogTrigger, Heading, Popover, Switch } from "react-aria-components";
 import * as atoms from "../client/atoms";
@@ -124,7 +124,8 @@ function Menu() {
                 {me.nickname}（{myTeam?.name ?? "チームなし"}）
               </p>
             )}
-            <Switch className="switch" isSelected={hostSwitch} isDisabled={!live} onChange={setHostMode}>
+            {/* つながっていないあいだは切り替えない。無効にするとフォーカスが外れるので、読むだけにする */}
+            <Switch className="switch" isSelected={hostSwitch} isReadOnly={!live} onChange={setHostMode}>
               <span className="switch-track" aria-hidden>
                 <span className="switch-thumb" />
               </span>
@@ -148,26 +149,37 @@ function TakeOverDialog() {
   const host = useAtomValue(atoms.host);
   const takeOver = useSetAtom(atoms.takeOverHost);
   const cancel = useSetAtom(atoms.cancelTakeOver);
-  // つながっていないあいだは送れない（ためずに捨てる）ので、確認ダイアログと同じく押せなくする
+  // つながっていないあいだは送れない（ためずに捨てる）ので、確認ダイアログと同じく押しても送らない
   const live = useAtomValue(atoms.live);
+  const description = useId();
   const name = host?.nickname ?? "ほかの人";
   return (
     <CenteredDialog
       role="alertdialog"
+      aria-describedby={description}
       isOpen={busy}
       onOpenChange={(open) => {
         if (!open) cancel();
       }}
     >
       <Heading slot="title">司会者を代わりますか？</Heading>
-      <p>
+      <p id={description}>
         いまは{name}さんが司会者モードです。代わると、{name}さんの司会者モードはオフになります。
       </p>
       <div className="confirm-buttons">
-        <Button className="button plain" onPress={() => cancel()}>
+        {/* 開いたダイアログの「やめる」へフォーカスを移す（ダイアログを開いたのは本人の操作。押し間違いで代わらない） */}
+        {/* oxlint-disable-next-line jsx-a11y/no-autofocus */}
+        <Button className="button plain" autoFocus onPress={() => cancel()}>
           やめる
         </Button>
-        <Button className="button primary" isDisabled={!live} onPress={() => takeOver()}>
+        {/* 無効にするとフォーカスが外れるので、つながっていないことは aria-disabled で知らせ、押しても送らない */}
+        <Button
+          className="button primary"
+          aria-disabled={!live || undefined}
+          onPress={() => {
+            if (live) takeOver();
+          }}
+        >
           代わる
         </Button>
       </div>

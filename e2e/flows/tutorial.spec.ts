@@ -3,8 +3,9 @@
  * スキップや最後の「はじめる」で閉じると、その端末ではもう出ない。トップの遊び方の「アニメで見る」で開き直せる。
  * コマの進み方と止め方の細かいところは Vitest（test/tutorial.test.ts）で確かめるので、ここで見るのは画面の操作と、
  * 端末に置いた印（localStorage）が読み込み直しのあとも効くこと。
- * 端末は「動きを減らす」設定（e2e/playwright.config.ts）なので、作り物の画面はコマの終わりの形で止まって見え、コマは時間で進む。
- * 時間はページの時計（page.clock）で進め、コマの長さだけ実際に待たない。
+ * 端末は「動きを減らす」設定（e2e/playwright.config.ts）なので、作り物の画面はコマの終わりの形で止まって見え、アニメは止めて
+ * 開く（時間では進まない）。時間で進むところは「動きを減らさない」端末で見る。時間はページの時計（page.clock）で進め、
+ * コマの長さだけ実際に待たない。
  */
 import type { Page } from "@playwright/test";
 import { TUTORIAL_SEEN_KEY, TUTORIAL_STEPS } from "../../src/client/tutorial";
@@ -33,19 +34,24 @@ const FIRST_MS = TUTORIAL_STEPS[0]!.ms;
 test.describe("初めての訪問", () => {
   test.use({ tutorialSeen: false });
 
-  test("トップを開くと遊び方のアニメが自動で出て、時間で次のコマへ進む", async ({ page, phone }) => {
+  test("動きを減らす端末では、止めて開き、時間が経っても、次へで進んでも止まったまま", async ({ page, phone }) => {
     // Arrange
     await page.clock.install();
     await phone.home.open();
     const tutorial = tutorialOf(page);
-    await expect(tutorial.dialog).toBeVisible();
     await expect(tutorial.count).toHaveText(`1 / ${STEPS}`);
+    await expect(tutorial.resume).toBeVisible();
 
-    // Act: 最初のコマの長さだけ時計を進める
-    await page.clock.runFor(FIRST_MS);
+    // Act
+    await page.clock.runFor(FIRST_MS * 2);
+    const stayed = await tutorial.count.textContent();
+    await tutorial.next.click();
+    await page.clock.runFor(FIRST_MS * 2);
 
     // Assert
+    expect(stayed).toBe(`1 / ${STEPS}`);
     await expect(tutorial.count).toHaveText(`2 / ${STEPS}`);
+    await expect(tutorial.resume).toBeVisible();
   });
 
   test("スキップで閉じると、読み込み直してももう出ない", async ({ page, phone }) => {
@@ -85,6 +91,25 @@ test.describe("初めての訪問", () => {
 
     // Assert
     await expect(tutorial.dialog).toBeHidden();
+  });
+});
+
+test.describe("初めての訪問（動きを減らさない端末）", () => {
+  test.use({ tutorialSeen: false, contextOptions: { reducedMotion: "no-preference" } });
+
+  test("トップを開くと遊び方のアニメが自動で出て、時間で次のコマへ進む", async ({ page, phone }) => {
+    // Arrange
+    await page.clock.install();
+    await phone.home.open();
+    const tutorial = tutorialOf(page);
+    await expect(tutorial.dialog).toBeVisible();
+    await expect(tutorial.count).toHaveText(`1 / ${STEPS}`);
+
+    // Act: 最初のコマの長さだけ時計を進める
+    await page.clock.runFor(FIRST_MS);
+
+    // Assert
+    await expect(tutorial.count).toHaveText(`2 / ${STEPS}`);
   });
 
   test("戻るで前のコマへ戻り、一時停止のあいだは進まない", async ({ page, phone }) => {

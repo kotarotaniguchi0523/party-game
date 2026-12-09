@@ -36,9 +36,9 @@ for (const width of WIDTHS) {
       await tutorial.getByRole("button", { name: "次へ" }).click();
       await tutorial.getByRole("button", { name: "次へ" }).click();
 
-      // Act: 時間で次のコマへ進まないよう止める（動きを減らす設定なので、コマの終わりの形で止まって見える）
-      await tutorial.getByRole("button", { name: "一時停止" }).click();
+      // Act: 動きを減らす設定なので、止めて開き、次へで進んでも止まったまま（コマの終わりの形で止まって見える）
       await expect(tutorial.getByText(`3 / ${TUTORIAL_STEPS.length}`)).toBeVisible();
+      await expect(tutorial.getByRole("button", { name: "再生" })).toBeVisible();
 
       // Assert: 基準の画像と同じ
       await shoot(phone, `tutorial-bet-${width}`);

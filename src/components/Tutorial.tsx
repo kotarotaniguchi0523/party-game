@@ -1,11 +1,12 @@
 import { Provider, useAtom } from "jotai/react";
 import { useHydrateAtoms } from "jotai/react/utils";
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { CSSProperties, JSX } from "react";
 import { Button, Dialog, Heading, Modal, ModalOverlay, ProgressBar } from "react-aria-components";
 import * as atoms from "../client/tutorial-playback-atoms";
 import { unlockAudio } from "../client/effects/sound";
 import { isEnded, isLastStep, isPaused, remainingMs, TUTORIAL_STEPS } from "../client/tutorial";
+import { useReducedMotion } from "./motion";
 import { TutorialSceneView } from "./TutorialScenes";
 import type { TutorialProps, TutorialScene } from "../client/tutorial";
 import tutorialCss from "../styles/tutorial.css?url";
@@ -62,17 +63,30 @@ function TutorialDialog({ onClose, audible: audibleAtOpen }: TutorialProps): JSX
   const { title, caption } = CAPTIONS[scene];
   /** コマの上で押し始めた（左ボタンか指）。外から押したまま入ってきて離したのや、右クリックでは止めない。 */
   const pressing = useRef(false);
+  // 「動きを減らす」の端末では自動で進めない（止めて開き、次へ・戻るでも止めたまま。「再生」を押せば進める）
+  const reducedMotion = useReducedMotion();
+  const still = useEffectEvent(() => reducedMotion);
+  /**
+   * いまのコマを読み上げるか。自動で進むたびに読み上げると、読んでいる途中に割り込むので、止めているときと、次へ・戻るで
+   * 移ったときだけ読み上げる（時間が来て進んだら、また読み上げない）。
+   */
+  const [stepped, setStepped] = useState(false);
 
   // 頭から測り直す。初めの描画は、見た目（tutorial.css）を読み終えるまで画面に出ないので、出たときを始まりにする
   useEffect(() => {
-    dispatch({ type: "go", step: 0, now: performance.now() });
+    const now = performance.now();
+    dispatch({ type: "go", step: 0, now });
+    if (still()) dispatch({ type: "hold", hold: "user", now });
   }, [dispatch]);
 
   // いまのコマの残り時間が来たら次へ。止めたり、コマを移ったりしたら測り直す。最後のコマは見せ終えたらそのまま
   useEffect(() => {
     if (isPaused(playback) || isEnded(playback)) return;
     const ms = remainingMs(playback, performance.now());
-    const timer = setTimeout(() => dispatch({ type: "elapse", step: playback.step, now: performance.now() }), ms);
+    const timer = setTimeout(() => {
+      setStepped(false);
+      dispatch({ type: "elapse", step: playback.step, now: performance.now() });
+    }, ms);
     return () => clearTimeout(timer);
   }, [playback, dispatch]);
 
@@ -83,7 +97,11 @@ function TutorialDialog({ onClose, audible: audibleAtOpen }: TutorialProps): JSX
   };
   const go = (to: number) => {
     pressed();
-    dispatch({ type: "go", step: to, now: performance.now() });
+    setStepped(true);
+    const now = performance.now();
+    dispatch({ type: "go", step: to, now });
+    // 飛ぶと止めるボタンの止め方は外れるので、「動きを減らす」の端末で止めていたら止め直す
+    if (reducedMotion && paused) dispatch({ type: "hold", hold: "user", now });
   };
   const hover = (type: "hold" | "release") => dispatch({ type, hold: "hover", now: performance.now() });
   /** 一時停止・再生のボタンと、コマのタップ。止まっていれば（マウスが乗っているからでも）動かし、動いていれば止める。 */
@@ -157,7 +175,7 @@ function TutorialDialog({ onClose, audible: audibleAtOpen }: TutorialProps): JSX
             >
               <TutorialSceneView key={run} scene={scene} ms={sceneMs} audible={audible} paused={paused} />
             </div>
-            <div className="tut-caption" aria-live="polite" aria-atomic>
+            <div className="tut-caption" aria-live={paused || ended || stepped ? "polite" : "off"} aria-atomic>
               <p className="tut-count">
                 {step + 1} / {TUTORIAL_STEPS.length}
               </p>

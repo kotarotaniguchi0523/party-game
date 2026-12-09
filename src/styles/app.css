@@ -3274,6 +3274,15 @@ button {
   transform: translateX(22px);
 }
 
+/* つながっていないあいだ（切り替えられない。フォーカスを残すため、無効にせず読むだけにする） */
+.switch[data-readonly] {
+  cursor: not-allowed;
+}
+
+.switch[data-readonly] .switch-track {
+  opacity: 0.4;
+}
+
 /* ---- 画面の切り替え（View Transitions） ---- */
 
 /*

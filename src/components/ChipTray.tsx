@@ -1,4 +1,5 @@
 import { useAtomValue, useSetAtom } from "jotai/react";
+import { useId } from "react";
 import type { JSX } from "react";
 import { Button, ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import * as atoms from "../client/atoms";
@@ -15,13 +16,18 @@ export function ChipTray({ undoable }: { undoable: boolean }): JSX.Element {
   const lastChip = useAtomValue(atoms.lastChip);
   const undo = useSetAtom(atoms.undoLast);
   const teamless = useAtomValue(atoms.teamless);
+  // チップの並びの説明（賭けられないわけか、手持ち）と、手持ちより大きくて使えないチップのわけ。読み上げにつなぐ
+  const info = useId();
+  const short = useId();
   return (
     <footer className="tray">
       {/* チームのない人（司会だけ）には賭けた額も手持ちもないので、代わりに賭けられないわけを出す */}
       {teamless ? (
-        <p className="tray-info">チームに入っていないので、賭けはできません</p>
+        <p className="tray-info" id={info}>
+          チームに入っていないので、賭けはできません
+        </p>
       ) : (
-        <p className="tray-info">
+        <p className="tray-info" id={info}>
           <span>
             このラウンドで賭けた額 <strong>{formatCoins(stake)}</strong>
           </span>
@@ -34,6 +40,7 @@ export function ChipTray({ undoable }: { undoable: boolean }): JSX.Element {
         <ToggleButtonGroup
           className="chips"
           aria-label="チップ"
+          aria-describedby={info}
           selectionMode="single"
           disallowEmptySelection
           selectedKeys={[selected]}
@@ -48,11 +55,16 @@ export function ChipTray({ undoable }: { undoable: boolean }): JSX.Element {
               id={amount}
               className={`chip chip-face chip-${amount}`}
               isDisabled={teamless || amount > spendable}
+              aria-describedby={!teamless && amount > spendable ? short : undefined}
             >
               {amount}
             </ToggleButton>
           ))}
         </ToggleButtonGroup>
+        {/* 見た目はチップの薄さで分かるので、わけは読み上げにだけ出す（hidden でも説明には使われる） */}
+        <span id={short} hidden>
+          手持ちが足りません
+        </span>
         {/* 最後の1枚を外すと外すチップがなくなる。そこで無効にするとフォーカスが外れるので、aria-disabled で知らせる
             （押しても undoLast が何もしない） */}
         <Button

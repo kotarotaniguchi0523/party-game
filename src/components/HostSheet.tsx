@@ -1,5 +1,5 @@
 import { useAtom, useAtomValue, useSetAtom } from "jotai/react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { JSX, ReactNode } from "react";
 import {
   Button,
@@ -15,7 +15,7 @@ import {
 import * as atoms from "../client/atoms";
 import type { Dataset } from "../shared/dataset";
 import type { AdminAction } from "../shared/protocol";
-import { MAX_TEAMS, songsLeft } from "../shared/rules";
+import { MAX_TEAMS, MIN_TEAMS, songsLeft } from "../shared/rules";
 import { SettingsFields } from "./SettingsFields";
 
 /**
@@ -49,6 +49,8 @@ type ActProps = {
   action: AdminAction;
   tone?: "primary" | "danger";
   isDisabled?: boolean;
+  /** 押せない（isDisabled）わけ。押せないあいだ、ボタンの説明として読み上げる。 */
+  reason?: string;
   children: ReactNode;
 };
 
@@ -56,30 +58,44 @@ type ActProps = {
  * 司会者の操作のボタン。押したボタンが、押した結果（返事待ち、チームの上限）で無効になるとフォーカスが外れるので、
  * 無効にするのはつながっていないときだけにする。返事待ちは isPending、押せないときは aria-disabled で知らせ、押しても何もしない。
  */
-function Act({ action, tone, isDisabled, children }: ActProps) {
+function Act({ action, tone, isDisabled, reason, children }: ActProps) {
   const live = useAtomValue(atoms.live);
   const busy = useAtomValue(atoms.adminBusy);
   const request = useSetAtom(atoms.requestAdmin);
+  const why = useId();
+  const explained = isDisabled && reason !== undefined;
   return (
-    <Button
-      className={`button ${tone ?? "plain"}`}
-      isDisabled={!live}
-      isPending={busy}
-      aria-disabled={isDisabled || undefined}
-      onPress={() => {
-        if (!isDisabled) request(action);
-      }}
-    >
-      {children}
-    </Button>
+    <>
+      <Button
+        className={`button ${tone ?? "plain"}`}
+        isDisabled={!live}
+        isPending={busy}
+        aria-disabled={isDisabled || undefined}
+        aria-describedby={explained ? why : undefined}
+        onPress={() => {
+          if (!isDisabled) request(action);
+        }}
+      >
+        {children}
+      </Button>
+      {/* 見た目はボタンの薄さで分かるので、わけは読み上げにだけ出す（hidden でも説明には使われる） */}
+      {explained && (
+        <span id={why} hidden>
+          {reason}
+        </span>
+      )}
+    </>
   );
 }
+
+/** チームに入っている人がいないので、ゲームを始められない。 */
+const NO_MEMBERS = "チームに入っている人がいないので、まだ始められません";
 
 // デモ中にも出すもの（ロビーのチーム追加、開示の取り消し）
 function AddTeam() {
   const teamCount = useAtomValue(atoms.teamIds).length;
   return (
-    <Act action={{ kind: "addTeam" }} isDisabled={teamCount >= MAX_TEAMS}>
+    <Act action={{ kind: "addTeam" }} isDisabled={teamCount >= MAX_TEAMS} reason={`チームは${MAX_TEAMS}つまでです`}>
       チームを追加
     </Act>
   );
@@ -88,8 +104,13 @@ function AddTeam() {
 /** 最後のチームを外す。誰もいないチームだけ（入っている人がいれば、先にチームを変えてもらう）。 */
 function RemoveTeam() {
   const removable = useAtomValue(atoms.canRemoveTeam);
+  const teamCount = useAtomValue(atoms.teamIds).length;
+  const reason =
+    teamCount <= MIN_TEAMS
+      ? `チームは${MIN_TEAMS}つより減らせません`
+      : "最後のチームに人がいるので減らせません。先にチームを変えてもらってください";
   return (
-    <Act action={{ kind: "removeTeam" }} isDisabled={!removable}>
+    <Act action={{ kind: "removeTeam" }} isDisabled={!removable} reason={reason}>
       チームを減らす
     </Act>
   );
@@ -117,7 +138,7 @@ function PracticeActions({ revealed }: { revealed: boolean }) {
       )}
       {phase === "lobby" && (
         <>
-          <Act action={{ kind: "startGame" }} isDisabled={noMembers}>
+          <Act action={{ kind: "startGame" }} isDisabled={noMembers} reason={NO_MEMBERS}>
             デモを終了して開始
           </Act>
           <AddTeam />
@@ -157,7 +178,7 @@ function HostActions() {
             <RemoveTeam />
           </div>
           <Act action={{ kind: "demoStart" }}>デモ（ルール説明）</Act>
-          <Act action={{ kind: "startGame" }} tone="primary" isDisabled={noMembers}>
+          <Act action={{ kind: "startGame" }} tone="primary" isDisabled={noMembers} reason={NO_MEMBERS}>
             ゲームを開始
           </Act>
         </div>
@@ -299,7 +320,7 @@ function Songs({ dataset, kind, label }: { dataset: Dataset; kind: "showTitle" |
           </Radio>
         ))}
       </RadioGroup>
-      <Act action={{ kind, songId: songId ?? "" }} tone="primary" isDisabled={noSong}>
+      <Act action={{ kind, songId: songId ?? "" }} tone="primary" isDisabled={noSong} reason="曲を選んでください">
         {label}
       </Act>
     </>
