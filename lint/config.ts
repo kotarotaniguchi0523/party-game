@@ -1,6 +1,6 @@
 /**
- * lint の設定（oxlint）。vite.config.ts の lint に渡す。緩める変更は lint/config-lock.json と突き合わせて止め、
- * 人の承認（lint/approvals.ts の config）がいる（test/meta/config-lock.test.ts）。
+ * lint の設定（oxlint）。vite.config.ts の lint に渡す。緩める変更は lint/config-lock.json と突き合わせて止める
+ * （test/meta/config-lock.test.ts）。
  */
 import type { ViteUserConfig } from "vite-plus";
 import { ATOM_IMPORTS, CONFUSING_GLOBALS, NO_DURABLE, TEST_TOOLS } from "./messages.ts";
@@ -26,7 +26,7 @@ export const lint: NonNullable<ViteUserConfig["lint"]> = {
     "node",
     "jsdoc",
   ],
-  // lint/party.ts はこのリポジトリだけの規則（端末の状態、lint を外すときの承認など）
+  // lint/party.ts はこのリポジトリだけの規則（端末の状態、lint を外さないことなど）
   jsPlugins: ["@tanstack/eslint-plugin-router", "./lint/party.ts"],
   categories: {
     correctness: "error",
@@ -46,7 +46,7 @@ export const lint: NonNullable<ViteUserConfig["lint"]> = {
     "@tanstack/router/route-param-names": "error",
     "@tanstack/router/no-unselected-router-state": "error",
 
-    // lint を外す行は lint/approvals.ts で人が承認したものだけ。承認を待つ行は知らせだけ出し、main へのプッシュで止める
+    // lint を外す行は lint/allowed-disables.ts の1行だけ。disable-pending は何も知らせない（鍵が名前を持つので残す）
     "party/no-disable": "error",
     "party/disable-pending": "warn",
 

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-決まりは `vp check`、`vp test`、CI、`.claude/settings.json` のフックが止め、止めたときの文が直し方を言う。ここには機械で確かめられない判断だけを書く。lint を外すときは、外す行に `-- 理由` を書き、`lint/approvals.ts` に approvedBy と approvedAt を null にした行を足して人に頼む（承認は人が書く）。人向けの手順は `README.md` から辿る。
+決まりは `vp check`、`vp test`、CI、`.claude/settings.json` のフックが止め、止めたときの文が直し方を言う。ここには機械で確かめられない判断だけを書く。人向けの手順は `README.md` から辿る。
 
 - 判断: 要件（`docs/requirements.md`）と食い違ったら、要件に合わせる。
 - 判断: お金がかかる操作をしない（ダッシュボードの支払いや有料プランは機械から見えない）。

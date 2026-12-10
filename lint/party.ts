@@ -2,8 +2,7 @@
  * このリポジトリだけの lint の規則（oxlint の jsPlugins で読む）。文はどれも lint/say.ts の形
  * （[ID] 何が違反か。なぜ: …。代わりに: …）で、消した文書の代わりにエージェントが読む。
  */
-import { disables } from "./approvals.ts";
-import type { DisableApproval } from "./approvals.ts";
+import { ALLOWED_DISABLES } from "./allowed-disables.ts";
 import { say } from "./say.ts";
 
 type Node = { type: string; parent?: Node; [key: string]: unknown };
@@ -279,17 +278,17 @@ export function disabledRules(comment: string): string[] | undefined {
   return names.length === 0 ? ["*"] : names;
 }
 
-type Found = { line: number; rule: string; entry: DisableApproval | undefined };
-
-/** ファイルの中の外す行を、lint/approvals.ts の disables と1つずつ組にする。 */
-function matchDisables(context: Context): { here: string; found: Found[] } {
+/** ファイルの中の外す行のうち、lint/allowed-disables.ts にないもの。 */
+function forbiddenDisables(context: Context): { here: string; found: { line: number; rule: string }[] } {
   const here = relative(context);
-  const left = disables.filter((entry) => entry.file === here);
+  const left = ALLOWED_DISABLES.filter((entry) => entry.file === here);
   const found = context.sourceCode.getAllComments().flatMap((comment) => {
     const { line } = comment.loc.start;
-    return (disabledRules(comment.value) ?? []).map((name) => {
+    return (disabledRules(comment.value) ?? []).flatMap((name) => {
       const index = left.findIndex((entry) => entry.rule === name);
-      return { line, rule: name, entry: index === -1 ? undefined : left.splice(index, 1)[0] };
+      if (index === -1) return [{ line, rule: name }];
+      left.splice(index, 1);
+      return [];
     });
   });
   return { here, found };
@@ -297,39 +296,25 @@ function matchDisables(context: Context): { here: string; found: Found[] } {
 
 const at = (line: number) => ({ start: { line, column: 0 }, end: { line, column: 1 } });
 
-const noDisable = rule("lint を外すのは人が承認したときだけ", (context) => ({
+const noDisable = rule("lint を外さない", (context) => ({
   Program() {
-    const { here, found } = matchDisables(context);
-    for (const { line, rule: name } of found.filter(({ entry }) => entry === undefined)) {
+    const { here, found } = forbiddenDisables(context);
+    for (const { line, rule: name } of found) {
       context.report({
         loc: at(line),
         message: say(
           "meta/no-disable",
-          `${here}:${line} で ${name === "*" ? "全部の規則" : name} を外した（lint/approvals.ts に行がない）`,
-          "外した決まりはそこから誰も確かめない。lint を外すかどうかは人が決める",
-          "コードを直して規則に合わせる。どうしても外すなら lint/approvals.ts の disables に file、rule、reason を書き、approvedBy と approvedAt を null にして人に承認を頼む",
+          `${here}:${line} で ${name === "*" ? "全部の規則" : name} を外した`,
+          "外した決まりはそこから誰も確かめない",
+          "コードを直して規則に合わせる（型や API の形を変えて、違う書き方ができないようにする）。どうしても直せなければ、外さずに訳と案を人に知らせる",
         ),
       });
     }
   },
 }));
 
-const disablePending = rule("承認を待っている lint の外し方", (context) => ({
-  Program() {
-    const { here, found } = matchDisables(context);
-    for (const { line, rule: name, entry } of found.filter((each) => each.entry?.approvedBy === null)) {
-      context.report({
-        loc: at(line),
-        message: say(
-          "meta/disable-pending",
-          `${here}:${line} の ${name} の外し方は人の承認を待っている（理由: ${entry?.reason ?? ""}）`,
-          "承認のないまま main に入れない（main へのプッシュのフックが落ちる）",
-          "コードを直して外す行を消すか、人に lint/approvals.ts の approvedBy と approvedAt を書いてもらう",
-        ),
-      });
-    }
-  },
-}));
+/** 何も知らせない。lint の設定の鍵（lint/config-lock.json）がこの名前を持つので残す（名前を消すと鍵を作り直すことになる）。 */
+const disablePending = rule("（使っていない）", () => ({}));
 
 const plugin = {
   meta: { name: "party" },

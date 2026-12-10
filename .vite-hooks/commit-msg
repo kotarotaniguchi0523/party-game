@@ -1,2 +1,2 @@
-# エージェントのコミット（Co-Authored-By: Claude）が lint の承認や lint/config-lock.json を書き換えていないかを見る（CI では流さない）
-node scripts/check-approvals.ts commit "$1"
+# エージェントのコミット（Co-Authored-By: Claude）が lint/config-lock.json と lint/allowed-disables.ts を変えていないかを見る（CI では流さない）
+node scripts/check-lint-guard.ts commit "$1"

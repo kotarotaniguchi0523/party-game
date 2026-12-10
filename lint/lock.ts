@@ -1,10 +1,10 @@
 /**
  * lint の設定を lint/config-lock.json と比べ、緩めた所を挙げる（test/meta/config-lock.test.ts、scripts/lint-lock.ts）。
  * 強めた所（規則を足す、重くする、禁じる一覧に足す、プラグインを足す）は挙げない。向きの分からない変更（規則の設定の数を変えるなど）は
- * 緩めたものとして挙げ、人に決めてもらう。
+ * 緩めたものとして挙げる。
  */
 
-/** 緩めた1か所。key は lint/approvals.ts の config の change に書く名前。 */
+/** 緩めた1か所。 */
 export type Loosening = { key: string; detail: string };
 
 type Json = null | boolean | number | string | Json[] | JsonObject;
@@ -295,11 +295,6 @@ export function loosenings(locked: Config, current: Config): Loosening[] {
     ...compareCategories(locked.categories, current.categories),
     ...others,
   ];
-}
-
-/** 緩めた所を、人が承認した config の行（change が key を含む）で覆えるか。 */
-export function uncovered(found: readonly Loosening[], approved: readonly { change: string }[]): Loosening[] {
-  return found.filter((each) => !approved.some((entry) => entry.change.includes(each.key)));
 }
 
 /** 規則の設定に書いた文（message と、禁じる一覧の文）。lint の文の形を確かめるテスト（test/meta/messages.test.ts）が読む。 */

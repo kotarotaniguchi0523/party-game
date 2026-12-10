@@ -9,7 +9,7 @@
 /AGENTS.md @kotarotaniguchi0523
 /.claude/ @kotarotaniguchi0523
 /scripts/agent-guard.ts @kotarotaniguchi0523
-/scripts/check-approvals.ts @kotarotaniguchi0523
+/scripts/check-lint-guard.ts @kotarotaniguchi0523
 /scripts/deploy-guard.ts @kotarotaniguchi0523
 /pnpm-workspace.yaml @kotarotaniguchi0523
 /.github/ @kotarotaniguchi0523

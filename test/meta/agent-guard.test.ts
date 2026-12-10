@@ -25,7 +25,7 @@ describe("エージェントのフック: コマンド", () => {
     ["node scripts/lint-lock.ts", "meta/lint-config-lock"],
     ["pnpm lint-lock", "meta/lint-config-lock"],
     ["echo {} > lint/config-lock.json", "meta/lint-config-lock"],
-    ["sed -i 's/approvedBy: null/approvedBy: \"me\"/' lint/approvals.ts", "meta/approval-by-agent"],
+    ["sed -i 's/a/b/' lint/allowed-disables.ts", "meta/no-disable"],
     [`sed -i '1i // ${OFF} no-console' src/x.ts`, "meta/no-disable"],
     ["curl -X POST https://api.cloudflare.com/client/v4/accounts", "ops/config-as-code"],
     ["pnpm -s deploy:staging", "ops/staging-on-request"],
@@ -123,51 +123,42 @@ describe("エージェントのフック: 編集", () => {
     expect(idOf(verdict)).toBe("meta/lint-config-lock");
   });
 
-  it("承認を書く編集は止め、頼む行を足す編集は通す", () => {
+  it("lint/allowed-disables.ts に行を足す編集は止め、行を消す編集は通す", () => {
     // Arrange
-    const before = "export const config = [];\n  approvedBy: string | null;\n";
-    const request = `${before}{ change: "x", reason: "y", approvedBy: null, approvedAt: null }\n`;
-    const approve = request.replace("approvedBy: null", 'approvedBy: "taniguchi"');
+    const head =
+      "export type AllowedDisable = { file: string; rule: string; reason: string };\nexport const ALLOWED_DISABLES = [\n";
+    const one = '  { file: "lint/party.ts", rule: "import/no-default-export", reason: "x" },\n';
+    const two = '  { file: "src/a.ts", rule: "eslint/no-console", reason: "y" },\n';
+    const before = `${head}${one}];\n`;
 
     // Act
-    const requested = checkEdit("lint/approvals.ts", before, request);
-    const approved = checkEdit("lint/approvals.ts", request, approve);
+    const added = checkEdit("lint/allowed-disables.ts", before, `${head}${one}${two}];\n`);
+    const changed = checkEdit(
+      "lint/allowed-disables.ts",
+      before,
+      `${head}${one.replace("lint/party.ts", "src/a.ts")}];\n`,
+    );
+    const removed = checkEdit("lint/allowed-disables.ts", before, `${head}];\n`);
 
     // Assert
-    expect(requested).toBeUndefined();
-    expect(idOf(approved)).toBe("meta/approval-by-agent");
+    expect(idOf(added)).toBe("meta/no-disable");
+    expect(idOf(changed)).toBe("meta/no-disable");
+    expect(removed).toBeUndefined();
   });
 
-  it.for([
-    ['"approvedBy": "kotaro"', "キーを引用符で囲む"],
-    ['approvedBy: null ?? "kotaro"', "null から始まる式"],
-    ["approvedAt: `2026-12-10`", "テンプレート文字列"],
-  ] satisfies [string, string][])("承認を書く編集は、書き方を変えても止める（%s、%s）", ([written]) => {
+  it("lint/allowed-disables.ts に、組として読めない書き方で行を足す編集も止める", () => {
     // Arrange
-    const request =
-      'export const config = [\n  { change: "x", reason: "y", approvedBy: null, approvedAt: null },\n];\n';
-    const approve = request.replace(/approved(?:By|At): null/u, written);
+    const before = 'export const ALLOWED_DISABLES = [\n  { file: "lint/party.ts", rule: "r", reason: "x" },\n];\n';
+    const after = before.replace("];", '  { file: FILE, rule: RULE, reason: "y" },\n];');
 
     // Act
-    const verdict = checkEdit("lint/approvals.ts", request, approve);
+    const verdict = checkEdit("lint/allowed-disables.ts", before, after);
 
     // Assert
-    expect(idOf(verdict)).toBe("meta/approval-by-agent");
+    expect(idOf(verdict)).toBe("meta/no-disable");
   });
 
-  it("頼む行の null の後ろに書き添えがあっても、承認とは読まない", () => {
-    // Arrange
-    const before = "export const config = [];\n";
-    const request = `${before}{ change: "x", reason: "y", approvedBy: null, // 人が書く\n approvedAt: null }\n`;
-
-    // Act
-    const verdict = checkEdit("lint/approvals.ts", before, request);
-
-    // Assert
-    expect(verdict).toBeUndefined();
-  });
-
-  it("複数行のコメントの外す行も、承認の行がなければ止める", () => {
+  it("複数行のコメントの外す行も止める", () => {
     // Arrange
     const plain = "export const a = 1;\n";
     const block = `/* ${["oxlint", "disable"].join("-")} eslint/no-console -- 理由\n   続きの行 */\nconsole.log(1);\n`;
@@ -179,7 +170,7 @@ describe("エージェントのフック: 編集", () => {
     expect(idOf(verdict)).toBe("meta/no-disable");
   });
 
-  it("承認の行のない外す行を足す編集は止め、もとからある外す行はそのまま通す", () => {
+  it("外す行を足す編集は止め、もとからある外す行はそのまま通す", () => {
     // Arrange
     const plain = "export const a = 1;\n";
     const disabled = `// ${OFF} eslint/no-console\nconsole.log(1);\n`;

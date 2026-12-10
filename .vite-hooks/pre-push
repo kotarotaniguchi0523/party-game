@@ -1,14 +1,12 @@
 # プッシュの前に、テストと、送る範囲の差分の壊し方（mutator）を流す。
 # Git は送る枝ごとに「手元の名前 手元のコミット リモートの名前 リモートのコミット」を標準入力に渡す
 base=""
-targets=""
 while read -r _ref local_sha remote_ref remote_sha; do
   case "$local_sha" in
     # 枝を消すだけのプッシュは見ない
     *[!0]*) ;;
     *) continue ;;
   esac
-  targets="$targets $remote_ref"
   case "$remote_sha" in
     *[!0]*) base=$remote_sha ;;
     # 新しい枝は main からの差分を見る
@@ -19,8 +17,8 @@ done
 # リモートの先頭が手元にない（取ってきていない）ときも main から見る
 git cat-file -e "$base^{commit}" 2>/dev/null || base=main
 
-# lint の承認。承認待ちが残ったまま main へは送らない。エージェントのコミットが承認を書いていたら止める
-node scripts/check-approvals.ts push "$base" $targets
+# エージェントのコミットが lint の鍵や外してよい行を変えていたら止める
+node scripts/check-lint-guard.ts push "$base"
 # 要件（docs/requirements.md）を変えたら、冒頭の注記に決めた日と人の行がいる
 node scripts/check-requirements-note.ts "$base"
 

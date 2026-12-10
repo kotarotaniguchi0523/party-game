@@ -13,7 +13,7 @@ const SHAPE = /^\[[a-z]+\/[a-z0-9-]+\] [^\n]+。なぜ: [^\n]+。代わりに: [
 const SOURCES = repoFiles().filter(
   (file) =>
     /^lint\/[^/]+\.ts$/u.test(file) ||
-    ["scripts/agent-guard.ts", "scripts/check-approvals.ts", "test/repo-rules.test.ts"].includes(file) ||
+    ["scripts/agent-guard.ts", "scripts/check-lint-guard.ts", "test/repo-rules.test.ts"].includes(file) ||
     /^test\/meta\/[^/]+\.ts$/u.test(file),
 );
 const read = readText;

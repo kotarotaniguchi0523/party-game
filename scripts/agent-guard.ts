@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { disables } from "../lint/approvals.ts";
+import { ALLOWED_DISABLES } from "../lint/allowed-disables.ts";
 import { directivesIn } from "../lint/directives.ts";
 import { say } from "../lint/say.ts";
 
@@ -23,7 +23,7 @@ export type HookInput = {
 /** 止める訳（say の形の文）。止めなければ undefined。 */
 type Verdict = string | undefined;
 
-const APPROVALS = "lint/approvals.ts";
+const ALLOWED = "lint/allowed-disables.ts";
 const LOCK = "lint/config-lock.json";
 /** 書き換える操作（読むだけのコマンドは止めない）。リダイレクト（>）は redirects で、書く先を見て決める。 */
 const WRITES =
@@ -257,24 +257,24 @@ function checkGuardedFiles(command: string): Verdict {
     return say(
       "meta/lint-config-lock",
       `${LOCK} を書き換えようとした`,
-      "鍵は lint の設定の承認された形で、作り直すのは人だけ",
-      "lint の設定を直す。緩めるなら lint/approvals.ts の config に頼む行（approvedBy と approvedAt は null）を足す",
+      "鍵を変えれば lint の設定を黙って緩められる",
+      "lint の設定を緩めずに、コードを直して規則に合わせる",
     );
   }
-  if (/approved(?:By|At)/u.test(command) && writes(command, APPROVALS)) {
+  if (writes(command, ALLOWED)) {
     return say(
-      "meta/approval-by-agent",
-      `${APPROVALS} の承認をコマンドで書き換えようとした`,
-      "承認は人のもの",
-      "頼む行は approvedBy と approvedAt を null にして、ファイルを編集して足す",
+      "meta/no-disable",
+      `${ALLOWED} をコマンドで書き換えようとした`,
+      "外してよい行を足せば lint を黙って外せる",
+      "コードを直して規則に合わせる。行を消すだけなら、ファイルを編集して消す",
     );
   }
   if (/(?:oxlint|eslint)-disable/u.test(command) && writes(command)) {
     return say(
       "meta/no-disable",
       "コマンドで lint を外す行を書こうとした",
-      "外す行は人が承認する",
-      "コードを直す。どうしても外すなら lint/approvals.ts に頼む行を足してから、ファイルを編集して外す行を書く",
+      "外した決まりはそこから誰も確かめない",
+      "コードを直して規則に合わせる（型や API の形を変えて、違う書き方ができないようにする）。どうしても直せなければ、外さずに訳と案を人に知らせる",
     );
   }
   return undefined;
@@ -325,16 +325,14 @@ export function editedText(tool: string, input: Record<string, unknown>, before:
   return text;
 }
 
-/** 承認を書いた値（ちょうど null でないもの。キーを引用符で囲んでも、値を式にしても拾う）。型の宣言（string | null）は除く。 */
-function approvalValues(text: string): string[] {
-  return [...text.matchAll(/["'`]?(?<key>approved(?:By|At))["'`]?\s*:\s*(?<value>[^,\n}]*)/gu)].flatMap((match) => {
-    const value = (match.groups?.value ?? "")
-      .replace(/\/\/.*$/u, "")
-      .replace(/;\s*$/u, "")
-      .trim();
-    if (value === "null" || /^(?:string\s*\|\s*null|null\s*\|\s*string)$/u.test(value)) return [];
-    return [`${match.groups?.key ?? ""}: ${value}`];
-  });
+/** file: の数（型の宣言の file: string は数えない）。 */
+const fileKeys = (text: string) => text.match(/\bfile\s*:(?!\s*string\b)/gu)?.length ?? 0;
+
+/** lint/allowed-disables.ts の文字から拾える行（file と rule の組）。 */
+function allowedPairs(text: string): string[] {
+  return [...text.matchAll(/file:\s*["'`](?<file>[^"'`]*)["'`]\s*,\s*rule:\s*["'`](?<rule>[^"'`]*)["'`]/gu)].map(
+    (match) => `${match.groups?.file ?? ""} ${match.groups?.rule ?? ""}`,
+  );
 }
 
 /** 規則ごとの外す行の数。 */
@@ -349,30 +347,32 @@ export function checkEdit(file: string, before: string, after: string): Verdict 
     return say(
       "meta/lint-config-lock",
       `${LOCK} を編集しようとした`,
-      "鍵は lint の設定の承認された形で、作り直すのは人だけ",
-      "lint の設定を直す。緩めるなら lint/approvals.ts の config に頼む行（approvedBy と approvedAt は null）を足す",
+      "鍵を変えれば lint の設定を黙って緩められる",
+      "lint の設定を緩めずに、コードを直して規則に合わせる",
     );
   }
-  if (file === APPROVALS) {
-    const left = approvalValues(before);
-    const added = approvalValues(after).filter((value) => {
-      const at = left.indexOf(value);
+  if (file === ALLOWED) {
+    const left = allowedPairs(before);
+    const pairs = allowedPairs(after);
+    const added = pairs.filter((pair) => {
+      const at = left.indexOf(pair);
       if (at === -1) return true;
       left.splice(at, 1);
       return false;
     });
-    if (added.length > 0) {
+    // 組として読めない書き方（変数など）で足すと、file: の数が組の数より多くなる
+    if (added.length > 0 || fileKeys(after) > pairs.length || fileKeys(after) > fileKeys(before)) {
       return say(
-        "meta/approval-by-agent",
-        `${APPROVALS} に承認を書こうとした（${added.join("、")}）`,
-        "承認は人のもの。エージェントは頼む行だけを足せる",
-        "approvedBy と approvedAt を null にした行を足し、人に承認を頼む",
+        "meta/no-disable",
+        `${ALLOWED} に lint を外してよい行を足そうとした${added.length > 0 ? `（${added.join("、")}）` : ""}`,
+        "外した決まりはそこから誰も確かめない",
+        "コードを直して規則に合わせる。どうしても直せなければ、外さずに訳と案を人に知らせる",
       );
     }
   }
   const was = countRules(before);
   const allowed = new Map<string, number>();
-  for (const entry of disables.filter((each) => each.file === file)) {
+  for (const entry of ALLOWED_DISABLES.filter((each) => each.file === file)) {
     allowed.set(entry.rule, (allowed.get(entry.rule) ?? 0) + 1);
   }
   const uncovered = [...countRules(after)]
@@ -381,9 +381,9 @@ export function checkEdit(file: string, before: string, after: string): Verdict 
   if (uncovered.length > 0) {
     return say(
       "meta/no-disable",
-      `${file} で ${uncovered.join("、")} を外す行を足そうとした（lint/approvals.ts に行がない）`,
-      "外した決まりはそこから誰も確かめない。lint を外すかどうかは人が決める",
-      "コードを直す。どうしても外すなら、先に lint/approvals.ts の disables に file、rule、reason を書き（approvedBy と approvedAt は null）、それから外す行を書く",
+      `${file} で ${uncovered.join("、")} を外す行を足そうとした`,
+      "外した決まりはそこから誰も確かめない",
+      "コードを直して規則に合わせる（型や API の形を変えて、違う書き方ができないようにする）。どうしても直せなければ、外さずに訳と案を人に知らせる",
     );
   }
   return undefined;

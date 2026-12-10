@@ -1,6 +1,6 @@
 /**
  * lint の設定の鍵（lint/config-lock.json）を、いまの設定（lint/config.ts）から作り直す。人が流す（エージェントのフックは止める）。
- * 緩めた変更を lint/approvals.ts の config で承認したあとか、強めた変更を入れたあとに流す:
+ * 強めた変更を入れたあとに流す（緩めた設定では鍵を作り直さない）:
  *   pnpm lint-lock
  */
 import { spawnSync } from "node:child_process";
