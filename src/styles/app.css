@@ -732,9 +732,13 @@ button {
   gap: 8px;
 }
 
-.segments {
+/* 札や歌唱中の操作は1行に等分で並べる（360px の幅で、補正の4つと、下の3つが収まる） */
+.segments,
+.sync-steps,
+.sync-row {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
   gap: 8px;
 }
 
@@ -1324,6 +1328,42 @@ button {
   cursor: not-allowed;
 }
 
+/* ---- 歌唱中の司会者の操作（S5。チップの列の代わりに、同じ帯に出す） ---- */
+
+.sing-controls {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+}
+
+/* 帯の子は左右の余白が auto なので、幅を決めないと中身の幅に縮む */
+.sing-controls > * {
+  width: 100%;
+}
+
+.sing-controls .tray-info {
+  align-items: baseline;
+  margin-bottom: 0;
+}
+
+.sing-controls .button {
+  min-width: 0;
+  padding: 0 4px;
+  font-size: 14px;
+}
+
+.sync-steps .button {
+  min-height: 52px;
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sing-controls .button[data-selected] {
+  border-color: var(--gold);
+  background: color-mix(in srgb, var(--gold) 25%, transparent);
+  color: var(--gold-light);
+}
+
 /* ---- S4 盤面 ---- */
 
 .song {
@@ -1518,6 +1558,11 @@ button {
   text-align: center;
 }
 
+/* 4文字より長いワードは、文字数（--chars）で割って1行に収める */
+.card[data-long] .card-word {
+  font-size: clamp(10px, min(4.3vw, 96cqw / var(--chars)), 19px);
+}
+
 /* オッズは金の縁の小札に、月桂樹の小枝を両脇に添える。札の地の色がカードの熱さ */
 .card-odds {
   --sprig-w: 8px;
@@ -1693,6 +1738,241 @@ button {
   to {
     opacity: 0;
     transform: translateY(-18px) scale(0.4);
+  }
+}
+
+/* 歌唱中の発光（F26）。--glow-delay が負なら過ぎた分を飛ばす。光り終えたら縁と回数の札が残る */
+.card[data-sung] {
+  --pop: 1.1;
+  isolation: isolate;
+}
+
+/* 高いオッズ（×10、×20）は大きく弾み、光の筋が回る */
+.card[data-sung]:is([data-heat="3"], [data-heat="4"]) {
+  --pop: 1.24;
+}
+
+.card-glow {
+  position: absolute;
+  inset: -4px;
+  z-index: -1;
+  border-radius: 13px;
+  box-shadow:
+    0 0 0 2px var(--gold),
+    0 0 10px 1px color-mix(in srgb, var(--gold) 60%, transparent);
+  pointer-events: none;
+}
+
+.card-glow::before,
+.card-glow::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  opacity: 0;
+}
+
+.card-glow::before {
+  box-shadow:
+    0 0 0 3px var(--gold-light),
+    var(--glow-gold),
+    inset 0 0 18px 4px color-mix(in srgb, var(--gold) 80%, transparent);
+  animation: glow var(--dur-glow) ease-in-out var(--glow-delay) both;
+}
+
+/* 歌われた瞬間に、金の輪が外へ広がる */
+.card-glow::after {
+  border: 3px solid var(--gold-light);
+  animation: glow-ring var(--dur-glow) ease-out var(--glow-delay) both;
+}
+
+:is([data-heat="3"], [data-heat="4"]) > .card-glow::before {
+  box-shadow:
+    0 0 0 4px var(--gold-light),
+    0 0 36px 14px color-mix(in srgb, var(--gold) 90%, transparent),
+    inset 0 0 22px 6px color-mix(in srgb, var(--gold-light) 85%, transparent);
+}
+
+:is([data-heat="3"], [data-heat="4"]) > .card-glow::after {
+  inset: -34%;
+  border: 0;
+  border-radius: 50%;
+  background: repeating-conic-gradient(
+    color-mix(in srgb, var(--gold-light) 90%, transparent) 0 9deg,
+    transparent 9deg 30deg
+  );
+  mask-image: radial-gradient(closest-side, black 45%, transparent);
+  animation-name: glow-rays;
+}
+
+@keyframes glow {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  33%,
+  57%,
+  81% {
+    opacity: 1;
+  }
+  45%,
+  69% {
+    opacity: 0.55;
+  }
+}
+
+@keyframes glow-ring {
+  0%,
+  33% {
+    opacity: 0;
+    scale: 1;
+  }
+  35% {
+    opacity: 1;
+  }
+  52%,
+  100% {
+    opacity: 0;
+    scale: 1.4;
+  }
+}
+
+@keyframes glow-rays {
+  0%,
+  30% {
+    opacity: 0;
+    scale: 0.5;
+    rotate: 0deg;
+  }
+  37% {
+    opacity: 1;
+    scale: 1.05;
+  }
+  85% {
+    opacity: 0.85;
+    scale: 1;
+  }
+  100% {
+    opacity: 0;
+    scale: 1;
+    rotate: 150deg;
+  }
+}
+
+/* 発光のたびにカードが弾み、山が光る。作り直さないので回数の偶奇で動きの名前を替える */
+.card[data-beat="1"] {
+  animation: sung-a var(--dur-glow) ease-out var(--glow-delay);
+}
+
+.card[data-beat="0"] {
+  animation: sung-b var(--dur-glow) ease-out var(--glow-delay);
+}
+
+.card[data-beat] .pile {
+  transform-origin: 50% 100%;
+}
+
+.card[data-beat="1"] .pile {
+  animation: sung-chips-a var(--dur-glow) ease-out var(--glow-delay);
+}
+
+.card[data-beat="0"] .pile {
+  animation: sung-chips-b var(--dur-glow) ease-out var(--glow-delay);
+}
+
+@keyframes sung-a {
+  0%,
+  30% {
+    z-index: 3;
+    scale: 1;
+  }
+  36% {
+    scale: var(--pop);
+  }
+  46%,
+  88% {
+    z-index: 3;
+    scale: 1.04;
+  }
+}
+
+@keyframes sung-b {
+  0%,
+  30% {
+    z-index: 3;
+    scale: 1;
+  }
+  36% {
+    scale: var(--pop);
+  }
+  46%,
+  88% {
+    z-index: 3;
+    scale: 1.04;
+  }
+}
+
+@keyframes sung-chips-a {
+  0%,
+  30% {
+    scale: 1;
+    filter: none;
+  }
+  37% {
+    scale: 1.3;
+    filter: drop-shadow(0 0 6px var(--gold-light)) brightness(1.25);
+  }
+  48%,
+  86% {
+    scale: 1.14;
+    filter: drop-shadow(0 0 4px var(--gold-light)) brightness(1.15);
+  }
+}
+
+@keyframes sung-chips-b {
+  0%,
+  30% {
+    scale: 1;
+    filter: none;
+  }
+  37% {
+    scale: 1.3;
+    filter: drop-shadow(0 0 6px var(--gold-light)) brightness(1.25);
+  }
+  48%,
+  86% {
+    scale: 1.14;
+    filter: drop-shadow(0 0 4px var(--gold-light)) brightness(1.15);
+  }
+}
+
+/* 歌われた回数（♪2）。カードの右上の角にまたがる金の小札。回数が変わるたびに弾む */
+.card-count {
+  position: absolute;
+  top: -9px;
+  right: -5px;
+  z-index: 2;
+  padding: 0 5px;
+  border: 1px solid var(--gold-dark);
+  border-radius: var(--radius-pill);
+  background: var(--gold-metal);
+  color: var(--gold-ink);
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 16px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 2px 4px color-mix(in srgb, var(--ink) 60%, transparent);
+  animation: count-pop var(--dur-hit) var(--ease-settle) var(--glow-delay) backwards;
+}
+
+@keyframes count-pop {
+  from {
+    opacity: 0;
+    scale: 0;
+  }
+  60% {
+    scale: 1.4;
   }
 }
 
@@ -3419,6 +3699,10 @@ html:active-view-transition-type(reveal, final)::view-transition-new(.stage):onl
   .timer[data-urgent],
   .card[data-heat="4"]::before,
   .card[data-hit],
+  .card[data-beat],
+  .card[data-beat] .pile,
+  .card > .card-glow::after,
+  .card-count,
   .pile-chip,
   .answers li,
   .my-win,
@@ -3467,5 +3751,17 @@ html:active-view-transition-type(reveal, final)::view-transition-new(.stage):onl
   .card[data-hit="true"] {
     border-color: #fff7c2;
     box-shadow: 0 0 0 3px var(--gold);
+  }
+
+  /* 歌唱中の発光は、動かさず明滅させずに、光ったまま保ってから消す */
+  .card-glow::before {
+    animation-name: glow-still;
+  }
+}
+
+@keyframes glow-still {
+  from,
+  85% {
+    opacity: 1;
   }
 }

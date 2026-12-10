@@ -26,11 +26,11 @@ export class RoomPage {
   // 盤面
   /** 曲を待っているあいだの見出し。 */
   readonly waiting: Locator;
-  /** 盤面とラウンド結果の曲名。 */
+  /** 盤面とラウンド結果の見出し。締め切るまでは歌手名、締め切ったあとは曲名。 */
   readonly songTitle: Locator;
   /** 盤面のワードのカード（名前は「ワード 3.5倍、賭け 100枚」）。並びはどの端末でも同じ。 */
   readonly cards: Locator;
-  /** 曲名を出してから BETスタートまでの、盤面の見出しの下の一言。 */
+  /** 盤面を出してから BETスタートまでの、盤面の見出しの下の一言。 */
   readonly beforeBet: Locator;
   /** 締め切ったあとの「BET受付終了」の札。締め切りは制限時間のあとなので、待つときは `waitFor()`（テストの時間まで待つ）。 */
   readonly closed: Locator;

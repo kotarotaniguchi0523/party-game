@@ -1,0 +1,273 @@
+{
+  "schemaVersion": 1,
+  "artist": {
+    "id": "back-number",
+    "name": "back number"
+  },
+  "words": [
+    {
+      "id": "bn-kimi",
+      "text": "君",
+      "odds": 2
+    },
+    {
+      "id": "bn-boku",
+      "text": "僕",
+      "odds": 2
+    },
+    {
+      "id": "bn-suki",
+      "text": "好き",
+      "odds": 2
+    },
+    {
+      "id": "bn-egao",
+      "text": "笑顔",
+      "odds": 2
+    },
+    {
+      "id": "bn-aitai",
+      "text": "会いたい",
+      "odds": 3
+    },
+    {
+      "id": "bn-kiss",
+      "text": "キス",
+      "odds": 3
+    },
+    {
+      "id": "bn-yoru",
+      "text": "夜",
+      "odds": 3
+    },
+    {
+      "id": "bn-ame",
+      "text": "雨",
+      "odds": 3
+    },
+    {
+      "id": "bn-umi",
+      "text": "海",
+      "odds": 5
+    },
+    {
+      "id": "bn-kokoro",
+      "text": "心",
+      "odds": 5
+    },
+    {
+      "id": "bn-namida",
+      "text": "涙",
+      "odds": 5
+    },
+    {
+      "id": "bn-natsu",
+      "text": "夏",
+      "odds": 5
+    },
+    {
+      "id": "bn-mahou",
+      "text": "魔法",
+      "odds": 10
+    },
+    {
+      "id": "bn-present",
+      "text": "プレゼント",
+      "odds": 10
+    },
+    {
+      "id": "bn-mamono",
+      "text": "魔物",
+      "odds": 10
+    },
+    {
+      "id": "bn-kuromajutsu",
+      "text": "黒魔術",
+      "odds": 20
+    }
+  ],
+  "songs": [
+    {
+      "id": "takane-no-hanako-san",
+      "title": "高嶺の花子さん",
+      "answers": [
+        "bn-kimi",
+        "bn-boku",
+        "bn-suki",
+        "bn-egao",
+        "bn-aitai",
+        "bn-kiss",
+        "bn-umi",
+        "bn-natsu",
+        "bn-mahou",
+        "bn-mamono",
+        "bn-kuromajutsu"
+      ],
+      "timeline": {
+        "durationMs": 295000,
+        "occurrences": [
+          {
+            "wordId": "bn-kimi",
+            "atMs": 40260
+          },
+          {
+            "wordId": "bn-boku",
+            "atMs": 43178
+          },
+          {
+            "wordId": "bn-egao",
+            "atMs": 59250
+          },
+          {
+            "wordId": "bn-kimi",
+            "atMs": 66960
+          },
+          {
+            "wordId": "bn-kuromajutsu",
+            "atMs": 70132
+          },
+          {
+            "wordId": "bn-umi",
+            "atMs": 73700
+          },
+          {
+            "wordId": "bn-kimi",
+            "atMs": 83629
+          },
+          {
+            "wordId": "bn-aitai",
+            "atMs": 84200
+          },
+          {
+            "wordId": "bn-natsu",
+            "atMs": 92050
+          },
+          {
+            "wordId": "bn-mamono",
+            "atMs": 92796
+          },
+          {
+            "wordId": "bn-boku",
+            "atMs": 96154
+          },
+          {
+            "wordId": "bn-natsu",
+            "atMs": 102919
+          },
+          {
+            "wordId": "bn-mahou",
+            "atMs": 103665
+          },
+          {
+            "wordId": "bn-boku",
+            "atMs": 106650
+          },
+          {
+            "wordId": "bn-kimi",
+            "atMs": 127710
+          },
+          {
+            "wordId": "bn-kimi",
+            "atMs": 143751
+          },
+          {
+            "wordId": "bn-suki",
+            "atMs": 151752
+          },
+          {
+            "wordId": "bn-kiss",
+            "atMs": 153960
+          },
+          {
+            "wordId": "bn-kimi",
+            "atMs": 157370
+          },
+          {
+            "wordId": "bn-kimi",
+            "atMs": 162535
+          },
+          {
+            "wordId": "bn-aitai",
+            "atMs": 171100
+          },
+          {
+            "wordId": "bn-natsu",
+            "atMs": 179010
+          },
+          {
+            "wordId": "bn-mamono",
+            "atMs": 179760
+          },
+          {
+            "wordId": "bn-boku",
+            "atMs": 183135
+          },
+          {
+            "wordId": "bn-kimi",
+            "atMs": 185010
+          },
+          {
+            "wordId": "bn-boku",
+            "atMs": 193700
+          },
+          {
+            "wordId": "bn-kimi",
+            "atMs": 205850
+          },
+          {
+            "wordId": "bn-boku",
+            "atMs": 212228
+          },
+          {
+            "wordId": "bn-natsu",
+            "atMs": 216050
+          },
+          {
+            "wordId": "bn-mahou",
+            "atMs": 216717
+          },
+          {
+            "wordId": "bn-natsu",
+            "atMs": 227066
+          },
+          {
+            "wordId": "bn-kimi",
+            "atMs": 231220
+          },
+          {
+            "wordId": "bn-suki",
+            "atMs": 234630
+          },
+          {
+            "wordId": "bn-aitai",
+            "atMs": 240580
+          },
+          {
+            "wordId": "bn-natsu",
+            "atMs": 248500
+          },
+          {
+            "wordId": "bn-mamono",
+            "atMs": 249265
+          },
+          {
+            "wordId": "bn-boku",
+            "atMs": 252708
+          },
+          {
+            "wordId": "bn-natsu",
+            "atMs": 259498
+          },
+          {
+            "wordId": "bn-mahou",
+            "atMs": 260276
+          },
+          {
+            "wordId": "bn-boku",
+            "atMs": 263390
+          }
+        ]
+      }
+    }
+  ]
+}

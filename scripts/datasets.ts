@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { checkDataset } from "../src/shared/dataset.ts";
+import { checkDataset, karaokeBoardIssues } from "../src/shared/dataset.ts";
 import type { Dataset, DatasetCheck } from "../src/shared/dataset.ts";
 
 /** ビルドに入れるデータセットの置き場所。`pull-data` が Workers KV の中身で置き換える。 */
@@ -19,7 +19,8 @@ export function checkFile(file: string): DatasetCheck {
   if (!result.ok) return result;
   const expected = `${result.dataset.artist.id}.json`;
   if (path.basename(file) !== expected) return { ok: false, issues: [`ファイル名を ${expected} にしてください`] };
-  return result;
+  const board = karaokeBoardIssues(result.dataset);
+  return board.length > 0 ? { ok: false, issues: board } : result;
 }
 
 /** フォルダの中のデータセットをすべて検査して読む。1つでもだめなら、理由を並べて止める。 */

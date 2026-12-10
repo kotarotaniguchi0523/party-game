@@ -44,18 +44,22 @@ export class HostSheet {
    */
   async pickArtist(index = 0): Promise<void> {
     await this.open();
-    await this.sheet
+    // 選択肢の入力は見えない形で置かれていて、押す位置がずれると別の選択肢に当たるので、見えている行を押す
+    const artist = this.sheet
       .getByRole("radiogroup", { name: /^歌手を/u })
-      .getByRole("radio")
-      .nth(index)
-      .click({ force: true });
+      .locator(".pick")
+      .nth(index);
+    await artist.click();
+    await artist.and(this.page.locator("[data-selected]")).waitFor();
     await this.songs.waitFor();
   }
 
-  /** まだ流していない曲のうち最初の1曲を選び、`action`（「曲名を表示」か「次の曲へ」）を押す。 */
-  async playNextSong(action: "曲名を表示" | "次の曲へ"): Promise<void> {
+  /** まだ流していない曲のうち最初の1曲を選び、`action`（「盤面を出す」か「次の曲へ」）を押す。 */
+  async playNextSong(action: "盤面を出す" | "次の曲へ"): Promise<void> {
     await this.open();
-    await this.songs.getByRole("radio", { disabled: false }).first().check({ force: true });
+    const song = this.songs.locator(".pick:not([data-disabled])").first();
+    await song.click();
+    await song.and(this.page.locator("[data-selected]")).waitFor();
     await this.press(action);
   }
 }

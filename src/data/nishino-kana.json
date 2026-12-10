@@ -1,0 +1,197 @@
+{
+  "schemaVersion": 1,
+  "artist": {
+    "id": "nishino-kana",
+    "name": "西野カナ"
+  },
+  "words": [
+    {
+      "id": "nk-watashi",
+      "text": "私",
+      "odds": 2
+    },
+    {
+      "id": "nk-suki",
+      "text": "好き",
+      "odds": 2
+    },
+    {
+      "id": "nk-anata",
+      "text": "あなた",
+      "odds": 2
+    },
+    {
+      "id": "nk-taisetsu",
+      "text": "大切",
+      "odds": 2
+    },
+    {
+      "id": "nk-ai",
+      "text": "愛",
+      "odds": 3
+    },
+    {
+      "id": "nk-aitai",
+      "text": "会いたい",
+      "odds": 3
+    },
+    {
+      "id": "nk-arigatou",
+      "text": "ありがとう",
+      "odds": 3
+    },
+    {
+      "id": "nk-koi",
+      "text": "恋",
+      "odds": 3
+    },
+    {
+      "id": "nk-kinenbi",
+      "text": "記念日",
+      "odds": 5
+    },
+    {
+      "id": "nk-namida",
+      "text": "涙",
+      "odds": 5
+    },
+    {
+      "id": "nk-shiawase",
+      "text": "幸せ",
+      "odds": 5
+    },
+    {
+      "id": "nk-tegami",
+      "text": "手紙",
+      "odds": 5
+    },
+    {
+      "id": "nk-present",
+      "text": "プレゼント",
+      "odds": 10
+    },
+    {
+      "id": "nk-tv",
+      "text": "テレビ",
+      "odds": 10
+    },
+    {
+      "id": "nk-dinner",
+      "text": "ディナー",
+      "odds": 10
+    },
+    {
+      "id": "nk-hoshou",
+      "text": "保証",
+      "odds": 20
+    }
+  ],
+  "songs": [
+    {
+      "id": "torisetsu",
+      "title": "トリセツ",
+      "answers": [
+        "nk-watashi",
+        "nk-anata",
+        "nk-taisetsu",
+        "nk-ai",
+        "nk-arigatou",
+        "nk-kinenbi",
+        "nk-namida",
+        "nk-tegami",
+        "nk-present",
+        "nk-dinner",
+        "nk-hoshou"
+      ],
+      "timeline": {
+        "durationMs": 259000,
+        "occurrences": [
+          {
+            "wordId": "nk-watashi",
+            "atMs": 13459
+          },
+          {
+            "wordId": "nk-arigatou",
+            "atMs": 15754
+          },
+          {
+            "wordId": "nk-watashi",
+            "atMs": 107814
+          },
+          {
+            "wordId": "nk-taisetsu",
+            "atMs": 113737
+          },
+          {
+            "wordId": "nk-hoshou",
+            "atMs": 118281
+          },
+          {
+            "wordId": "nk-watashi",
+            "atMs": 120458
+          },
+          {
+            "wordId": "nk-present",
+            "atMs": 137995
+          },
+          {
+            "wordId": "nk-tegami",
+            "atMs": 146500
+          },
+          {
+            "wordId": "nk-namida",
+            "atMs": 153284
+          },
+          {
+            "wordId": "nk-anata",
+            "atMs": 167130
+          },
+          {
+            "wordId": "nk-watashi",
+            "atMs": 177886
+          },
+          {
+            "wordId": "nk-taisetsu",
+            "atMs": 184198
+          },
+          {
+            "wordId": "nk-hoshou",
+            "atMs": 188903
+          },
+          {
+            "wordId": "nk-watashi",
+            "atMs": 191443
+          },
+          {
+            "wordId": "nk-kinenbi",
+            "atMs": 197270
+          },
+          {
+            "wordId": "nk-dinner",
+            "atMs": 198923
+          },
+          {
+            "wordId": "nk-ai",
+            "atMs": 208465
+          },
+          {
+            "wordId": "nk-watashi",
+            "atMs": 224142
+          },
+          {
+            "wordId": "nk-taisetsu",
+            "atMs": 230422
+          },
+          {
+            "wordId": "nk-hoshou",
+            "atMs": 234589
+          },
+          {
+            "wordId": "nk-watashi",
+            "atMs": 236132
+          }
+        ]
+      }
+    }
+  ]
+}

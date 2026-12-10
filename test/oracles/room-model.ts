@@ -42,6 +42,10 @@ const NAME_MAX = 12;
 /** 誰も入っていないルームは10分、ほかは12時間操作がなければ部屋番号を空ける（設計）。 */
 const EMPTY_MS = 10 * 60 * 1000;
 const STALE_MS = 12 * 60 * 60 * 1000;
+/** 出現の時刻（いちばん明るい時刻）より前に光り始める時間（F26、未決事項36）と、司会者の補正の幅（F25）。 */
+const GLOW_LEAD_MS = 2000;
+const MANUAL_GLOW_LIMIT = 50;
+const SYNC_STEPS = [-5000, -1000, 1000, 5000] as const;
 
 /**
  * オラクルだけが足す歌手。2曲の答えのワードが同じオッズ（2倍）なので、同じ額を当てると、最高配当と1曲の増減が2曲で
@@ -55,7 +59,19 @@ const artistC: Dataset = {
     { id: "c-sea", text: "海", odds: 2 },
   ],
   songs: [
-    { id: "c1", title: "曲C1", answers: ["c-moon"] },
+    // 0秒の出現（同期を始めたときにもう光る）と、同じワードの2回目の出現（F26）
+    {
+      id: "c1",
+      title: "曲C1",
+      answers: ["c-moon"],
+      timeline: {
+        durationMs: 20_000,
+        occurrences: [
+          { wordId: "c-moon", atMs: 0 },
+          { wordId: "c-moon", atMs: 9000 },
+        ],
+      },
+    },
     { id: "c2", title: "曲C2", answers: ["c-sea"] },
   ],
 };
@@ -108,6 +124,17 @@ type Round = {
   deltas: [string, number][];
 };
 type Demo = { phase: "practicing" | "practiceRevealed"; coins: Coins; bets: Bet[]; undone: Undone[] };
+/**
+ * 歌唱中の同期（F24〜F28）。`startedAt` は曲の0秒にした時刻、`offsetMs` は補正、`shown` は知らせた出現の数（タイムラインの
+ * 頭から）、`glows` は光らせた順の発光（出現と手動発光）。`ended` なら残りの出現は知らせない。
+ */
+type Sync = {
+  startedAt: number;
+  offsetMs: number;
+  shown: number;
+  glows: { wordId: string; at: number }[];
+  ended: boolean;
+};
 export type State = {
   now: number;
   phase: Phase;
@@ -128,8 +155,9 @@ export type State = {
   version: number;
   /** 司会者モードの人（参加順の番号）。ルームに1人だけ（12/8 決定）。 */
   host: number | null;
-  /** 戻したときに締めて、まだ誰にも知らせていない。次の操作かアラームで知らせる。 */
+  /** 戻したときに締めたか発光を知らせて、まだ誰にも配っていない。次の操作かアラームで配る。 */
   pendingClose: boolean;
+  sync: Sync | null;
 };
 
 export const initialState = (settings: Settings): State => ({
@@ -151,6 +179,7 @@ export const initialState = (settings: Settings): State => ({
   version: 0,
   host: null,
   pendingClose: false,
+  sync: null,
 });
 
 // ---- 観察の形（モデルと駆動の両方がこの形で返す） ----
@@ -184,6 +213,15 @@ export type ViewProjection = {
   bets: Bet[];
   answers: string[] | null;
   demo: { phase: string; coins: Coins; bets: Bet[] } | null;
+  /** 同期。発光の ID は作り方を要件が決めていないので、ID どうしが違うことだけを見る（`glowIdsDistinct`）。 */
+  sync: {
+    startedAt: number;
+    offsetMs: number;
+    durationMs: number | null;
+    ended: boolean;
+    glows: { wordId: string; at: number }[];
+    glowIdsDistinct: boolean;
+  } | null;
   alarmAt: number | null;
   peek: { phase: Phase; teams: { id: string; name: string; memberCount: number }[] };
 };
@@ -272,13 +310,90 @@ const titled = (model: State, songId: string): State => ({
   bets: [],
   undone: [],
   beforeReveal: null,
+  sync: null,
 });
-const leaveRound = (): Partial<State> => ({ songId: null, deadline: null, bets: [], undone: [], beforeReveal: null });
+const leaveRound = (): Partial<State> => ({
+  songId: null,
+  deadline: null,
+  bets: [],
+  undone: [],
+  beforeReveal: null,
+  sync: null,
+});
 
 /** 締切時刻 + 猶予を過ぎていれば締める（未決事項6、例外10）。 */
 const closes = (model: State) =>
   model.phase === "betting" && model.deadline !== null && model.now >= model.deadline + GRACE_MS;
 const closed = (model: State): State => ({ ...model, phase: "locked", deadline: null });
+
+const timelineOf = (model: State) => songOf(model.artistId, model.songId)?.timeline;
+/** 曲の位置 `atMs` がいちばん明るくなる時刻。補正が正なら曲の位置を先へ進める（F25）。 */
+const peak = (sync: Sync, atMs: number) => sync.startedAt + atMs - sync.offsetMs;
+
+/**
+ * 歌唱中の時計を `model.now` まで進める。光り始める時刻（いちばん明るい時刻の2秒前）が来た出現を、まだ知らせていないものから
+ * 時刻の順に知らせる（休止のあいだに来た分もまとめて。例外59）。曲の終わりを過ぎたら同期を終える。知らせた出現は、補正で
+ * 曲の位置を戻しても知らせ直さない（未決事項39）。変わらなければ同じ値。
+ */
+function clocked(model: State): State {
+  const { sync } = model;
+  const timeline = timelineOf(model);
+  if (model.phase !== "locked" || !sync || sync.ended || !timeline) return model;
+  let { shown } = sync;
+  const glows = [...sync.glows];
+  for (const { wordId, atMs } of timeline.occurrences.slice(shown)) {
+    if (peak(sync, atMs) - GLOW_LEAD_MS > model.now) break;
+    glows.push({ wordId, at: peak(sync, atMs) });
+    shown += 1;
+  }
+  const ended = model.now >= peak(sync, timeline.durationMs);
+  if (shown === sync.shown && !ended) return model;
+  return { ...model, sync: { ...sync, shown, glows, ended } };
+}
+
+function withdrawn(sync: Sync, now: number): Sync {
+  const glows = sync.glows.filter((glow) => glow.at <= now);
+  return { ...sync, shown: sync.shown - (sync.glows.length - glows.length), glows };
+}
+
+/** 歌唱中のアラーム: 次の出現が光り始める時刻か、曲の終わりの早いほう。同期を終えたか、タイムラインがなければ null。 */
+function syncAlarm(model: State): number | null {
+  const { sync } = model;
+  const timeline = timelineOf(model);
+  if (model.phase !== "locked" || !sync || sync.ended || !timeline) return null;
+  const end = peak(sync, timeline.durationMs);
+  const upcoming = timeline.occurrences[sync.shown];
+  return upcoming ? Math.min(peak(sync, upcoming.atMs) - GLOW_LEAD_MS, end) : end;
+}
+
+/** 歌唱中の司会者の操作（F24、F25、F27、F28、例外53〜56）。版番号は上げない（局面が変わらない）。 */
+function adminSinging(model: State, action: AdminAction): State | null {
+  const { sync } = model;
+  if (model.phase !== "locked") return null;
+  switch (action.kind) {
+    case "syncStart":
+      // 同期は1曲に1回だけ始める。タイムラインのない曲でも始められる（手動発光だけで遊ぶ）
+      if (sync) return null;
+      return clocked({ ...model, sync: { startedAt: model.now, offsetMs: 0, shown: 0, glows: [], ended: false } });
+    case "syncAdjust":
+      if (!sync || sync.ended) return null;
+      return clocked({ ...model, sync: { ...sync, offsetMs: sync.offsetMs + action.deltaMs } });
+    case "syncReset":
+      if (!sync || sync.ended || sync.offsetMs === 0) return null;
+      return clocked({ ...model, sync: { ...sync, offsetMs: 0 } });
+    case "manualGlow":
+      // 同期を終えたあとも光らせられる（例外55）。盤面にないワードは断る（例外56）
+      // 手動発光は1曲50回まで
+      if (!sync || !boardOf(model.artistId, model.songId).includes(action.wordId)) return null;
+      if (sync.glows.length - sync.shown >= MANUAL_GLOW_LIMIT) return null;
+      return { ...model, sync: { ...sync, glows: [...sync.glows, { wordId: action.wordId, at: model.now }] } };
+    case "syncEnd":
+      if (!sync || sync.ended) return null;
+      return { ...model, sync: { ...sync, ended: true } };
+    default:
+      return null;
+  }
+}
 
 /** 司会者の操作を本番の局面に通す。受け付けなければ null（何も変えない）。 */
 function adminRoom(model: State, action: AdminAction): State | null {
@@ -325,6 +440,7 @@ function adminRoom(model: State, action: AdminAction): State | null {
         bets: [],
         undone: [],
         deadline: null,
+        sync: null,
       };
     case "reveal": {
       if (model.phase !== "locked") return null;
@@ -335,6 +451,8 @@ function adminRoom(model: State, action: AdminAction): State | null {
       return {
         ...model,
         phase: "revealed",
+        // まだ歌われていない出現（光り始めたが山の前）は数えず、取り消せばまた知らせる
+        sync: model.sync && withdrawn(model.sync, model.now),
         beforeReveal: { coins: model.coins, rounds: model.rounds },
         coins,
         rounds: [...model.rounds, round],
@@ -366,7 +484,7 @@ function adminRoom(model: State, action: AdminAction): State | null {
     case "close":
       return model.phase === "finished" ? { ...model, phase: "closed" } : null;
     default:
-      return null;
+      return adminSinging(model, action);
   }
 }
 
@@ -433,14 +551,14 @@ function refusal(model: State, to: number, message: ClientMessage): Msg {
   }
 }
 
-/** 操作の前に締める。締めたなら全員への局面（戻したときに締めた分も、ここで知らせる）。 */
+/**
+ * 操作の前に締め、歌唱中なら時計を進める。変わったなら全員への局面（戻したときに締めたか知らせた分も、ここで配る）。
+ */
 function closeFirst(model: State): { model: State; out: Msg[] } {
-  if (model.pendingClose) {
-    return { model: { ...model, pendingClose: false }, out: [snap({ ...model, phase: "locked" })] };
-  }
-  if (!closes(model)) return { model, out: [] };
-  const next = closed(model);
-  return { model: next, out: [snap(next)] };
+  const next = clocked(closes(model) ? closed(model) : model);
+  if (next === model && !model.pendingClose) return { model, out: [] };
+  const settled = { ...next, pendingClose: false };
+  return { model: settled, out: [snap(settled)] };
 }
 
 function bet(s0: State, move: Extract<Step, { t: "place" | "undo" }>): { model: State; out: Msg[]; accepted: boolean } {
@@ -620,10 +738,13 @@ export function step(model: State, action: Step): StepResult {
       const { model: s1, out } = closeFirst(model);
       return { state: s1, out, result: null, accepted: s1 !== model };
     }
-    case "restore":
-      // 休止から起きても局面、賭け、点数は消えない（例外7）。締切 + 猶予を過ぎていれば起きたときに締める
-      if (!closes(model)) return none();
-      return { state: { ...closed(model), pendingClose: true }, out: [], result: null, accepted: true };
+    case "restore": {
+      // 休止から起きても局面、賭け、点数は消えない（例外7）。締切 + 猶予を過ぎていれば起きたときに締め、
+      // 歌唱中なら休止のあいだに来た出現をまとめて知らせる（例外59）
+      const next = clocked(closes(model) ? closed(model) : model);
+      if (next === model) return none();
+      return { state: { ...next, pendingClose: true }, out: [], result: null, accepted: true };
+    }
 
     case "stranger": {
       // 参加していない人（部屋の知らない ID）からの操作。名前とチームは今の局面を返して何も変えない。
@@ -673,7 +794,16 @@ function project(model: State): ViewProjection {
     bets: model.bets,
     answers,
     demo: model.demo && { phase: model.demo.phase, coins: model.demo.coins, bets: model.demo.bets },
-    alarmAt: model.phase === "betting" ? model.deadline! + GRACE_MS : null,
+    sync: model.sync && {
+      startedAt: model.sync.startedAt,
+      offsetMs: model.sync.offsetMs,
+      durationMs: timelineOf(model)?.durationMs ?? null,
+      // 光った記録は開示のあとも見せ、残りの出現は知らせない（払い戻しは発光によらない。例外62）
+      ended: model.sync.ended || model.phase === "revealed",
+      glows: model.sync.glows,
+      glowIdsDistinct: true,
+    },
+    alarmAt: model.phase === "betting" ? model.deadline! + GRACE_MS : syncAlarm(model),
     peek: {
       phase: model.phase,
       teams: model.teams.map((id) => ({
@@ -792,21 +922,7 @@ export const OPENING = [
 /** 受付中に、1人目が 夏（当たり）に 50、2人目が 涙（外れ）に 100 を置く（2つの操作）。 */
 export const BETS = [intent("place", 0, 0, 1), intent("place", 1, 1, 2)];
 
-const intentArb = (kinds: readonly string[]) =>
-  fc.record({
-    kind: fc.constantFrom(...kinds),
-    a: fc.nat({ max: 20 }),
-    b: fc.nat({ max: 20 }),
-    c: fc.nat({ max: 20 }),
-    d: fc.boolean(),
-  });
-export const historyArb = (kinds: readonly string[], maxLength: number): fc.Arbitrary<History> =>
-  fc.record({
-    settings: fc.nat({ max: SETTINGS.length - 1 }),
-    intents: fc.array(intentArb(kinds), { maxLength, size: "max" }),
-  });
-
-const ADMIN_KINDS: AdminAction["kind"][] = [
+export const ADMIN_KINDS: AdminAction["kind"][] = [
   "updateSettings",
   "addTeam",
   "startGame",
@@ -827,7 +943,27 @@ const ADMIN_KINDS: AdminAction["kind"][] = [
   "demoEnd",
   // 足した種類は最後に並べる（作った履歴の番号を変えない）
   "removeTeam",
+  "syncStart",
+  "syncAdjust",
+  "syncReset",
+  "manualGlow",
+  "syncEnd",
 ];
+const intentArb = (kinds: readonly string[]) =>
+  fc.record({
+    kind: fc.constantFrom(...kinds),
+    a: fc.nat({ max: 20 }),
+    // 司会者の操作の種類は b と c で選ぶので、最後の種類まで届くようにする
+    b: fc.nat({ max: ADMIN_KINDS.length - 1 }),
+    c: fc.nat({ max: ADMIN_KINDS.length - 1 }),
+    d: fc.boolean(),
+  });
+export const historyArb = (kinds: readonly string[], maxLength: number): fc.Arbitrary<History> =>
+  fc.record({
+    settings: fc.nat({ max: SETTINGS.length - 1 }),
+    intents: fc.array(intentArb(kinds), { maxLength, size: "max" }),
+  });
+
 const ARTISTS = [...DATASETS.map((dataset) => dataset.artist.id), "nope"];
 const pick = <T>(list: readonly T[], n: number): T => list[n % list.length]!;
 
@@ -855,6 +991,10 @@ function adminAction(model: State, kind: AdminAction["kind"], i: Intent): AdminA
     case "showTitle":
     case "nextSong":
       return { kind, songId: pick(songs, i.c) };
+    case "syncAdjust":
+      return { kind, deltaMs: pick(SYNC_STEPS, i.c) };
+    case "manualGlow":
+      return { kind, wordId: pick([...boardOf(model.artistId, model.songId), "nope"], i.c) };
     default:
       return { kind };
   }
@@ -884,8 +1024,14 @@ function progress(model: State, i: Intent): Step | null {
     case "betting":
       // 締切時刻 + 猶予のちょうど、1ms 前、少しあと
       return { t: "tick", to: model.deadline! + GRACE_MS + pick([0, -1, 5000], i.a) };
-    case "locked":
-      return go({ kind: "reveal" });
+    case "locked": {
+      // 同期を始める（a が奇数）か開示する。歌唱中は、次のアラームの時刻のちょうど、1ms 前、少しあとへ進め、
+      // 時刻が来ていればアラームを鳴らす（a が 3 の倍数なら開示する）
+      if (!model.sync) return go({ kind: i.a % 2 === 1 ? "syncStart" : "reveal" });
+      const alarm = syncAlarm(model);
+      if (alarm === null || i.a % 3 === 0) return go({ kind: "reveal" });
+      return model.now >= alarm ? { t: "alarm" } : { t: "tick", to: alarm + pick([0, -1, 500], i.b) };
+    }
     case "revealed": {
       if (model.rounds.length >= model.settings.songCount) return go({ kind: "final" });
       const song = unplayedSong(model);
@@ -1177,6 +1323,14 @@ export class Room {
       bets: v.bets.map((b) => this.bet(b)),
       answers: v.answers,
       demo: v.demo && { phase: v.demo.phase, coins: v.demo.coins, bets: v.demo.bets.map((b) => this.bet(b)) },
+      sync: v.sync && {
+        startedAt: v.sync.startedAt,
+        offsetMs: v.sync.offsetMs,
+        durationMs: v.sync.durationMs,
+        ended: v.sync.ended,
+        glows: v.sync.glows.map(({ wordId, at }) => ({ wordId, at })),
+        glowIdsDistinct: new Set(v.sync.glows.map((glow) => glow.id)).size === v.sync.glows.length,
+      },
     };
   }
 

@@ -1,6 +1,6 @@
 import * as v from "valibot";
 import type { Dataset } from "./dataset";
-import { ChipSchema, NicknameSchema, RoomCodeSchema, SettingsSchema } from "./rules";
+import { ChipSchema, NicknameSchema, RoomCodeSchema, SettingsSchema, SYNC_STEPS } from "./rules";
 import type { Settings } from "./rules";
 
 // ルームの中の値の形。ルームの保存を読むとき（src/server/room/usecase/saved.ts）にこれで確かめ、内側では型を信じる。
@@ -82,6 +82,17 @@ export type ServerTime = number & { readonly [SERVER_TIME]: true };
 /** サーバーの時計で読んだ時刻を ServerTime にする（サーバーの時計を受け取る側だけが呼ぶ）。 */
 export const serverTime = (ms: number): ServerTime => ms as ServerTime;
 
+/** 同じ ID の発光は重ねない（例外58）。`at` はいちばん明るくなる時刻。 */
+type GlowView = { id: string; wordId: string; at: ServerTime };
+/** 曲の位置は、端末が `startedAt` と `offsetMs` から出す。`durationMs` はタイムラインがなければ null。 */
+export type SyncView = {
+  startedAt: ServerTime;
+  offsetMs: number;
+  durationMs: number | null;
+  ended: boolean;
+  glows: GlowView[];
+};
+
 export type RoomView = {
   code: string;
   /** 局面か歌手が変わるたびに1つ上がる。司会者の操作の二重押しを防ぐ。 */
@@ -109,6 +120,8 @@ export type RoomView = {
   demo: DemoView | null;
   /** いま司会者モードをオンにしているメンバー。ルームに1人だけ。誰もいなければ null。 */
   hostId: string | null;
+  /** 同期を始めてから、次の曲名を出すか中断するまで。 */
+  sync: SyncView | null;
 };
 
 /** 参加証が合わない、またはルームがなくなったときの WebSocket の close コード。端末はつなぎ直さない。 */
@@ -159,6 +172,11 @@ const AdminActionSchema = v.variant("kind", [
   kind("demoReveal"),
   kind("demoRetry"),
   kind("demoEnd"),
+  kind("syncStart"),
+  kind("syncAdjust", { deltaMs: v.picklist(SYNC_STEPS) }),
+  kind("syncReset"),
+  kind("manualGlow", { wordId: IdSchema }),
+  kind("syncEnd"),
 ]);
 export type AdminAction = v.InferOutput<typeof AdminActionSchema>;
 

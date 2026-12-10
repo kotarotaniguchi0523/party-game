@@ -4,18 +4,33 @@
 import { datasetOf, songOf, withoutAnswers } from "../../../shared/dataset";
 import type { Dataset } from "../../../shared/dataset";
 import { serverTime } from "../../../shared/protocol";
-import type { Phase, RoomPeek, RoomView, ServerMessage } from "../../../shared/protocol";
+import type { Phase, RoomPeek, RoomView, ServerMessage, SyncView } from "../../../shared/protocol";
 import { GRACE_MS } from "../../../shared/rules";
+import { nextAlarm } from "../domain/karaoke";
+import type { Sync } from "../domain/karaoke";
 import { finalStats } from "../domain/room";
 import type { RoomState } from "./commands";
 
 export const phaseOf = (state: RoomState): Phase => state.room.value;
+
+const songIn = (state: RoomState, datasets: readonly Dataset[]) =>
+  songOf(datasetOf(datasets, state.room.context.artistId), state.room.context.songId);
+
+/** まだ知らせていない出現の位置は見せない（例外60）。開示のあとは終えたと見せる。 */
+const syncView = (sync: Sync, durationMs: number | null, phase: Phase): SyncView => ({
+  startedAt: serverTime(sync.startedAt),
+  offsetMs: sync.offsetMs,
+  durationMs,
+  ended: sync.ended || phase === "revealed",
+  glows: sync.glows.map((glow) => ({ ...glow, at: serverTime(glow.at) })),
+});
 
 /** 全員に見せる局面。 */
 export function viewOf(state: RoomState, datasets: readonly Dataset[]): RoomView {
   const { room, demo, version } = state;
   const { context } = room;
   const phase = phaseOf(state);
+  const song = songIn(state, datasets);
   return {
     code: context.code,
     version,
@@ -29,10 +44,11 @@ export function viewOf(state: RoomState, datasets: readonly Dataset[]): RoomView
     playedSongIds: context.rounds.filter((r) => r.artistId === context.artistId).map((r) => r.songId),
     deadline: context.deadline === null ? null : serverTime(context.deadline),
     bets: context.bets,
-    answers: room.matches("revealed") ? songOf(datasetOf(datasets, context.artistId), context.songId)!.answers : null,
+    answers: room.matches("revealed") ? song!.answers : null,
     final: phase === "finished" || phase === "closed" ? finalStats(context.rounds) : null,
     demo: demo && { phase: demo.value, coins: demo.context.coins, bets: demo.context.bets },
     hostId: state.host,
+    sync: context.sync && syncView(context.sync, song!.timeline?.durationMs ?? null, phase),
   };
 }
 
@@ -57,6 +73,10 @@ export const dataOf = (datasets: readonly Dataset[]): ServerMessage => ({
   datasets: datasets.map((dataset) => withoutAnswers(dataset)),
 });
 
-/** 締め切りのアラームの時刻（締切時刻 + 猶予）。受付中でなければ null。 */
-export const alarmAtOf = (state: RoomState): number | null =>
-  state.room.matches("betting") ? state.room.context.deadline + GRACE_MS : null;
+/** アラームの時刻。受付中は締切時刻 + 猶予、歌唱中は次の出現か曲の終わり。ほかは null。 */
+export function alarmAtOf(state: RoomState, datasets: readonly Dataset[]): number | null {
+  const { room } = state;
+  if (room.matches("betting")) return room.context.deadline + GRACE_MS;
+  const { sync } = room.context;
+  return room.matches("locked") && sync !== null ? nextAlarm(sync, songIn(state, datasets)!.timeline) : null;
+}

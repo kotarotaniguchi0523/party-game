@@ -2,11 +2,19 @@ import * as v from "valibot";
 
 export const CHIPS = [10, 50, 100, 500] as const;
 export const INITIAL_COINS = [500, 1000, 1500] as const;
-export const SONG_COUNTS = [5, 10, 15] as const;
-export const BET_SECONDS = [15, 20, 30] as const;
+export const SONG_COUNTS = [3, 5, 10, 15] as const;
+export const BET_SECONDS = [15, 20, 30, 45] as const;
 
 /** 締切時刻のあとも、サーバーがこの時間だけ賭けを受け付ける（画面には出さない）。 */
 export const GRACE_MS = 3000;
+/** 締め切るまで、見出しで曲名の代わりに出す。 */
+export const TITLE_LATER = "曲名は締め切りのあとに公開";
+/** カードは歌われる2秒前から6秒光る（未決事項36）。 */
+export const GLOW_LEAD_MS = 2000;
+export const GLOW_MS = 6000;
+export const MANUAL_GLOW_LIMIT = 50;
+export const SYNC_STEPS = [-5000, -1000, 1000, 5000] as const;
+
 /** 残高が 0 のチームに、次の曲名を出すときに配る額。 */
 export const RESCUE_COINS = 100;
 export const DEFAULT_TEAM_COUNT = 3;
@@ -28,7 +36,7 @@ export const SettingsSchema = v.object({
 });
 export type Settings = v.InferOutput<typeof SettingsSchema>;
 
-export const DEFAULT_SETTINGS: Settings = { initialCoins: 1000, songCount: 10, betSeconds: 20 };
+export const DEFAULT_SETTINGS: Settings = { initialCoins: 1000, songCount: 3, betSeconds: 30 };
 
 /** 設定の札の値（文字）に当たる選択肢（INITIAL_COINS などのうち）。選べない値なら undefined。 */
 export const optionOf = <T extends number>(options: readonly T[], value: string | undefined): T | undefined =>

@@ -1,6 +1,5 @@
 /**
- * ルームの核: 1つのルームのいまの状態を持つ、ただ1つの可変のセル。ルールは持たず、ユースケース（usecase/）の純粋な関数に
- * いまの状態と時計の値を渡し、返ってきた次の状態に置き換えて、送るメッセージを返す。I/O はしない。
+ * ルームの核: 1つのルームのいまの状態を持つ、ただ1つの可変のセル。ルールはユースケース（usecase/）が持つ。I/O はしない。
  * Durable Object のサービス（room-service.ts）とテストが、同じこの入口からルームを動かす。
  */
 import type { Dataset } from "../../../shared/dataset";
@@ -46,9 +45,9 @@ export type RoomCore = {
   snapshot: () => ServerMessage;
   /** 端末から届いたメッセージを処理して、送るメッセージを返す。 */
   handle: (memberId: string, message: ClientMessage) => Outgoing[];
-  /** 入れておく締め切りのアラームの時刻。受付中でなければ null。 */
+  /** 入れておくアラームの時刻。なければ null。 */
   alarmAt: () => number | null;
-  /** 締切時刻 + 猶予を過ぎていれば締める（アラーム）。 */
+  /** アラーム。締切を過ぎていれば締め、時刻が来た出現を知らせる。 */
   deadline: () => Outgoing[];
   /** 保存できなかった操作を、送った人にだけ断る（何も変えない）。 */
   refuse: (memberId: string, message: ClientMessage) => Outgoing[];
@@ -95,7 +94,7 @@ function cell(deps: RoomDeps, start: { state: RoomState; written: RoomState | nu
     data: () => dataOf(deps.datasets),
     snapshot: () => snapshotOf(state, ctxOf(deps)),
     handle: (memberId, message) => take(receive(state, carried, memberId, message, ctxOf(deps))),
-    alarmAt: () => alarmAtOf(state),
+    alarmAt: () => alarmAtOf(state, deps.datasets),
     deadline: () => take(tick(state, carried, ctxOf(deps))),
     refuse: (memberId, message) => refuse(state, memberId, message, ctxOf(deps)),
   };
@@ -106,9 +105,8 @@ export const createRoomCore = (deps: RoomDeps, init: { code: string; settings: S
   cell(deps, { state: createRoom(deps.datasets, init), written: null, carried: [] });
 
 /**
- * 保存した形から戻す。`deps` にはルームを作ったときのデータセットを渡す。
- * 機械の版が違う保存や、局面にならない保存は戻さずに null（ルームはなかったことになる）。
- * 締切時刻 + 猶予を過ぎていれば、戻すときに締める（締めた分は書く必要があり、知らせは次の操作かアラームで配る）。
+ * 保存した形から戻す。`deps` にはルームを作ったときのデータセットを渡す。戻せない保存は null（ルームはなかったことになる）。
+ * 休んでいるあいだに過ぎた締切と出現は、戻すときに進める（書く必要があり、知らせは次の操作かアラームで配る。例外59）。
  */
 export function restoreRoomCore(deps: RoomDeps, saved: SavedRoom): RoomCore | null {
   const written = fromSaved(deps.datasets, saved);

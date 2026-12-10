@@ -19,8 +19,9 @@ const CAPTIONS: Record<TutorialScene, { title: string; caption: string }> = {
     caption: "誰かが「ルームを作成」して、部屋番号をみんなに伝えます。参加する人は、ニックネームとチームを選びます。",
   },
   title: {
-    title: "司会者が曲名を出して、BETスタート",
-    caption: "カラオケで曲を流して、みんなで聞きます。司会者が曲名を出して「BETスタート」を押すと、賭けが始まります。",
+    title: "司会者が盤面を出して、BETスタート",
+    caption:
+      "司会者が曲を選ぶと、歌手の名前とワードのカードが出ます。曲名は締め切りのあとに出ます。「BETスタート」で賭けが始まります。",
   },
   bet: {
     title: "チップを選んで、カードに賭ける",
@@ -28,8 +29,9 @@ const CAPTIONS: Record<TutorialScene, { title: string; caption: string }> = {
       "制限時間のうちに、チップを選んでワードのカードをタップします。オッズが高いワードほど、当たったときの戻りが大きくなります。",
   },
   reveal: {
-    title: "答えの開示で、当たりが戻る",
-    caption: "サビに出てきたワードが当たりです。当たりに賭けたコインはオッズの倍率で戻り、外れたコインはなくなります。",
+    title: "曲名が出て、歌われたワードが光る",
+    caption:
+      "締め切ると曲名が出ます。歌われたワードはそのたびに光って回数が増え、×10・×20 は特別に光ります。曲のあと、当たりに賭けたコインはオッズの倍率で戻ります。",
   },
   final: {
     title: "コインがいちばん多いチームの優勝",
@@ -160,10 +162,8 @@ function TutorialDialog({ onClose, audible: audibleAtOpen }: TutorialProps): JSX
               <p>{caption}</p>
             </div>
             {/*
-             * 読み上げる説明。見える説明の aria-live を切り替えると、切り替えたのと同じ描画で文が変わり、読み上げない読み上げソフトが
-             * 多いので、いつも polite の別の場所に、読み上げるときだけ同じ文を入れる（自動で進んだら空にして、読み上げない）。
-             * ポインターを載せただけで止まったとき（hover）は読み上げない（載せるたび、外すたびに読み上げが割り込む）。
-             * 文は頭から見せ直すたびに入れ直し、最初のコマで「戻る」を押して見せ直したときも読み上げる
+             * 読み上げる説明。aria-live を切り替えると読まないソフトが多いので、いつも polite の別の場所に、読むときだけ入れる
+             * （自動で進んだときと hover で止まったときは読まない）。見せ直すたびに入れ直す
              */}
             <VisuallyHidden elementType="p" aria-live="polite" aria-atomic>
               {spoken && <span key={run}>{`${count}。${title}。${caption}`}</span>}

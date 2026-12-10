@@ -11,14 +11,26 @@ import { boardOf, datasetOf, songOf } from "../shared/dataset";
 import { layoutPile } from "./chip-layout";
 import { adminFlow, HOST_IDLE, hostFlow, IDLE, trackPending } from "./flows";
 import type { AdminEvent, AdminRequest, HostEvent, HostRequest, PendingEvent, PendingOp, PlaceOp } from "./flows";
-import { applyBet, settleTeams, withPending } from "./view-update";
+import {
+  applyBet,
+  cardGlowOf,
+  keptGlow,
+  nextFanfare,
+  nextFinale,
+  settleTeams,
+  showsRoundResult,
+  stageOf,
+  undelivered,
+  watchKey,
+  withPending,
+} from "./view-update";
 import type { TeamRequest } from "./view-update";
 import type { Dataset } from "../shared/dataset";
 import { DEMO_DATASET, DEMO_SONG } from "../shared/demo";
 import { ranking as rank, settleRound } from "../shared/payout";
 import { isDemoStage, serverTime } from "../shared/protocol";
-import type { AdminAction, Bet, ClientMessage, Phase, RoomView, ServerMessage, Stage } from "../shared/protocol";
-import { CHIPS, hasPlayers, removeTeamBlock } from "../shared/rules";
+import type { AdminAction, Bet, ClientMessage, Phase, RoomView, ServerMessage } from "../shared/protocol";
+import { CHIPS, hasPlayers, removeTeamBlock, TITLE_LATER } from "../shared/rules";
 import type { Chip } from "../shared/rules";
 
 // ルームの画面の中だけで覚える値（ルームの状態を読まないので device-atoms.ts で作る）。画面からは atoms.xxx で読む
@@ -56,6 +68,8 @@ export const clock = atom<Clock>({
 });
 /** サーバーの時計 − 端末の時計（ミリ秒）。 */
 export const clockOffset = atom(0);
+/** いまのサーバーの時刻（端末の時計に差を足す）。 */
+const serverClock = (get: Getter) => get(clock).read() + get(clockOffset);
 export const connection = atom<Connection>("connecting");
 export const selectedChip = atom<Chip>(CHIPS[0]);
 /** 送ったが、まだ返事が来ていない操作（trackPending で書き換える）。 */
@@ -137,10 +151,7 @@ export const hostSwitch = atom((get) => {
   const request = get(hostRequest);
   return request.status === "sending" ? request.on : get(hostMode);
 });
-/**
- * 司会者モードをオンにしようとしたら、ほかの人（いまの司会者 `host`）がオンにしていた。代わるかを聞いているあいだだけ true。
- * `host.busy` はその司会者を載せた局面のあとに届くので、誰に代わるかは `host` で分かる。
- */
+/** ほかの人が司会者で、代わるかを聞いている（相手は `host`）。 */
 export const hostBusy = atom((get) => get(hostRequest).status === "asking");
 /** いまの司会者（自分のほかに司会者がいれば、その人）。 */
 export const host = atom((get) => get(members)?.find((member) => member.id === get(hostId)) ?? null);
@@ -149,39 +160,17 @@ const lastShown = <Value>(source: Atom<Value | null>) =>
   selectAtom(source, (now, shown: Value | null = null) => now ?? shown);
 /** 司会者が分からないときの呼び方。 */
 export const HOST_UNKNOWN = "ほかの人";
-/**
- * 司会者を代わるかを聞いたときの司会者の名前（司会者が分からなければ HOST_UNKNOWN）。閉じる動きのあいだも、聞いたときの名前を出したままにする（代わったあとの局面で、
- * 自分の名前に変わらない）。まだ聞いていなければ null。
- */
+/** 代わるかを聞いたときの司会者の名前。閉じる動きのあいだも変えない。 */
 export const askedHostName = lastShown(atom((get) => (get(hostBusy) ? (get(host)?.nickname ?? HOST_UNKNOWN) : null)));
 /** 開示した曲の正解ワード。revealed のときだけ。 */
 const answers = field("answers");
 /** いまの局面。デモを開いているあいだはデモの局面（practicing、practiceRevealed）。 */
-export const stageOf = (view: RoomView): Stage => view.demo?.phase ?? view.phase;
 export const stage = atom((get) => {
   const view = get(snapshot);
   return view ? stageOf(view) : undefined;
 });
-/** みんなが盤面や結果を見る局面。進んだら司会者のシートを閉じる（司会者も賭けて、結果を見られるように）。 */
-const WATCH: ReadonlySet<Stage> = new Set([
-  "betting",
-  "revealed",
-  "finished",
-  "closed",
-  "practicing",
-  "practiceRevealed",
-]);
-/** 見る局面と版番号（切れているあいだに進んで同じ局面に戻っても別のものに数えるよう、版番号を添える）。見る局面でなければ null。 */
-function watchKey(view: RoomView | null): string | null {
-  if (!view) return null;
-  const now = stageOf(view);
-  return WATCH.has(now) ? `${now}:${view.version}` : null;
-}
 /** 司会者のシート（S5）が開いているか。書くと開く、閉じる。見る局面に進んだら receiveSnapshot が閉じる。 */
 export const hostSheetOpen = atom(false);
-/** 結果の画面を出す局面（本番の開示。デモを開いていない）。 */
-const showsRoundResult = (view: RoomView) => view.phase === "revealed" && view.demo === null;
-
 /** 曲を待っているか、曲の途中の局面。開示まで済んだ曲の数に、次の曲かいまの曲を足して数える。 */
 const IN_ROUND: ReadonlySet<Phase | undefined> = new Set(["waiting", "titleShown", "betting", "locked"]);
 /** 画面に出すラウンドの番号（1から）。曲を待っているあいだと曲の途中は、次の曲かいまの曲を数え、設定の曲数で止める。 */
@@ -208,14 +197,8 @@ const tune = selectAtom(
 
 const NO_BETS: Bet[] = [];
 /** いまの曲に置かれたチップ。デモ中は練習用の台帳。 */
-const bets = atom((get) => {
-  const view = get(snapshot);
-  return (view?.demo ? view.demo.bets : view?.bets) ?? NO_BETS;
-});
-/**
- * 答え合わせに使う曲。デモの開示では練習の曲（答えを持っている）。本番の曲の答えは端末のデータセットにないので、
- * 本番の開示では開示の局面に載った正解ワードを入れる。開示の前は null。
- */
+const bets = atom((get) => (get(snapshot)?.demo ?? get(snapshot))?.bets ?? NO_BETS);
+/** 答え合わせに使う曲。答えは開示の局面の正解ワードを入れる。開示の前は null。 */
 const answeredSong = atom((get) => {
   const { song } = get(tune);
   const revealed = get(answers);
@@ -317,6 +300,35 @@ export const hitWords = atom((get) => {
 /** そのカードが開示で何番目に開くか（当たりの並びの番号）。外れは -1、開示の前は undefined。 */
 export const cardOrder = atomFamily((wordId: string) => atom((get) => get(result)?.answers.indexOf(wordId)));
 
+/** 歌唱中の同期（F24〜F29）。 */
+export const sync = atom((get) => get(displayed)?.sync ?? null);
+/** 歌唱中か。デモのあいだは数えない。 */
+export const singing = atom((get) => get(stage) === "locked" && get(sync) !== null);
+const sungMarks = atom((get) => get(singing) || (get(stage) === "revealed" && get(sync) !== null));
+
+const glowPickingSince = atom<number | null>(null);
+/** 司会者が手動発光のワードを選んでいる（F27）。同期が変わったらやめる。 */
+export const glowPicking = atom(
+  (get) => get(singing) && get(hostMode) && get(glowPickingSince) === get(sync)?.startedAt,
+  (get, set, on: boolean) => set(glowPickingSince, on ? (get(sync)?.startedAt ?? null) : null),
+);
+
+/** 盤面の見出しと、その下の1行。曲名は締め切るまで伏せる（指示書7）。 */
+export const heading = atom((get) => {
+  const { dataset, song } = get(tune);
+  const artist = dataset?.artist.name;
+  const hidden = get(stage) === "titleShown" || get(stage) === "betting";
+  return hidden ? { title: artist, sub: TITLE_LATER, hidden } : { title: song?.title, sub: artist, hidden };
+});
+
+/** そのカードの発光と回数。差は届いたときに1回だけ数え、過ぎた光り方は流し直さない（F29、例外57、58）。 */
+export const cardGlow = atomFamily((wordId: string) =>
+  selectAtom(
+    atom((get) => (get(sungMarks) ? cardGlowOf(get(sync)!, wordId, serverClock(get), get(stage)!) : null)),
+    keptGlow,
+  ),
+);
+
 /** 自チームの残高から、返事待ちのチップを引いた額。 */
 export const spendable = atom((get) => {
   const placing = get(pendingOps).filter((op): op is PlaceOp => op.kind === "place");
@@ -348,6 +360,8 @@ export const confirm = atom((get) => {
 export const confirmShown = lastShown(confirm);
 /** 司会者の操作を送って、受け付けたか断ったかの返事を待っているあいだ true。 */
 export const adminBusy = atom((get) => get(adminRequest).status === "sending");
+/** 手動発光で押せるか。選んでいなければ null。 */
+export const glowTap = atom((get) => (get(glowPicking) ? get(live) && !get(adminBusy) : null));
 /**
  * サーバーの返事（局面か知らせ）を待っているか。チップ、司会者の操作、チームの変更、司会者モードのオン・オフ。
  * 通信が知らせなく切れたら返事が来ないので、room-link がこれを見て、待ちすぎたらつなぎ直す。
@@ -383,22 +397,25 @@ const ticking = atom(
 );
 ticking.onMount = (start) => start();
 
-/**
- * 締切時刻までの残り秒（切り上げ）。サーバーの時計とのずれを直して端末の時計で数える。読む画面があるあいだだけ
- * TICK_MS ごとに数え直し、秒が変わったときだけ変わる。締切時刻がなければ null。
- */
+/** 締切時刻までの残り秒（切り上げ）。読む画面があるあいだだけ数え直し、秒が変わったときだけ変わる。締切時刻がなければ null。 */
 export const remaining = atom((get) => {
   get(ticking);
   const at = get(deadline);
   if (typeof at !== "number") return null;
-  return Math.max(0, Math.ceil((at - get(clock).read() - get(clockOffset)) / 1000));
+  return Math.max(0, Math.ceil((at - serverClock(get)) / 1000));
 });
 
-/**
- * 締切時刻を過ぎた（残り 0 秒）。残り秒と同じ時計で数えるので、残り時間の表示が 0 になるのと同じときに変わる。
- * 締切時刻がなければ false。秒が変わるたびには変わらず、過ぎたときに1回だけ変わる。
- */
+/** 締切時刻を過ぎた。残り秒と同じ時計で数えるので、残り時間の表示が 0 になるのと同じときに変わる。 */
 export const timeUp = atom((get) => get(remaining) === 0);
+
+/** 歌唱中の曲の位置（秒）。0 から曲の長さまでに収め、同期を終えたら数えない。 */
+export const songSeconds = atom((get) => {
+  const current = get(sync);
+  if (current === null || current.ended) return null;
+  get(ticking);
+  const ms = serverClock(get) - current.startedAt + current.offsetMs;
+  return Math.floor(Math.min(Math.max(ms, 0), current.durationMs ?? Infinity) / 1000);
+});
 
 /** 取り消しを送って、返事を待っているチップ。 */
 const undoing = atom((get) => new Set(get(pendingOps).flatMap((op) => (op.kind === "undo" ? [op.target] : []))));
@@ -456,8 +473,8 @@ function tierOf(coins: number): WinTier {
 }
 
 /**
- * 開示した曲で自チームが増やしたコイン（賭けた分を引いた差し引き）と、演出の段階。増えていなければ演出はしない。大穴は盤面でいちばん高いオッズのワードを当てたとき。
- * `paid` は開示で残高に足された額（賭けた分を含む）。上の帯の残高をここから数え上げる。
+ * 開示した曲で自チームが増やしたコイン（差し引き）と、演出の段階。大穴は盤面でいちばん高いオッズのワードを当てたとき。
+ * `paid` は開示で残高に足された額（賭けた分を含む）。
  */
 export const myWin = atom((get): { coins: number; paid: number; tier: WinTier } | null => {
   const settled = get(result);
@@ -514,55 +531,10 @@ export const serverNow = (offset: number): ReturnType<typeof serverTime> => serv
 /** 端末の時計で締切時刻を過ぎた。サーバーの締め切りが届く前でもタップを受け付けない（要件の例外12）。 */
 const pastDeadline = (get: Getter) => {
   const at = get(deadline);
-  return typeof at === "number" && get(clock).read() + get(clockOffset) >= at;
+  return typeof at === "number" && serverClock(get) >= at;
 };
 /** いまはタップ（チップを置く、外す）を受け付けない。賭けられないか、端末の時計で締切時刻を過ぎた。 */
 const tapsClosed = (get: Getter) => !get(canBet) || pastDeadline(get);
-
-/**
- * つなぎ直す前と同じ曲（デモなら同じ練習）の賭けの途中か。デモは練習の最中のまま、本番は同じ曲で受付中か締め切ったあと。
- */
-const sameTable = (before: RoomView, after: RoomView) =>
-  before.demo || after.demo
-    ? before.demo?.phase === "practicing" && after.demo?.phase === "practicing"
-    : before.songId === after.songId &&
-      before.played === after.played &&
-      (after.phase === "betting" || after.phase === "locked");
-
-/**
- * つないだ直後の局面に入っていない、返事待ちの置いたチップ（届いていない）。つなぎ直す前と同じ曲の賭けの途中のときだけ数える
- * （曲が進んでいたら、届いて精算まで済んだかもしれない）。
- */
-function undelivered(before: RoomView | null, view: RoomView, ops: readonly PendingOp[]): PlaceOp[] {
-  const resumed = before !== null && sameTable(before, view);
-  const kept = new Set([...view.bets, ...(view.demo?.bets ?? [])].map((bet) => bet.opId));
-  return resumed ? ops.filter((op): op is PlaceOp => op.kind === "place" && !kept.has(op.opId)) : [];
-}
-
-/**
- * 開示の演出を出す曲（fanfareRound）の次の値。その曲の開示を初めて受けたときに始める。デモから戻ったときや読み込み直し
- * （前の局面がない）では始めず、結果の画面のあいだにつなぎ直しても止めない。結果の画面を離れたら（デモを開いたときも）やめる。
- */
-function nextFanfare(before: RoomView | null, view: RoomView, current: number | null): number | null {
-  const firstReveal = before !== null && (before.phase !== "revealed" || before.played !== view.played);
-  if (showsRoundResult(view)) return firstReveal ? view.played : current;
-  return null;
-}
-
-/**
- * 最終結果の演出を出すか（finale）の次の値。最終結果に進んだのを受けたら立て、最終結果の画面（finished、closed）を離れたら
- * 下ろす。読み込み直し（前の局面がない）と、閉じたとき（finished から closed）には立て直さない。
- */
-function nextFinale(before: RoomView | null, view: RoomView, shown: boolean): boolean {
-  switch (view.phase) {
-    case "finished":
-      return shown || (before !== null && before.phase !== "finished");
-    case "closed":
-      return shown;
-    default:
-      return false;
-  }
-}
 
 const BET_REJECTED = {
   insufficient: "コインが足りません",
@@ -608,7 +580,9 @@ function receiveSnapshot(get: Getter, set: Setter, message: Extract<ServerMessag
   set(rejection, null);
   // 見る局面に進んだら（同じ局面でも版が変われば進んだと数える）、司会者のシートを閉じる。賭けが入っても局面は変わらない
   const watching = watchKey(view);
-  if (watching !== null && watching !== watchKey(before)) set(hostSheetOpen, false);
+  const syncStarted = view.sync !== null && !before?.sync;
+  if (syncStarted || (watching !== null && watching !== watchKey(before))) set(hostSheetOpen, false);
+  if (view.phase !== "locked") set(glowPickingSince, null);
   set(snapshot, view);
   set(clockOffset, message.serverNow - get(clock).read());
   set(connection, "live");
@@ -740,13 +714,14 @@ export const admin = atom(null, (get, set, action: AdminAction) => {
 /** 確認ダイアログを挟む大事な操作と、そこで聞くこと。 */
 export const CONFIRM_QUESTION: Partial<Record<AdminAction["kind"], string>> = {
   reveal: "答えを開示しますか？",
+  syncEnd: "同期を終えて、残りの出現を光らせないようにしますか？",
   final: "最終結果へ進みますか？",
   end: "ゲームを終了して、最終結果を出しますか？",
   playAgain: "いまの結果を消して、同じメンバーでもう一度遊びますか？",
   close: "ルームを閉じますか？",
 };
 /** 確認する操作のうち、司会者モードの「取り消し」で戻せないもの。 */
-export const NO_UNDO: ReadonlySet<AdminAction["kind"]> = new Set(["playAgain", "close"]);
+export const NO_UNDO: ReadonlySet<AdminAction["kind"]> = new Set(["syncEnd", "playAgain", "close"]);
 
 /**
  * 大事な操作は確認ダイアログを挟み、ほかはそのまま送る。

@@ -134,12 +134,7 @@ export function createRoomService(ports: RoomPorts): RoomService {
     if (!commit(room, out, log)) throw new Error("room save failed");
   }
 
-  /**
-   * アラームを、締切時刻（受付中）か、保存を消す時刻（最後の操作から `idleLimit`）に合わせる。
-   * 保存を消す時刻は操作のたびに先へ延びるが、そのたびに入れ直すと書く行が増える。入れてあるアラームは保存を消す時刻より
-   * 後にはならず（延びるだけなので）、早く鳴るぶんには鳴ったときに入れ直せば済むので、締切がなければ、入れてあるものを
-   * そのままにする（受付が終わったあとに残った締切のアラームも同じ）。
-   */
+  /** アラームを、ルームが要る時刻（締切か次の出現）か保存を消す時刻に合わせる。要る時刻がなければ、入れてあるものを残す。 */
   function schedule(room: Live, log: Log): void {
     const deadline = room.core.alarmAt();
     const kept = deadline === null ? typeof alarmAt === "number" : alarmAt === deadline;

@@ -163,7 +163,8 @@
           }
         ],
         "party/async-in-transition": "error",
-        "party/form-action": "error"
+        "party/form-action": "error",
+        "party/song-title": "error"
       }
     },
     {

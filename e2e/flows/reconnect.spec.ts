@@ -6,14 +6,16 @@ import { FLOW_TIMEOUT, startGame } from "./steps";
 
 test.describe.configure({ timeout: FLOW_TIMEOUT });
 
-test("切れているあいだに司会者が曲名を出しても、つながり直すと参加者にも同じ曲名が出る", async ({ party }) => {
-  // Arrange: 曲を待っているあいだに、はなこの回線が切れ、そのあいだに司会者が曲名を出す
+test("切れているあいだに司会者が盤面を出しても、つながり直すと参加者にも同じ見出し（歌手名）が出る", async ({
+  party,
+}) => {
+  // Arrange: 曲を待っているあいだに、はなこの回線が切れ、そのあいだに司会者が盤面を出す
   const { code, host } = await party.host();
   const { phone: hanako, line } = await party.joinOnLine(code, "はなこ", "チーム2");
   await startGame(host, hanako);
   await line.cut();
   await expect(hanako.room.reconnecting).toBeVisible();
-  await host.host.playNextSong("曲名を表示");
+  await host.host.playNextSong("盤面を出す");
   await host.room.beforeBet.waitFor();
   const title = await host.room.songTitle.textContent();
 

@@ -9,6 +9,7 @@ import type { SavedRoom } from "../src/server/room/usecase/saved";
 import { withoutAnswers } from "../src/shared/dataset";
 import type { AdminAction, ClientMessage, RoomView } from "../src/shared/protocol";
 import { DEFAULT_SETTINGS, DEMO_COINS, GRACE_MS, MAX_MEMBERS, NICKNAME_MAX, RESCUE_COINS } from "../src/shared/rules";
+import { artistSix, artistTwin } from "./datasets";
 import { roomDeps } from "./fakes";
 import {
   admin,
@@ -28,7 +29,6 @@ import {
   playSong,
   restoreFrom,
   revealedRoom,
-  sampleDatasets,
   startedRoom,
   stored,
   types,
@@ -388,8 +388,8 @@ describe("1曲の流れ", () => {
   });
 
   it("BETスタートで締切時刻を決め、猶予を足した時刻にアラームを掛ける", () => {
-    // Arrange
-    const { core, clock, go } = startedRoom();
+    // Arrange: 制限時間 20秒
+    const { core, clock, go } = startedRoom({ ...DEFAULT_SETTINGS, betSeconds: 20 });
     go({ kind: "showTitle", songId: "a1" });
     const startedAt = clock.now;
 
@@ -1086,13 +1086,11 @@ describe("1曲の流れ", () => {
     expect(coinsOf(core.view())).toEqual(coins);
   });
 
-  /** 本物のデータセットの最初の歌手で、設定の曲数（5曲）を流し終えたルーム。 */
+  /** 6曲を持つ歌手（歌手S）で、設定の曲数（5曲）を流し終えたルーム。 */
   function allPlayed() {
-    const sets = sampleDatasets();
-    const artist = sets[0]!;
-    const room = startedRoom({ ...DEFAULT_SETTINGS, songCount: 5 }, artist.artist.id, sets);
-    for (const song of artist.songs.slice(0, 5)) playSong(room, song.id);
-    return { ...room, unplayed: artist.songs[5]!.id };
+    const room = startedRoom({ ...DEFAULT_SETTINGS, songCount: 5 }, artistSix.artist.id, [artistSix]);
+    for (const song of artistSix.songs.slice(0, 5)) playSong(room, song.id);
+    return { ...room, unplayed: artistSix.songs[5]!.id };
   }
 
   it.for<{ name: string; arrange: () => { go: (action: AdminAction) => unknown }; action: AdminAction }>([
@@ -1136,7 +1134,7 @@ describe("1曲の流れ", () => {
     expect(types(out)).toEqual(["admin.rejected"]);
   });
 
-  it("設定の曲数を流し終えたら、まだ流していない曲でも出せない（本物のデータセット）", () => {
+  it("設定の曲数を流し終えたら、まだ流していない曲でも出せない", () => {
     // Arrange
     const { go, unplayed } = allPlayed();
 
@@ -1147,7 +1145,7 @@ describe("1曲の流れ", () => {
     expect(types(out)).toEqual(["admin.rejected"]);
   });
 
-  it("設定の曲数を流し終えたら、最終結果へ進める（本物のデータセット）", () => {
+  it("設定の曲数を流し終えたら、最終結果へ進める", () => {
     // Arrange
     const { core, go } = allPlayed();
 
@@ -1158,7 +1156,7 @@ describe("1曲の流れ", () => {
     expect(core.view()).toMatchObject({ phase: "finished", played: 5 });
   });
 
-  it("最終結果を取り消して待機に戻っても、曲数を流し終えたので曲名を出せない（本物のデータセット）", () => {
+  it("最終結果を取り消して待機に戻っても、曲数を流し終えたので曲名を出せない", () => {
     // Arrange
     const { go, unplayed } = allPlayed();
     go({ kind: "final" });
@@ -1172,18 +1170,17 @@ describe("1曲の流れ", () => {
   });
 });
 
-describe("流した曲は歌手ごとに覚える（本物のデータセット）", () => {
-  // 曲の ID はデータセットの中でだけ重ならない（src/data の2つは、どちらも s001 から始まる）。
+describe("流した曲は歌手ごとに覚える", () => {
+  // 曲の ID はデータセットの中でだけ重ならない（歌手S と歌手W は、どちらも s001 を持つ）。
   // ほかの歌手の同じ ID の曲は、まだ流していない曲として出せる
 
-  /** 1人目の歌手で、2人目の歌手にも同じ ID がある曲を開示まで流したルーム。 */
+  /** 1人目の歌手（歌手S）で、2人目の歌手（歌手W）にも同じ ID がある曲を開示まで流したルーム。 */
   function playedSharedId() {
-    const sets = sampleDatasets();
-    const [first, second] = sets;
-    const shared = first!.songs.find((song) => second!.songs.some((other) => other.id === song.id))!;
-    const room = startedRoom(DEFAULT_SETTINGS, first!.artist.id, sets);
+    const [first, second] = [artistSix, artistTwin];
+    const shared = first.songs.find((song) => second.songs.some((other) => other.id === song.id))!;
+    const room = startedRoom(DEFAULT_SETTINGS, first.artist.id, [first, second]);
     playSong(room, shared.id);
-    return { ...room, first: first!.artist.id, second: second!.artist.id, songId: shared.id };
+    return { ...room, first: first.artist.id, second: second.artist.id, songId: shared.id };
   }
 
   it("歌手を替えれば、流した曲と同じ ID の曲を出せる", () => {
@@ -1516,7 +1513,7 @@ describe("デモ（開示から入る）", () => {
     expect(out.at(-1)!.message).toMatchObject({ type: "bet.rejected", reason: "invalid" });
   });
 
-  it("デモの開示で練習のコインを払い戻し（きみ 500 × 1.5 = 750）、本番は変えない", () => {
+  it("デモの開示で練習のコインを払い戻し（きみ 500 × 2 = 1000）、本番は変えない", () => {
     // Arrange
     const { core, go, main } = practicing();
 
@@ -1524,7 +1521,7 @@ describe("デモ（開示から入る）", () => {
     go({ kind: "demoReveal" });
 
     // Assert
-    expect(core.view().demo).toMatchObject({ phase: "practiceRevealed", coins: { t1: 1250, t2: 1000, t3: 1000 } });
+    expect(core.view().demo).toMatchObject({ phase: "practiceRevealed", coins: { t1: 1500, t2: 1000, t3: 1000 } });
     expect(mainOf(core)).toBe(main);
   });
 

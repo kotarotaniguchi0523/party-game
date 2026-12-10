@@ -55,7 +55,7 @@ type ActProps = {
 };
 
 /** 司会者の操作のボタン。返事待ちは isPending、押せないとき（つながっていない、`blocked` のわけがある）は押しても送らない。 */
-function Act({ action, tone, blocked, children }: ActProps) {
+export function Act({ action, tone, blocked, children }: ActProps): JSX.Element {
   const live = useAtomValue(atoms.live);
   const busy = useAtomValue(atoms.adminBusy);
   const request = useSetAtom(atoms.requestAdmin);
@@ -189,7 +189,7 @@ function HostActions() {
           {more ? (
             <>
               <ArtistPicker />
-              <SongPicker kind="showTitle" label="曲名を表示" />
+              <SongPicker kind="showTitle" label="盤面を出す" />
             </>
           ) : (
             <p className="sheet-note">設定の曲数を流し終えました。「終了」で最終結果に進みます。</p>
@@ -203,6 +203,7 @@ function HostActions() {
     case "titleShown":
       return (
         <div className="actions">
+          <PickedSong />
           <Act action={{ kind: "betStart" }} tone="primary">
             BETスタート
           </Act>
@@ -212,6 +213,7 @@ function HostActions() {
     case "betting":
       return (
         <div className="actions">
+          <PickedSong />
           <Act action={{ kind: "abort" }} tone="danger">
             中断（賭けを全部戻す）
           </Act>
@@ -220,6 +222,7 @@ function HostActions() {
     case "locked":
       return (
         <div className="actions">
+          <SyncStart />
           <Act action={{ kind: "reveal" }} tone="primary">
             答えを開示
           </Act>
@@ -267,6 +270,24 @@ function HostActions() {
     case undefined:
       return null;
   }
+}
+
+/** 選んだ曲。盤面には締め切るまで曲名が出ないので、司会者はここで確かめる。 */
+function PickedSong() {
+  const { song } = useAtomValue(atoms.table);
+  return <p className="sheet-note">選んだ曲: {song?.title}（参加者には締め切りのあとに出ます）</p>;
+}
+
+/** 同期開始（F24）。始めたあとの操作は盤面の下に出る。 */
+function SyncStart() {
+  const sync = useAtomValue(atoms.sync);
+  if (sync?.ended) return <p className="sheet-note">同期を終えました。手動発光は盤面の下にあります。</p>;
+  if (sync !== null) return <p className="sheet-note">同期中です。補正と手動発光は盤面の下にあります。</p>;
+  return (
+    <Act action={{ kind: "syncStart" }} tone="primary">
+      同期開始（カラオケを流すのと同時に）
+    </Act>
+  );
 }
 
 function ArtistPicker() {

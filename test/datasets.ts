@@ -22,7 +22,7 @@ function checked(input: Dataset): Dataset {
   return result.dataset;
 }
 
-/** 盤面を `board` で絞る曲と、ワード表全体を使う曲の両方を持つ歌手。 */
+/** 盤面を `board` で絞る曲と、ワード表全体を使う曲の両方を持つ歌手。曲A1 だけ歌唱中のタイムラインを持つ。 */
 export const artistA: Dataset = checked({
   schemaVersion: 1,
   artist: { id: "artist-a", name: "歌手A" },
@@ -33,7 +33,21 @@ export const artistA: Dataset = checked({
     { id: "a-sky", text: "空", odds: 1.5 },
   ],
   songs: [
-    { id: "a1", title: "曲A1", answers: ["a-summer", "a-bike"], board: ["a-summer", "a-tears", "a-bike"] },
+    {
+      id: "a1",
+      title: "曲A1",
+      answers: ["a-summer", "a-bike"],
+      board: ["a-summer", "a-tears", "a-bike"],
+      // 同じ時刻の2つの出現（まとめて知らせる）と、同じワードの2回目の出現
+      timeline: {
+        durationMs: 30_000,
+        occurrences: [
+          { wordId: "a-summer", atMs: 3000 },
+          { wordId: "a-bike", atMs: 3000 },
+          { wordId: "a-summer", atMs: 12_000 },
+        ],
+      },
+    },
     { id: "a2", title: "曲A2", answers: ["a-tears"] },
     { id: "a3", title: "曲A3", answers: ["a-sky"] },
   ],
@@ -70,6 +84,25 @@ export const artistTie: Dataset = checked({
     { id: "tie1", title: "曲T1", answers: ["t-sky", "t-sea", "t-moon"] },
     { id: "tie2", title: "曲T2", answers: ["t-sea"] },
   ],
+});
+
+/** 設定の曲数（5曲）より多い 6曲を持つ歌手。曲の ID は s001 から。 */
+export const artistSix: Dataset = checked({
+  schemaVersion: 1,
+  artist: { id: "artist-six", name: "歌手S" },
+  words: [
+    { id: "s-wind", text: "風", odds: 2 },
+    { id: "s-road", text: "道", odds: 3 },
+  ],
+  songs: ["s001", "s002", "s003", "s004", "s005", "s006"].map((id) => ({ id, title: `曲${id}`, answers: ["s-wind"] })),
+});
+
+/** 歌手S と同じ ID（s001）の曲を持つ、別の歌手。曲の ID はデータセットの中でだけ重ならない。 */
+export const artistTwin: Dataset = checked({
+  schemaVersion: 1,
+  artist: { id: "artist-twin", name: "歌手W" },
+  words: [{ id: "w-snow", text: "雪", odds: 2 }],
+  songs: [{ id: "s001", title: "曲W1", answers: ["w-snow"] }],
 });
 
 export const datasets = [artistA, artistB];

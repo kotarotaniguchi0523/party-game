@@ -98,6 +98,7 @@ export function viewOf(teamCount: number, phase: "lobby" | "betting" | "locked" 
     teams,
     members: membersOf(teams),
     hostId: null,
+    sync: null,
     artistId: null,
     songId: null,
     played: 0,

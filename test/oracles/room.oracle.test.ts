@@ -51,8 +51,9 @@
 import { guarded } from "./crash";
 import { differs, oracleProperty, pass } from "@tanstack/oracles";
 import type { Observation } from "@tanstack/oracles";
-import type { RoomView } from "../../src/shared/protocol";
+import type { AdminAction, RoomView } from "../../src/shared/protocol";
 import {
+  ADMIN_KINDS,
   BETS,
   DECIDED_12_8,
   expectedOf,
@@ -76,6 +77,9 @@ const IN_C = [intent("go"), intent("go", 1), intent("admin", 0, 3, 2), intent("g
 const ROUND = [intent("go"), intent("go"), intent("go"), intent("alarm"), intent("go")];
 /** 締切 + 猶予ちょうどまで進めて、アラームで締める。 */
 const LOCK = [intent("go", 0), intent("alarm")];
+
+/** 司会者（1人目）の操作を種類の名前で選ぶ。 */
+const admin = (kind: AdminAction["kind"], choice = 0) => intent("admin", 0, ADMIN_KINDS.indexOf(kind), choice);
 
 const build =
   (settings: number, ...intents: Intent[][]) =>
@@ -339,6 +343,18 @@ export const constructed = [
     enters: ["チームなしで参加", "チームなしは賭けない"],
     build: build(1, [intent("join", 0, 0, 9), intent("go", 1), intent("join", 0, 1, 1), ...OPENING.slice(2), BETS[0]!]),
   },
+  {
+    // 締めてから歌唱を始め、ワードを手で光らせ、補正を戻し、歌唱を終える
+    name: "歌唱中の操作",
+    enters: ["手動発光", "補正を戻す", "歌唱を終える"],
+    build: build(1, OPENING, BETS, LOCK, [
+      admin("syncStart"),
+      admin("syncAdjust", 1),
+      admin("manualGlow", 0),
+      admin("syncReset"),
+      admin("syncEnd"),
+    ]),
+  },
 ];
 export const states = [
   "置いた",
@@ -380,6 +396,9 @@ export const states = [
   "司会者でない人の古い版",
   "チームなしで参加",
   "チームなしは賭けない",
+  "手動発光",
+  "補正を戻す",
+  "歌唱を終える",
 ];
 
 // ---- Act: 本物の RoomCore に流す ----
@@ -432,6 +451,17 @@ function reachedHostAndTeams(
   ) {
     reached.add("チームなしは賭けない");
   }
+}
+
+/** 歌唱中の司会者の操作（手動発光、補正を戻す、歌唱を終える）で入った局面を `reached` に足す。 */
+function reachedSinging(action: Step, prev: ViewProjection | undefined, obs: Observed, reached: Set<string>): void {
+  const before = prev?.sync;
+  const after = obs.view.sync;
+  if (action.t !== "admin" || !before || !after || before.ended) return;
+  const { kind } = action.action;
+  if (kind === "manualGlow" && after.glows.length > before.glows.length) reached.add("手動発光");
+  if (kind === "syncReset" && after.offsetMs !== before.offsetMs) reached.add("補正を戻す");
+  if (kind === "syncEnd" && after.ended) reached.add("歌唱を終える");
 }
 
 /** 最終結果で入った局面を `reached` に足す。 */
@@ -541,6 +571,7 @@ export function reachedOf(plan: Plan, trace: readonly Observation[]): string[] {
       reached.add("チームの上限");
     }
     reachedHostAndTeams(action, prev, obs, reached);
+    reachedSinging(action, prev, obs, reached);
     if (
       action.t === "admin" &&
       action.action.kind === "updateSettings" &&

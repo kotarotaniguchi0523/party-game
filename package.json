@@ -26,7 +26,7 @@
     "requirements-note": "node scripts/check-requirements-note.ts",
     "test:mutation": "mutator --since main",
     "test:mutation:all": "mutator",
-    "gaps": "oracle-gaps --package . --config vitest.oracle.config.ts --source src/server/room/domain/ledger.ts,src/server/room/domain/room.ts,src/server/room/workflow/events.ts,src/server/room/workflow/room-machine.ts,src/server/room/workflow/demo-machine.ts,src/server/room/workflow/drive.ts,src/server/room/usecase/commands.ts,src/server/room/usecase/view.ts,src/server/room/usecase/saved.ts,src/server/room/service/room-core.ts,src/server/room/service/stored.ts,src/client/chip-layout.ts,src/client/coin-layout.ts,src/client/spill-layout.ts,src/client/tutorial.ts,src/client/tutorial-atoms.ts,src/shared/rules.ts"
+    "gaps": "oracle-gaps --package . --config vitest.oracle.config.ts --source src/server/room/domain/ledger.ts,src/server/room/domain/room.ts,src/server/room/domain/karaoke.ts,src/server/room/workflow/events.ts,src/server/room/workflow/room-machine.ts,src/server/room/workflow/demo-machine.ts,src/server/room/workflow/drive.ts,src/server/room/usecase/commands.ts,src/server/room/usecase/view.ts,src/server/room/usecase/saved.ts,src/server/room/service/room-core.ts,src/server/room/service/stored.ts,src/client/chip-layout.ts,src/client/coin-layout.ts,src/client/spill-layout.ts,src/client/tutorial.ts,src/client/tutorial-atoms.ts,src/shared/rules.ts"
   },
   "dependencies": {
     "@tanstack/react-router": "^1.170.46",
@@ -64,7 +64,7 @@
     "vitest": "5.1.2"
   },
   "engines": {
-    "node": ">=24.22.0 <25"
+    "node": ">=24.24.0 <25"
   },
   "packageManager": "pnpm@12.26.0"
 }

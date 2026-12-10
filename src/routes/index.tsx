@@ -85,7 +85,7 @@ function Home() {
           </h1>
           <i className="logo-mic" aria-hidden />
         </div>
-        <p className="hero-kicker">チームで当てる、サビの歌詞</p>
+        <p className="hero-kicker">チームで当てる、歌われるワード</p>
         <Hoard sides={[TOP_HOARD, TOP_HOARD]} height={2.2} className="hero-hoard">
           <div className="hero-chips" aria-hidden>
             {CHIPS.map((amount) => (
@@ -142,13 +142,13 @@ function Home() {
             </p>
           )}
           <ol>
-            <li>カラオケで曲を流して、みんなで聞きます（歌いません）。</li>
-            <li>司会者が曲名を出すと、ワードのカードとオッズ（×3.5 など）が出ます。</li>
+            <li>司会者が盤面を出すと、歌手の名前とワードのカード、オッズ（×5 など）が出ます。曲名はまだ出ません。</li>
             <li>
               「BETスタート」から制限時間のあいだに、チップを選んでカードをタップして賭けます。ほかのチームの賭けも見えます。
             </li>
+            <li>締め切ると曲名が出ます。カラオケで曲を流すと、歌われたワードのカードが光ります。</li>
             <li>
-              答えの開示で、サビに出てきたワードに賭けたコインがオッズの倍率で戻ります。外れたコインはなくなります。
+              答えの開示で、曲に出てきたワードに賭けたコインがオッズの倍率で戻ります。外れたコインはなくなります。
             </li>
             <li>決めた曲数を終えて、コインがいちばん多いチームの優勝です。</li>
           </ol>

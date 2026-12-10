@@ -24,10 +24,10 @@ export async function startGame(host: Phone, player: Phone): Promise<void> {
   await host.host.pickArtist();
 }
 
-/** さらに司会者が曲名を出し、BETスタートを押す。参加者に残り時間が出るまで待つ。 */
+/** さらに司会者が盤面を出し、BETスタートを押す。参加者に残り時間が出るまで待つ。 */
 export async function startBetting(host: Phone, player: Phone): Promise<void> {
   await startGame(host, player);
-  await host.host.playNextSong("曲名を表示");
+  await host.host.playNextSong("盤面を出す");
   await player.room.beforeBet.waitFor();
   await host.host.press("BETスタート");
   await player.room.timer.waitFor();
