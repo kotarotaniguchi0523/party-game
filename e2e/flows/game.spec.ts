@@ -59,7 +59,10 @@ test("ルームを作り、2人が部屋番号で参加して、1曲を賭けて
     await expect(host.room.roundResult(1)).toBeVisible();
   });
 
-  await test.step("司会者が次の曲を出すと、はなこに2曲目の盤面が出る", async () => {
+  await test.step("司会者が歌手を変えて次の曲を出すと、はなこに2曲目の盤面が出る", async () => {
+    // Arrange: 歌手ごとの曲は1曲（全3ゲーム・3曲で、各ゲームが別の歌手）なので、流し終えた歌手から次の歌手に変える
+    await host.host.pickArtist(1);
+
     // Act
     await host.host.playNextSong("次の曲へ");
 
