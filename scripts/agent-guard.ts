@@ -25,9 +25,105 @@ type Verdict = string | undefined;
 
 const APPROVALS = "lint/approvals.ts";
 const LOCK = "lint/config-lock.json";
-/** 書き換える操作（読むだけのコマンドは止めない）。 */
+/** 書き換える操作（読むだけのコマンドは止めない）。リダイレクト（>）は redirects で、書く先を見て決める。 */
 const WRITES =
-  /(?:>|\btee\b|\bsed\s+-i|\bperl\s+-[a-z]*i|\bmv\b|\bcp\b|\brm\b|\btruncate\b|\bpython3?\b|\bnode\s+-e|\bgit\s+(?:checkout|restore|apply)\b)/u;
+  /(?:\btee\b|\bsed\s+-i|\bperl\s+-[a-z]*i|\bmv\b|\bcp\b|\brm\b|\btruncate\b|\bpython3?\b|\bnode\s+-e|\bgit\s+(?:checkout|restore|apply)\b)/u;
+
+/** リダイレクトで書く先（`2>&1` のような向け直しと /dev/null は書かないので除く）。 */
+function redirects(command: string): string[] {
+  return [...command.matchAll(/>(?!>|&)\s*(?<target>[^\s;&|)]+)/gu)]
+    .map((match) => match.groups?.target ?? "")
+    .filter((target) => target !== "/dev/null");
+}
+
+/** `file` を書き換えるコマンドか（file を省くと、どこかのファイルを書き換えるか）。 */
+function writes(command: string, file?: string): boolean {
+  if (file !== undefined && !command.includes(file)) return false;
+  const targets = redirects(command);
+  return (
+    WRITES.test(command) || (file === undefined ? targets.length > 0 : targets.some((each) => each.includes(file)))
+  );
+}
+
+/** 引用符で囲んだ所を1つの語（_）にする（コミットの文などに書いた字を、コマンドの引数と取り違えない）。 */
+const unquote = (command: string) => command.replaceAll(/"(?:[^"\\]|\\.)*"|'[^']*'/gu, "_");
+
+/** コマンドを `;`、`&`、`|`、改行、括弧、バッククォートで区切り、語に分ける（語の引用符は外す）。 */
+function segments(command: string): string[][] {
+  return command
+    .split(/[;&|\n()`]/u)
+    .map((segment) =>
+      segment
+        .trim()
+        .split(/\s+/u)
+        .map((word) => word.replaceAll(/["']/gu, ""))
+        .filter(Boolean),
+    )
+    .filter((words) => words.length > 0);
+}
+
+const RUNNERS = new Set(["pnpm", "npm", "yarn", "vp", "bun"]);
+
+/** パッケージのスクリプトとして流す名前（`pnpm -s run deploy:staging` の `deploy:staging`）。 */
+function scriptsRun(command: string): string[] {
+  return segments(command).flatMap((words) => {
+    const at = words.findIndex((word) => RUNNERS.has(word));
+    if (at === -1) return [];
+    const rest = words.slice(at + 1).filter((word) => word !== "run" && word !== "run-script");
+    const first = rest.findIndex((word) => !word.startsWith("-"));
+    if (first === -1) return [];
+    const [name = "", ...after] = rest.slice(first);
+    // `--filter app deploy` のように、値をとる旗の後ろの語は値かもしれないので、次の語も見る
+    const next = first > 0 ? after.find((word) => !word.startsWith("-")) : undefined;
+    return next === undefined ? [name] : [name, next];
+  });
+}
+
+/** lint-lock（鍵を作り直すスクリプト）を流すか。読むだけ（cat scripts/lint-lock.ts など）は流さない。 */
+function runsLintLock(command: string): boolean {
+  if (scriptsRun(command).includes("lint-lock")) return true;
+  return segments(command).some((words) => {
+    const head = words.find((word) => !/^\w+=/u.test(word)) ?? "";
+    const runs = words.some((word) => ["node", "tsx", "bun", "deno"].includes(word)) || head.endsWith("lint-lock.ts");
+    return runs && words.some((word) => word.endsWith("lint-lock.ts"));
+  });
+}
+
+/** 値をとる `git commit` の長い旗（次の語はその値）。 */
+const COMMIT_VALUE_FLAGS = new Set([
+  "--message",
+  "--file",
+  "--reuse-message",
+  "--reedit-message",
+  "--author",
+  "--date",
+  "--template",
+  "--cleanup",
+  "--fixup",
+  "--squash",
+  "--trailer",
+]);
+
+/** 短い旗のまとまり（`-am` など）を、値をとる旗（-m、-F、-C、-c、-t）の前の旗と、そこで値が終わるかに分ける。 */
+function shortFlags(word: string | undefined): { flags: string; needsValue: boolean } | undefined {
+  const groups = /^-(?<flags>[^mFCct]*)(?<value>[mFCct])?(?<rest>.*)$/u.exec(word ?? "")?.groups;
+  if (groups === undefined || !/^-[A-Za-z]+$/u.test(word ?? "")) return undefined;
+  return { flags: groups.flags ?? "", needsValue: groups.value !== undefined && groups.rest === "" };
+}
+
+/** `git commit` の旗に -n（--no-verify の短い形）があるか。-m などの値（引用符の中も）は旗として読まない。 */
+function commitSkipsHooks(command: string): boolean {
+  return segments(unquote(command)).some((words) => {
+    const at = words.indexOf("commit");
+    if (at === -1 || !words.slice(0, at).includes("git")) return false;
+    const args = words.slice(at + 1);
+    return args.some((word, index) => {
+      const before = args[index - 1];
+      const isValue = COMMIT_VALUE_FLAGS.has(before ?? "") || shortFlags(before)?.needsValue === true;
+      return !isValue && shortFlags(word)?.flags.includes("n") === true;
+    });
+  });
+}
 
 const NO_PROD = say(
   "ops/no-prod-deploy",
@@ -95,10 +191,7 @@ function checkCf(command: string): Verdict {
 }
 
 function checkHooks(command: string): Verdict {
-  const skip =
-    /--no-verify\b/u.test(command) ||
-    /\bcore\.hooksPath\b/u.test(command) ||
-    /\bgit\b[^;&|\n]*\bcommit\b[^;&|\n]*\s-[A-Za-z]*n[A-Za-z]*(?:\s|$)/u.test(command);
+  const skip = /--no-verify\b/u.test(command) || /\bcore\.hooksPath\b/u.test(command) || commitSkipsHooks(command);
   return skip
     ? say(
         "ops/no-skip-hooks",
@@ -110,7 +203,7 @@ function checkHooks(command: string): Verdict {
 }
 
 function checkGuardedFiles(command: string): Verdict {
-  if (command.includes("lint-lock") || (command.includes(LOCK) && WRITES.test(command))) {
+  if (runsLintLock(command) || writes(command, LOCK)) {
     return say(
       "meta/lint-config-lock",
       `${LOCK} を書き換えようとした`,
@@ -118,7 +211,7 @@ function checkGuardedFiles(command: string): Verdict {
       "lint の設定を直す。緩めるなら lint/approvals.ts の config に頼む行（approvedBy と approvedAt は null）を足す",
     );
   }
-  if (command.includes(APPROVALS) && /approved(?:By|At)/u.test(command) && WRITES.test(command)) {
+  if (/approved(?:By|At)/u.test(command) && writes(command, APPROVALS)) {
     return say(
       "meta/approval-by-agent",
       `${APPROVALS} の承認をコマンドで書き換えようとした`,
@@ -126,7 +219,7 @@ function checkGuardedFiles(command: string): Verdict {
       "頼む行は approvedBy と approvedAt を null にして、ファイルを編集して足す",
     );
   }
-  if (/(?:oxlint|eslint)-disable/u.test(command) && WRITES.test(command)) {
+  if (/(?:oxlint|eslint)-disable/u.test(command) && writes(command)) {
     return say(
       "meta/no-disable",
       "コマンドで lint を外す行を書こうとした",
@@ -149,9 +242,9 @@ export function checkBash(command: string): Verdict {
   if (/(?:^|[;&|(`\n]\s*|\b(?:npx|exec|dlx|bunx)\s+)wrangler\b/u.test(command)) {
     return say("ops/no-wrangler", "wrangler を使った", "Cloudflare の操作は cf CLI にそろえた", "cf の同じ操作を使う");
   }
-  const script = /\b(?:pnpm|npm|yarn|vp)\s+(?:run\s+)?(?<name>deploy(?::staging)?)\b/u.exec(command)?.groups?.name;
-  if (script === "deploy") return NO_PROD;
-  if (script === "deploy:staging") return STAGING;
+  const scripts = scriptsRun(command);
+  if (scripts.includes("deploy")) return NO_PROD;
+  if (scripts.includes("deploy:staging")) return STAGING;
   if (
     /api\.cloudflare\.com/u.test(command) &&
     /(?:-X|--request)\s*["']?(?:POST|PUT|PATCH|DELETE)|\s(?:-d|--data\S*)\s/u.test(command)
@@ -185,11 +278,16 @@ export function editedText(tool: string, input: Record<string, unknown>, before:
   return text;
 }
 
-/** 承認を書いた値（null でないもの）。 */
+/** 承認を書いた値（ちょうど null でないもの。キーを引用符で囲んでも、値を式にしても拾う）。型の宣言（string | null）は除く。 */
 function approvalValues(text: string): string[] {
-  return [...text.matchAll(/approved(?:By|At)\s*:\s*(?!\s|null\b|string\s*\|\s*null)(?<value>[^,\n]+)/gu)].map(
-    (match) => match[0],
-  );
+  return [...text.matchAll(/["'`]?(?<key>approved(?:By|At))["'`]?\s*:\s*(?<value>[^,\n}]*)/gu)].flatMap((match) => {
+    const value = (match.groups?.value ?? "")
+      .replace(/\/\/.*$/u, "")
+      .replace(/;\s*$/u, "")
+      .trim();
+    if (value === "null" || /^(?:string\s*\|\s*null|null\s*\|\s*string)$/u.test(value)) return [];
+    return [`${match.groups?.key ?? ""}: ${value}`];
+  });
 }
 
 /** 規則ごとの外す行の数。 */
@@ -244,9 +342,20 @@ export function checkEdit(file: string, before: string, after: string): Verdict 
   return undefined;
 }
 
+/** 値の中の文字（キーも含む）を、入れ子の奥まで拾う。 */
+function stringsIn(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  if (Array.isArray(value)) return value.flatMap((item: unknown) => stringsIn(item));
+  if (value !== null && typeof value === "object") {
+    return Object.entries(value).flatMap(([key, item]) => [key, ...stringsIn(item)]);
+  }
+  return [];
+}
+
 /** Cloudflare の MCP の道具。読むだけのものは通す。 */
 export function checkCloudflareTool(tool: string, input: Record<string, unknown>): Verdict {
-  const text = JSON.stringify(input);
+  // JSON.stringify では引用符が \" になり、`method: "DELETE"` を見落とす。文字の値をそのまま並べて見る
+  const text = stringsIn(input).join("\n");
   if (/fit-redesign/u.test(text)) return checkBash("fit-redesign");
   const name = tool.replace(/^mcp__[^_]+(?:_[^_]+)*?__/u, "");
   const reads = ["search", "docs", "whoami", "workers_diagram"];

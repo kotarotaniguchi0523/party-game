@@ -187,29 +187,95 @@ const overrideName = (override: Json) => JSON.stringify(asList(asObject(override
 
 const OVERRIDE_KEYS = new Set(["files", "rules", "plugins", "jsPlugins"]);
 
-function compareOverrides(locked: Json | undefined, current: Json | undefined): Loosening[] {
-  const before = new Map(asList(locked).map((override) => [overrideName(override), asObject(override)]));
-  const after = new Map(asList(current).map((override) => [overrideName(override), asObject(override)]));
+/** glob の、最初の `*` や `{` より前の決まった頭。 */
+const literalHead = (glob: string) => glob.slice(0, glob.search(/[*?[{]|$/u));
+
+/**
+ * 2つの files が同じファイルにかかりうるか（決まった頭の一方が他方の頭で始まれば、かかりうるとみなす）。
+ * 決めきれないときは、かかりうる側に倒す（見落とすより、人に聞くほうがよい）。
+ */
+function mayOverlap(a: Json | undefined, b: Json | undefined): boolean {
+  const heads = (files: Json | undefined) =>
+    asList(files).map((glob) => literalHead(typeof glob === "string" ? glob : ""));
+  const left = heads(a);
+  const right = heads(b);
+  return left.some((one) => right.some((other) => one.startsWith(other) || other.startsWith(one)));
+}
+
+/**
+ * 鍵の上書きにない規則を、上書きで足したとき、それが上書きする元（一番上の rules と、同じファイルにかかりうる前の上書き）。
+ * 上書きの規則は元の設定を丸ごと置き換えるので、元より弱いか、元と設定が違えば緩めたことになりうる。
+ */
+function baselines(locked: Config, files: Json | undefined, earlier: readonly JsonObject[], name: string): Json[] {
+  return [
+    asObject(locked.rules)[name],
+    ...earlier
+      .filter((override) => mayOverlap(override.files, files))
+      .map((override) => asObject(override.rules)[name]),
+  ].filter((value): value is Json => value !== undefined);
+}
+
+function compareOverrides(lockedConfig: Config, currentConfig: Config): Loosening[] {
+  const locked = asList(lockedConfig.overrides).map((override) => asObject(override));
+  const current = asList(currentConfig.overrides).map((override) => asObject(override));
+  const before = new Map(locked.map((override) => [overrideName(override), override]));
+  const after = new Set(current.map((override) => overrideName(override)));
   const gone = [...before.keys()]
     .filter((name) => !after.has(name))
     .map((name) => ({ key: `overrides[${name}]`, detail: "消したか、files を変えた" }));
-  const changed = [...after].flatMap(([name, now]) => {
+  const changed = current.flatMap((now, index) => {
+    const name = overrideName(now);
     const was = before.get(name) ?? { files: now.files ?? null };
     const where = `overrides[${name}].`;
+    const earlier = current
+      .slice(0, index)
+      .map((override) => before.get(overrideName(override)))
+      .filter((override): override is JsonObject => override !== undefined);
+    const wasRules = asObject(was.rules);
+    const replacing = Object.keys(asObject(now.rules))
+      .filter((rule) => wasRules[rule] === undefined)
+      .toSorted()
+      .flatMap((rule) =>
+        baselines(lockedConfig, now.files, earlier, rule)
+          .flatMap((base) => compareRule(where, rule, base, asObject(now.rules)[rule]))
+          .slice(0, 1)
+          .map((each) => ({ ...each, detail: `${each.detail}（上書きする元より弱い）` })),
+      );
     const others = [...new Set([...Object.keys(was), ...Object.keys(now)])]
       .filter((key) => !OVERRIDE_KEYS.has(key) && !same(was[key], now[key]))
       .map((key) => ({
         key: `${where}${key}`,
         detail: `${JSON.stringify(was[key])} から ${JSON.stringify(now[key])} にした`,
       }));
+    const own = compareRules(where, was.rules, now.rules);
     return [
-      ...compareRules(where, was.rules, now.rules),
+      ...own,
+      ...replacing.filter((each) => !own.some((found) => found.key === each.key)),
       ...removed(`${where}plugins`, was.plugins, now.plugins),
       ...removed(`${where}jsPlugins`, was.jsPlugins, now.jsPlugins),
       ...others,
     ];
   });
-  return [...gone, ...changed];
+  return [...gone, ...changed, ...reordered(locked, current)];
+}
+
+/** 同じ規則を持ち、同じファイルにかかりうる2つの上書きの順を入れ替えた所（後ろの上書きが勝つので、効く設定が変わる）。 */
+function reordered(locked: readonly JsonObject[], current: readonly JsonObject[]): Loosening[] {
+  const position = new Map(current.map((override, index) => [overrideName(override), index]));
+  return locked.flatMap((first, index) =>
+    locked.slice(index + 1).flatMap((second) => {
+      const [a, b] = [position.get(overrideName(first)), position.get(overrideName(second))];
+      if (a === undefined || b === undefined || a < b) return [];
+      const shared = Object.keys(asObject(first.rules)).some((rule) => asObject(second.rules)[rule] !== undefined);
+      if (!shared || !mayOverlap(first.files, second.files)) return [];
+      return [
+        {
+          key: `overrides.order[${overrideName(first)} ${overrideName(second)}]`,
+          detail: "同じ規則を持つ上書きの順を入れ替えた（後ろの上書きが勝つ）",
+        },
+      ];
+    }),
+  );
 }
 
 const TOP_KEYS = new Set(["rules", "overrides", "plugins", "jsPlugins", "ignorePatterns", "options", "categories"]);
@@ -221,7 +287,7 @@ export function loosenings(locked: Config, current: Config): Loosening[] {
     .map((key) => ({ key, detail: `${JSON.stringify(locked[key])} から ${JSON.stringify(current[key])} にした` }));
   return [
     ...compareRules("", locked.rules, current.rules),
-    ...compareOverrides(locked.overrides, current.overrides),
+    ...compareOverrides(locked, current),
     ...removed("plugins", locked.plugins, current.plugins),
     ...removed("jsPlugins", locked.jsPlugins, current.jsPlugins),
     ...added("ignorePatterns", locked.ignorePatterns, current.ignorePatterns),

@@ -111,6 +111,8 @@ export const closeTutorial = atom(null, (_get, set) => {
   set(tutorialReplay, false);
 });
 
+/** ルームを先にのぞく。 */
+export const roomPreloader = atom<{ preload: (code: RoomCode) => void } | null>(null);
 /** トップの部屋番号の欄の値（数字だけ、4桁まで）。 */
 const homeCodeValue = atom("");
 /** homeCodeValue。動き出す前に欄に打った番号を、読み始めたときに拾って欄もそろえ、離れたら空に戻す。 */
@@ -122,9 +124,12 @@ const homeCodeShown = atom(
       return;
     }
     const page = get(homePage);
-    const { value } = typeRoomCode(get(homeCodeValue), page.touched().typed);
+    const { typed } = page.touched();
+    if (typed !== "") set(tutorialHeld, true);
+    const { value, preload } = typeRoomCode(get(homeCodeValue), typed);
     set(homeCodeValue, value);
     page.showCode(value);
+    if (preload !== null) get(roomPreloader)?.preload(preload);
   },
 );
 homeCodeShown.onMount = (at) => {
@@ -132,14 +137,14 @@ homeCodeShown.onMount = (at) => {
   return () => at("leave");
 };
 /**
- * トップの部屋番号の欄。書くと打った文字を欄の値にし（room-url.ts の typeRoomCode）、4桁がそろったら先にのぞいておく
- * ルームの部屋番号を返す（のぞくのは経路の preloadRoute で、呼ぶ側がする）。
+ * トップの部屋番号の欄。書くと打った文字を欄の値にし（room-url.ts の typeRoomCode）、4桁そろったらのぞいて番号を返す。
  */
 export const homeCode = atom(
   (get) => get(homeCodeShown),
   (get, set, input: string): RoomCode | null => {
     const { value, preload } = typeRoomCode(get(homeCodeValue), input);
     set(homeCodeValue, value);
+    if (preload !== null) get(roomPreloader)?.preload(preload);
     return preload;
   },
 );

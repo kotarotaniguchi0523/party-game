@@ -6,8 +6,10 @@ import type { JSX, SyntheticEvent } from "react";
 import { Button, Disclosure, DisclosurePanel, Form, Heading, Input, Label, TextField } from "react-aria-components";
 import * as v from "valibot";
 import * as atoms from "../client/tutorial-atoms";
+import { SENT } from "../client/form-action";
 import { unlockAudio } from "../client/effects/sound";
 import { HOME_CODE_FIELD, RoomCodeParamSchema } from "../client/room-url";
+import type { RoomCode } from "../client/room-url";
 import { ButtonLink } from "../components/ButtonLink";
 import { loadTutorial } from "../components/load-tutorial";
 import { Hoard, Sparkles, StageDressing } from "../components/Dressing";
@@ -27,7 +29,20 @@ function Home() {
   const navigate = useNavigate();
   // 遊び方のアニメの部品を読む関数を入れる（atom の層は部品を読み込まない）。ふだんは store ごとに1回だけ入れるが、開発中に
   // このファイル（か読み込む部品）を差し替えたら、描き直すときに新しい読む関数に入れ替える（同じ関数なら入れても何も変わらない）
-  useHydrateAtoms([[atoms.tutorialLoader, TUTORIAL_LOADER]], { dangerouslyForceHydrate: Boolean(import.meta.hot) });
+  const router = useRouter();
+  // 4桁そろったら、そのルームの loader（参加証を読むか、ルームをのぞくだけ）を先に流し、参加するで待つ時間を減らす
+  const preloader = {
+    preload: (code: RoomCode) => {
+      void router.preloadRoute({ to: "/room/$code", params: { code } });
+    },
+  };
+  useHydrateAtoms(
+    [
+      [atoms.tutorialLoader, TUTORIAL_LOADER],
+      [atoms.roomPreloader, preloader],
+    ] as const,
+    { dangerouslyForceHydrate: Boolean(import.meta.hot) },
+  );
   const holdTutorial = useSetAtom(atoms.holdTutorial);
   /**
    * トップを触った（押す、打つ、選ぶ。スクロールは除く）。読み込みを待つあいだに触っていたら、ページを読み込み直すまで
@@ -37,14 +52,14 @@ function Home() {
   const touched = (event: SyntheticEvent<HTMLElement>) => {
     if (event.target instanceof Node && event.currentTarget.contains(event.target)) holdTutorial();
   };
-  const router = useRouter();
   const [code, typeCode] = useAtom(atoms.homeCode);
   const room = v.safeParse(RoomCodeParamSchema, code);
   // 参加の Action。部屋番号のルームをのぞいて（/room/$code の loader）画面が出るまで、参加するボタンを待たせる
-  const [, enter, entering] = useActionState(async (_previous: null, form: FormData) => {
+  const [, enter, entering] = useActionState(async (previous: null | typeof SENT, form: FormData) => {
     const typed = v.safeParse(RoomCodeParamSchema, form.get(HOME_CODE_FIELD));
-    if (typed.success) await navigate({ to: "/room/$code", params: { code: typed.output } });
-    return null;
+    if (previous === SENT || !typed.success) return previous;
+    await navigate({ to: "/room/$code", params: { code: typed.output } });
+    return SENT;
   }, null);
   // 遊び方のアニメは、初めての訪問で自動で開き、遊び方の「アニメで見る」で開き直せる。事前生成した HTML には出さない
   const tutorialOpen = useAtomValue(atoms.tutorialOpen);
@@ -90,9 +105,7 @@ function Home() {
             name={HOME_CODE_FIELD}
             value={code}
             onChange={(input) => {
-              // 4桁そろったら、そのルームの loader（参加証を読むか、ルームをのぞくだけ）を先に流し、参加するで待つ時間を減らす
-              const preload = typeCode(input);
-              if (preload) void router.preloadRoute({ to: "/room/$code", params: { code: preload } });
+              typeCode(input);
             }}
           >
             <Label>部屋番号で参加</Label>

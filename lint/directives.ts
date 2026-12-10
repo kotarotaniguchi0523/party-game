@@ -8,7 +8,8 @@ import { disabledRules } from "./party.ts";
 export type Directive = { line: number; rule: string; reason: string };
 
 /** ` -- ` の後ろの理由。 */
-const reasonOf = (body: string) => /\s--\s*(?<reason>.*?)\s*$/u.exec(body)?.groups?.reason ?? "";
+const reasonOf = (body: string) =>
+  (/\s--\s*(?<reason>[\s\S]*?)\s*$/u.exec(body)?.groups?.reason ?? "").replaceAll(/\s*\n\s*\*?\s*/gu, " ");
 
 export function directivesIn(text: string): Directive[] {
   return [...text.matchAll(/\/\/(?<line>[^\n]*)|\/\*(?<block>[\s\S]*?)\*\//gu)].flatMap((match) => {

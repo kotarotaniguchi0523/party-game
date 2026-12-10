@@ -6,6 +6,7 @@ import { Button, Form, Label, RadioGroup } from "react-aria-components";
 import * as v from "valibot";
 import * as atoms from "../client/device-atoms";
 import { unlockAudio } from "../client/effects/sound";
+import { sendOnce, SENT } from "../client/form-action";
 import type { JoinRoomResult, Pass, RoomPeek } from "../shared/protocol";
 import { NicknameSchema } from "../shared/rules";
 import { joinRoom } from "../server/rooms.functions";
@@ -94,7 +95,7 @@ function Fields({ code, room, onJoined, onRefresh }: Props) {
   const choice = chosen === NO_TEAM || room.teams.some((team) => team.id === chosen) ? chosen : null;
   // 参加の Action。ルームの画面に切り替わるまで（断られたら、のぞき直すまで）`joining` で待たせ、断られたわけを返す
   const [error, submit, joining] = useActionState(
-    async (previous: string | null, form: FormData): Promise<string | null> => {
+    sendOnce(async (previous: string | null, form: FormData): Promise<string | null | typeof SENT> => {
       // iPhone は最初のタップまで音が出ないので、参加のタップで音を有効にする
       unlockAudio();
       const entry = v.safeParse(EntrySchema, { nickname: form.get(NICKNAME_FIELD), choice: form.get(TEAM_FIELD) });
@@ -105,7 +106,7 @@ function Fields({ code, room, onJoined, onRefresh }: Props) {
         });
         if (!("error" in result)) {
           await onJoined(result.pass);
-          return null;
+          return SENT;
         }
         // 断られたのは、のぞいたときから様子が変わったため。チームと局面を取り直す
         await onRefresh();
@@ -113,7 +114,7 @@ function Fields({ code, room, onJoined, onRefresh }: Props) {
       } catch {
         return "つながりませんでした。もう一度押してください";
       }
-    },
+    }),
     null,
   );
   const ready = v.is(NicknameSchema, nickname) && choice !== null;
@@ -136,7 +137,7 @@ function Fields({ code, room, onJoined, onRefresh }: Props) {
         <NoTeamRadio />
       </RadioGroup>
       {/* 押し直したら、返事が届くまで前のわけは消しておく（同じわけで断られても、出し直して読み上げる） */}
-      {error && !joining && (
+      {typeof error === "string" && !joining && (
         <p className="form-error" role="alert">
           {error}
         </p>

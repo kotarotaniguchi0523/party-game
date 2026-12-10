@@ -260,15 +260,19 @@ const noClass = rule("class を使わない", (context) => {
   return { ClassDeclaration: report, ClassExpression: report };
 });
 
-/** lint を外す行（oxlint-disable、eslint-disable）。`rules` は外す規則の名前の並び（ないときは全部）。 */
+/**
+ * lint を外す行（oxlint-disable、eslint-disable）。`rules` は外す規則の名前の並び（ないときは全部）。
+ * 複数行の `/* … *\/` では、名前も理由（` -- ` の後ろ）も次の行へ続けて書ける。
+ */
 export const DISABLE_DIRECTIVE =
-  /^\s*(?:oxlint|eslint)-disable(?:-next-line|-line)?(?:\s+(?<rules>[^\n]*?))?(?:\s+--.*)?\s*$/u;
+  /^\s*(?:oxlint|eslint)-disable(?:-next-line|-line)?(?:\s+(?<rules>[\s\S]*?))?(?:\s+--[\s\S]*)?\s*$/u;
 
 /** 外す行の規則の名前。外す行でなければ undefined、名前がなければ全部（"*"）。 */
 export function disabledRules(comment: string): string[] | undefined {
   const match = DISABLE_DIRECTIVE.exec(comment);
   if (!match) return undefined;
   const names = (match.groups?.rules ?? "")
+    .replaceAll(/\n\s*\*?/gu, " ")
     .split(",")
     .map((name) => name.trim())
     .filter(Boolean);

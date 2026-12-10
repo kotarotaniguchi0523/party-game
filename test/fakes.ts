@@ -843,3 +843,40 @@ export class FakeHomePage {
     this.field = code;
   };
 }
+
+/**
+ * 偽の git（scripts/check-requirements-note.ts の Git）。ref ごとに1つのファイルの中身を持つ（ない ref は投げる。中身が
+ * undefined ならその ref にファイルがない）。`base...HEAD` の差は、base を共通の祖先とみなして中身を比べる。
+ */
+export class FakeGit {
+  readonly refs: Map<string, string | undefined>;
+  constructor(refs: Record<string, string | undefined>) {
+    this.refs = new Map(Object.entries(refs));
+  }
+  private at(ref: string): string | undefined {
+    if (!this.refs.has(ref)) throw new Error(`fatal: bad revision '${ref}'`);
+    return this.refs.get(ref);
+  }
+  readonly run = (...args: string[]): string => {
+    const [command = "", ...rest] = args;
+    if (command === "diff") {
+      const [base = "", head = ""] = (rest.find((arg) => arg.includes("...")) ?? "").split("...");
+      return this.at(base) === this.at(head) ? "" : `${rest.at(-1) ?? ""}\n`;
+    }
+    if (command === "ls-tree") return this.at(rest[1] ?? "") === undefined ? "" : `${rest.at(-1) ?? ""}\n`;
+    if (command === "show") {
+      const text = this.at((rest[0] ?? "").split(":")[0] ?? "");
+      if (text === undefined) throw new Error("fatal: path does not exist");
+      return text;
+    }
+    throw new Error(`偽の git が知らないコマンド: ${command}`);
+  };
+}
+
+/** 先にのぞくルームの偽物（tutorial-atoms.ts の roomPreloader）。のぞいた部屋番号を順に覚える。 */
+export class FakePreloader {
+  readonly codes: string[] = [];
+  readonly preload = (code: string): void => {
+    this.codes.push(code);
+  };
+}

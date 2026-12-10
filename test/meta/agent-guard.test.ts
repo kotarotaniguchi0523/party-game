@@ -28,6 +28,18 @@ describe("エージェントのフック: コマンド", () => {
     ["sed -i 's/approvedBy: null/approvedBy: \"me\"/' lint/approvals.ts", "meta/approval-by-agent"],
     [`sed -i '1i // ${OFF} no-console' src/x.ts`, "meta/no-disable"],
     ["curl -X POST https://api.cloudflare.com/client/v4/accounts", "ops/config-as-code"],
+    ["pnpm -s deploy:staging", "ops/staging-on-request"],
+    ["pnpm --silent run deploy:staging", "ops/staging-on-request"],
+    ["npm run-script deploy:staging", "ops/staging-on-request"],
+    ['pnpm "deploy:staging"', "ops/staging-on-request"],
+    ["pnpm --filter app deploy", "ops/no-prod-deploy"],
+    ["git commit -nm x", "ops/no-skip-hooks"],
+    ['git commit -m "x" -n', "ops/no-skip-hooks"],
+    ["git commit -am x --no-edit -n", "ops/no-skip-hooks"],
+    ["npx tsx ./scripts/lint-lock.ts", "meta/lint-config-lock"],
+    ["vp run lint-lock", "meta/lint-config-lock"],
+    ["cat x 2>&1 > lint/config-lock.json", "meta/lint-config-lock"],
+    [`printf '// ${OFF} no-console' >> src/x.ts`, "meta/no-disable"],
   ] satisfies [string, string][])("%s は止める（%s）", ([command, id]) => {
     // Act
     const verdict = checkBash(command);
@@ -47,6 +59,13 @@ describe("エージェントのフック: コマンド", () => {
     `grep -rn ${OFF} src`,
     "git commit -m 'note the cf deploy rule'",
     "git log --oneline",
+    "git diff lint/config-lock.json 2>&1 | head",
+    "git diff lint/config-lock.json > /dev/null",
+    "cat scripts/lint-lock.ts",
+    "grep -n lint-lock package.json",
+    'git commit -m "guard -nickname edge"',
+    "git commit -m guard -F msg.txt",
+    "pnpm exec cf deploy --prebuilt --dry-run 2>&1 | tail",
   ])("%s は通す", (command) => {
     // Act
     const verdict = checkBash(command);
@@ -78,6 +97,47 @@ describe("エージェントのフック: 編集", () => {
     // Assert
     expect(requested).toBeUndefined();
     expect(idOf(approved)).toBe("meta/approval-by-agent");
+  });
+
+  it.for([
+    ['"approvedBy": "kotaro"', "キーを引用符で囲む"],
+    ['approvedBy: null ?? "kotaro"', "null から始まる式"],
+    ["approvedAt: `2026-12-10`", "テンプレート文字列"],
+  ] satisfies [string, string][])("承認を書く編集は、書き方を変えても止める（%s、%s）", ([written]) => {
+    // Arrange
+    const request =
+      'export const config = [\n  { change: "x", reason: "y", approvedBy: null, approvedAt: null },\n];\n';
+    const approve = request.replace(/approved(?:By|At): null/u, written);
+
+    // Act
+    const verdict = checkEdit("lint/approvals.ts", request, approve);
+
+    // Assert
+    expect(idOf(verdict)).toBe("meta/approval-by-agent");
+  });
+
+  it("頼む行の null の後ろに書き添えがあっても、承認とは読まない", () => {
+    // Arrange
+    const before = "export const config = [];\n";
+    const request = `${before}{ change: "x", reason: "y", approvedBy: null, // 人が書く\n approvedAt: null }\n`;
+
+    // Act
+    const verdict = checkEdit("lint/approvals.ts", before, request);
+
+    // Assert
+    expect(verdict).toBeUndefined();
+  });
+
+  it("複数行のコメントの外す行も、承認の行がなければ止める", () => {
+    // Arrange
+    const plain = "export const a = 1;\n";
+    const block = `/* ${["oxlint", "disable"].join("-")} eslint/no-console -- 理由\n   続きの行 */\nconsole.log(1);\n`;
+
+    // Act
+    const verdict = checkEdit("src/new-file.ts", plain, `${plain}${block}`);
+
+    // Assert
+    expect(idOf(verdict)).toBe("meta/no-disable");
   });
 
   it("承認の行のない外す行を足す編集は止め、もとからある外す行はそのまま通す", () => {
@@ -120,6 +180,13 @@ describe("エージェントのフック: Cloudflare の道具と資料", () => 
     ["mcp__Cloudflare_API_MCP_Server__search", { query: "workers" }, undefined],
     ["mcp__Cloudflare_API_MCP_Server__execute", { code: "await api.get('/accounts')" }, undefined],
     ["mcp__Cloudflare_API_MCP_Server__execute", { code: "fetch(u, { method: 'DELETE' })" }, "ops/config-as-code"],
+    [
+      "mcp__Cloudflare_API_MCP_Server__execute",
+      { code: 'await cloudflare.request({ method: "DELETE", path: "/accounts/a/workers/scripts/x" })' },
+      "ops/config-as-code",
+    ],
+    ["mcp__Cloudflare_API_MCP_Server__execute", { code: "api.request({ method: `PUT` })" }, "ops/config-as-code"],
+    ["mcp__Cloudflare_API_MCP_Server__execute", { nested: { code: ["api.get('/x')"] } }, undefined],
     ["mcp__Cloudflare_API_MCP_Server__d1_studio", { sql: "DROP TABLE x" }, "ops/config-as-code"],
     ["mcp__Cloudflare_API_MCP_Server__usage_alert", {}, "ops/config-as-code"],
     ["mcp__Cloudflare_API_MCP_Server__execute", { code: "api.get('/workers/fit-redesign')" }, "ops/other-resources"],
