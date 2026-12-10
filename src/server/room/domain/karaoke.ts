@@ -1,7 +1,7 @@
 /** 歌唱中の同期（F24〜F28）。同期開始の時刻を曲の0秒とし、時刻が来た出現を発光にする。 */
 import * as v from "valibot";
 import type { Timeline } from "../../../shared/dataset";
-import { GLOW_LEAD_MS } from "../../../shared/rules";
+import { GLOW_LEAD_MS, MANUAL_GLOW_LIMIT } from "../../../shared/rules";
 
 /** `at` はいちばん明るくなる時刻。 */
 const GlowSchema = v.object({ id: v.string(), wordId: v.string(), at: v.number() });
@@ -55,8 +55,19 @@ export const resetOffset = (sync: Sync | null, timeline: Timeline | undefined, n
   sync === null || sync.offsetMs === 0 ? null : adjustOffset(sync, timeline, -sync.offsetMs, now);
 
 /** 手動発光は、同期を終えたあともできる（例外55）。 */
-export const glowWord = (sync: Sync | null, wordId: string, now: number): Sync | null =>
-  sync && { ...sync, glows: [...sync.glows, { id: `m${sync.glows.length}`, wordId, at: now }] };
+export function glowWord(sync: Sync | null, wordId: string, now: number): Sync | null {
+  if (sync === null) return null;
+  const manual = sync.glows.length - sync.next;
+  return manual >= MANUAL_GLOW_LIMIT
+    ? null
+    : { ...sync, glows: [...sync.glows, { id: `m${manual}`, wordId, at: now }] };
+}
+
+export function withdrawUnsung(sync: Sync | null, now: number): Sync | null {
+  if (sync === null) return null;
+  const sung = sync.glows.filter((glow) => glow.at <= now);
+  return { ...sync, next: sync.next - (sync.glows.length - sung.length), glows: sung };
+}
 
 export const endSinging = (sync: Sync | null): Sync | null =>
   sync === null || sync.ended ? null : { ...sync, ended: true };

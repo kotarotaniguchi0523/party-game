@@ -9,7 +9,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { RoomCore } from "../src/server/room/service/room-core";
 import type { Outgoing } from "../src/server/room/usecase/commands";
 import type { RoomView, ServerMessage } from "../src/shared/protocol";
-import { GLOW_LEAD_MS, GLOW_MS, SYNC_STEPS } from "../src/shared/rules";
+import { GLOW_LEAD_MS, GLOW_MS, MANUAL_GLOW_LIMIT, SYNC_STEPS } from "../src/shared/rules";
 import { bettingRoom, lock, lockedRoom, place, restoreFrom, startedRoom, stored, types } from "./fixtures";
 import type { SeatBet } from "./fixtures";
 import { covers } from "./requirements";
@@ -541,6 +541,7 @@ describe("同期の終了（F28）", () => {
     // Arrange
     const room = singing();
     room.ring();
+    room.at(FIRST);
     const shown = glowsOf(room.core);
 
     // Act
@@ -822,6 +823,7 @@ describe("光ったワードと開示の正解が食い違った（例外62）",
     // Arrange
     const room = singing(BETS);
     room.ring();
+    room.at(FIRST);
     const shown = glowsOf(room.core);
     room.go({ kind: "reveal" });
 
@@ -834,9 +836,10 @@ describe("光ったワードと開示の正解が食い違った（例外62）",
   });
 
   it("歌の途中で開示して取り消したら、同期を開示の前に戻し、残りの出現も光らせる", covers("例外62", "F26"), () => {
-    // Arrange: 1回目の出現を光らせたあと、開示してすぐ取り消す
+    // Arrange: 1回目の出現が歌われたあと、開示してすぐ取り消す
     const room = singing(BETS);
     room.ring();
+    room.at(FIRST);
     const shown = glowsOf(room.core);
     room.go({ kind: "reveal" });
     room.go({ kind: "undo" });
@@ -852,6 +855,45 @@ describe("光ったワードと開示の正解が食い違った（例外62）",
       ...shown,
       expect.objectContaining({ wordId: "a-summer", at: room.t0 + SECOND }),
     ]);
+  });
+});
+
+describe("開示の時刻にまだ歌われていない出現", () => {
+  it("光り始めた2秒のあいだに開示したら、結果に数えず、取り消せばまた光る", covers("F26", "例外62"), () => {
+    // Arrange: 1回目の出現が光り始めた（歌われる2秒前）
+    const room = singing();
+    room.ring();
+    const early = glowsOf(room.core);
+
+    // Act
+    room.go({ kind: "reveal" });
+    const revealed = glowsOf(room.core);
+    room.go({ kind: "undo" });
+    room.ring();
+
+    // Assert
+    expect(early).toHaveLength(2);
+    expect(revealed).toEqual([]);
+    expect(glowsOf(room.core)).toEqual(early);
+  });
+});
+
+describe("手動発光の上限", () => {
+  it(`1曲で ${MANUAL_GLOW_LIMIT} 回まで光らせ、それより多くは断る`, covers("F27"), () => {
+    // Arrange: 出現の発光（2つ）は数えない
+    const room = singing();
+    room.ring();
+    for (let i = 0; i < MANUAL_GLOW_LIMIT; i += 1) room.go({ kind: "manualGlow", wordId: "a-tears" });
+    const manual = glowsOf(room.core).filter((glow) => glow.id.startsWith("m"));
+
+    // Act
+    const out = room.go({ kind: "manualGlow", wordId: "a-tears" });
+
+    // Assert
+    expect(manual).toHaveLength(MANUAL_GLOW_LIMIT);
+    expect(manual[0]!.id).toBe("m0");
+    expect(glowsOf(room.core)).toHaveLength(MANUAL_GLOW_LIMIT + 2);
+    expect(types(out)).toEqual(["admin.rejected"]);
   });
 });
 

@@ -1,6 +1,6 @@
 {
   "versions": {
-    "room": "2",
+    "room": "3",
     "demo": "2"
   },
   "shape": {
@@ -133,11 +133,11 @@
                   },
                   "songCount": {
                     "type": "picklist",
-                    "options": [5, 10, 15]
+                    "options": [3, 5, 10, 15]
                   },
                   "betSeconds": {
                     "type": "picklist",
-                    "options": [15, 20, 30]
+                    "options": [15, 20, 30, 45]
                   }
                 }
               },
@@ -406,6 +406,46 @@
                             }
                           }
                         }
+                      }
+                    }
+                  }
+                }
+              },
+              "sync": {
+                "type": "optional",
+                "wrapped": {
+                  "type": "nullable",
+                  "wrapped": {
+                    "type": "object",
+                    "entries": {
+                      "startedAt": {
+                        "type": "number"
+                      },
+                      "offsetMs": {
+                        "type": "number"
+                      },
+                      "next": {
+                        "type": "number"
+                      },
+                      "glows": {
+                        "type": "array",
+                        "item": {
+                          "type": "object",
+                          "entries": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "wordId": {
+                              "type": "string"
+                            },
+                            "at": {
+                              "type": "number"
+                            }
+                          }
+                        }
+                      },
+                      "ended": {
+                        "type": "boolean"
                       }
                     }
                   }

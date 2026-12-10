@@ -159,12 +159,13 @@ describe("結果の画面", () => {
   });
 
   it("開示を取り消して歌唱に戻っても、過ぎた光り方は流し直さない", covers("F29"), () => {
-    // Arrange: 「夏」の1回目が光ってから開示し、しばらく結果を見る
+    // Arrange: 「夏」の1回目が歌われてから開示し、しばらく結果を見る
     const { alice, network, room, pass } = singingRoom();
     pass(3000 - GLOW_LEAD_MS);
 
     expect(glowOf(alice, "a-summer")).toMatchObject({ count: 1, delayMs: 0 });
 
+    pass(GLOW_LEAD_MS);
     network.go(room.alice, { kind: "reveal" });
     glowOf(alice, "a-summer");
     pass(GLOW_MS);
@@ -174,6 +175,22 @@ describe("結果の画面", () => {
 
     // Assert
     expect(glowOf(alice, "a-summer")!.delayMs).toBeLessThanOrEqual(-GLOW_MS);
+  });
+});
+
+describe("歌われる前の開示", () => {
+  it("光り始めた2秒のあいだに開示したら、そのカードは結果で歌われた印も回数も出さない", covers("F26"), () => {
+    // Arrange: 「夏」の1回目が光り始めた
+    const { alice, network, room, pass } = singingRoom();
+    pass(3000 - GLOW_LEAD_MS);
+    const early = glowOf(alice, "a-summer");
+
+    // Act
+    network.go(room.alice, { kind: "reveal" });
+
+    // Assert
+    expect(early).toMatchObject({ count: 1 });
+    expect(glowOf(alice, "a-summer")).toBeNull();
   });
 });
 

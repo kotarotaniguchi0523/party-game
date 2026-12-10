@@ -71,6 +71,7 @@ export function adminEvent(action: Exclude<AdminAction, DemoAction>, now: number
     case "nextSong":
       return { type: action.kind, songId: action.songId };
     case "betStart":
+    case "reveal":
     case "syncStart":
     case "syncReset":
       return { type: action.kind, now };

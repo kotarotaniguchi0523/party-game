@@ -44,6 +44,7 @@ const EMPTY_MS = 10 * 60 * 1000;
 const STALE_MS = 12 * 60 * 60 * 1000;
 /** 出現の時刻（いちばん明るい時刻）より前に光り始める時間（F26、未決事項36）と、司会者の補正の幅（F25）。 */
 const GLOW_LEAD_MS = 2000;
+const MANUAL_GLOW_LIMIT = 50;
 const SYNC_STEPS = [-5000, -1000, 1000, 5000] as const;
 
 /**
@@ -350,6 +351,11 @@ function clocked(model: State): State {
   return { ...model, sync: { ...sync, shown, glows, ended } };
 }
 
+function withdrawn(sync: Sync, now: number): Sync {
+  const glows = sync.glows.filter((glow) => glow.at <= now);
+  return { ...sync, shown: sync.shown - (sync.glows.length - glows.length), glows };
+}
+
 /** 歌唱中のアラーム: 次の出現が光り始める時刻か、曲の終わりの早いほう。同期を終えたか、タイムラインがなければ null。 */
 function syncAlarm(model: State): number | null {
   const { sync } = model;
@@ -377,7 +383,9 @@ function adminSinging(model: State, action: AdminAction): State | null {
       return clocked({ ...model, sync: { ...sync, offsetMs: 0 } });
     case "manualGlow":
       // 同期を終えたあとも光らせられる（例外55）。盤面にないワードは断る（例外56）
+      // 手動発光は1曲50回まで
       if (!sync || !boardOf(model.artistId, model.songId).includes(action.wordId)) return null;
+      if (sync.glows.length - sync.shown >= MANUAL_GLOW_LIMIT) return null;
       return { ...model, sync: { ...sync, glows: [...sync.glows, { wordId: action.wordId, at: model.now }] } };
     case "syncEnd":
       if (!sync || sync.ended) return null;
@@ -443,6 +451,8 @@ function adminRoom(model: State, action: AdminAction): State | null {
       return {
         ...model,
         phase: "revealed",
+        // まだ歌われていない出現（光り始めたが山の前）は数えず、取り消せばまた知らせる
+        sync: model.sync && withdrawn(model.sync, model.now),
         beforeReveal: { coins: model.coins, rounds: model.rounds },
         coins,
         rounds: [...model.rounds, round],

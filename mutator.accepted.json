@@ -59,10 +59,6 @@
     "reason": "数字でない文字を全部消す式なので、u フラグを外して絵文字などのサロゲートペアを2つの半分として消しても、残る文字列は同じ（同じ動き）",
     "where": "src/client/room-url.ts:25:52 /\\D/gu -> /\\D/g"
   },
-  "1ink163s7k4": {
-    "reason": "デモは待機、ロビー、開示のあとにしか開けない（demoAllowed）ので、片方だけデモの局面で本番の側の比べ方に回っても、受付中か受付終了にはならない（同じ動き）",
-    "where": "src/client/atoms.ts:306:3 before.demo || after.demo -> (before.demo && after.demo)"
-  },
   "1j9cf952f8": {
     "reason": "u フラグを外しても、ASCII だけの式（サロゲートペアや \\p{} を使わない）は同じ文字に当たる。u は lint（require-unicode-regexp）で付けている",
     "where": "src/shared/report.ts:142:10 /^\\/room\\/\\d{4}\\/?$/u -> /^\\/room\\/\\d{4}\\/?$/"

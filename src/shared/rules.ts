@@ -12,6 +12,7 @@ export const TITLE_LATER = "曲名は締め切りのあとに公開";
 /** カードは歌われる2秒前から6秒光る（未決事項36）。 */
 export const GLOW_LEAD_MS = 2000;
 export const GLOW_MS = 6000;
+export const MANUAL_GLOW_LIMIT = 50;
 export const SYNC_STEPS = [-5000, -1000, 1000, 5000] as const;
 
 /** 残高が 0 のチームに、次の曲名を出すときに配る額。 */

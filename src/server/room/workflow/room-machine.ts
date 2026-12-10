@@ -27,7 +27,15 @@ import {
   undoBet,
   UndoEventSchema,
 } from "../domain/ledger";
-import { adjustOffset, beginSinging, clockTo, endSinging, glowWord, resetOffset } from "../domain/karaoke";
+import {
+  adjustOffset,
+  beginSinging,
+  clockTo,
+  endSinging,
+  glowWord,
+  resetOffset,
+  withdrawUnsung,
+} from "../domain/karaoke";
 import type { Sync } from "../domain/karaoke";
 import { RoomContextSchema, roundRecord, team, uniqueName } from "../domain/room";
 import type { BeforeReveal, RoomContext } from "../domain/room";
@@ -76,7 +84,7 @@ const events = {
   showTitle: types<{ songId: string }>(),
   betStart: types<{ now: number }>(),
   abort: types<{}>(),
-  reveal: types<{}>(),
+  reveal: types<{ now: number }>(),
   undo: types<{}>(),
   nextSong: types<{ songId: string }>(),
   final: types<{}>(),
@@ -260,10 +268,11 @@ export function createRoomMachine(datasets: readonly Dataset[]) {
           // 同期は残す（開示のあとは時刻を進めず、取り消せば続きから光る）
           reveal: {
             target: "revealed",
-            context: ({ context }) => {
+            context: ({ context, event }) => {
               const { dataset, song } = current(context);
               const { deltas, payouts } = settleRound(context.bets, dataset, song);
               return {
+                sync: withdrawUnsung(context.sync, event.now),
                 beforeReveal: { coins: context.coins, rounds: context.rounds },
                 coins: addPayouts(context.coins, payouts),
                 rounds: [...context.rounds, roundRecord(context, dataset, song, deltas)],
