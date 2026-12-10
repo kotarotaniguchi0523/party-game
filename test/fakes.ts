@@ -130,6 +130,21 @@ function withGlobals<T>(values: Record<string, unknown>, act: () => T): T {
  */
 export const withLocalStorage = <T>(storage: Storage, act: () => T): T => withGlobals({ localStorage: storage }, act);
 
+/** トップのページ（document）の偽物。`main` の中に名前が `field` の欄が1つあり、`focused` なら焦点はその欄、でなければ main。 */
+export function fakeHomeDocument(
+  field: string,
+  { typed, focused }: { typed: string; focused: boolean },
+): { input: { value: string }; act: <T>(act: () => T) => T } {
+  const input = { value: typed };
+  const main = { contains: (element: unknown) => element === input || element === main };
+  const document = {
+    activeElement: focused ? input : main,
+    querySelector: (selector: string) =>
+      selector === "main" ? main : selector === `input[name="${field}"]` ? input : null,
+  };
+  return { input, act: <T>(act: () => T): T => withGlobals({ document }, act) };
+}
+
 /** 端末の「動きを減らす」の偽物（fakeMedia）。 */
 export type FakeMedia = {
   /** matchMedia が返す条件の偽物。 */
