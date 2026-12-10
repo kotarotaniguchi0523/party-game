@@ -1,6 +1,7 @@
 # 決まり（lint、鍵、法則、エージェントの見張り）を変える変更は、人の承認を通す。
 # GitHub の設定でブランチの保護に「Code owners の承認」を入れたときに効く（その設定は人が決める）。
 /lint/ @kotarotaniguchi0523
+/vite.config.ts @kotarotaniguchi0523
 /test/locks/ @kotarotaniguchi0523
 /test/meta/ @kotarotaniguchi0523
 /test/oracles/ @kotarotaniguchi0523

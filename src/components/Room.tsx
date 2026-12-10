@@ -20,13 +20,14 @@ import { TopBar } from "./TopBar";
  * `perf` は URL の `?perf=1`（経路の search）で、計測の表示を出す。
  */
 export function Room({ pass, perf, onRefused }: { pass: Pass; perf: boolean; onRefused: () => void }): JSX.Element {
-  // ルームの store は描くときに作る（つなぐ前は「つないでいます」を出す）。経路は参加証ごとにこの部品を作り直す（key）
-  const store = useMemo(() => createRoomStore(), []);
+  // ルームの store は参加証ごとに作る（つなぐ前は「つないでいます」を出す）。経路は参加証ごとにこの部品を作り直す（key）
+  const { code, memberId, token } = pass;
+  const store = useMemo(() => createRoomStore(memberId), [memberId]);
   // 親が描き直しても、つなぎ直さない
   const refused = useEffectEvent(onRefused);
   useEffect(() => {
     // つなぐ（WebSocket を開く）のは描画の外でしかできない。届いたものは store に入る
-    const close = openRoom(pass, store);
+    const close = openRoom({ code, memberId, token }, store);
     const unsubscribe = store.sub(atoms.connection, () => {
       if (store.get(atoms.connection) === "refused") refused();
     });
@@ -34,7 +35,7 @@ export function Room({ pass, perf, onRefused }: { pass: Pass; perf: boolean; onR
       unsubscribe();
       close();
     };
-  }, [pass, store]);
+  }, [code, memberId, token, store]);
   // ?perf=1 のときだけ、計測の表示を読み込む
   useEffect(() => {
     if (!perf) return;

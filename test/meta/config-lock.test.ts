@@ -1,16 +1,17 @@
 /**
- * lint の設定（lint/config.ts）を、鍵（lint/config-lock.json）と比べる。緩める変更は人の承認（lint/approvals.ts の config）がいる。
+ * lint の設定（vite.config.ts が oxlint に渡すもの）を、鍵（lint/config-lock.json）と比べる。緩める変更は人の承認（lint/approvals.ts の config）がいる。
  * 強める変更は通る（鍵を作り直すまで、CI の approvals が知らせを出す）。
  */
 import { describe, expect, it } from "vite-plus/test";
 import { config } from "../../lint/approvals.ts";
-import { lint } from "../../lint/config.ts";
 import { loosenings, snapshot, uncovered } from "../../lint/lock.ts";
 import { readText } from "../../scripts/repo-files.ts";
+import viteConfig from "../../vite.config.ts";
 import { explain } from "./rule.ts";
 
 const locked = snapshot(JSON.parse(readText("lint/config-lock.json")));
-const current = snapshot(lint);
+// lint/config.ts の export ではなく、じっさいに oxlint へ渡る形を読む（vite.config.ts で足したり上書きしたりしても見える）
+const current = snapshot(viteConfig.lint);
 
 describe("lint の設定の鍵", () => {
   it("lint の設定を、人の承認なしに緩めない", () => {

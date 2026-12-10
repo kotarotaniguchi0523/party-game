@@ -111,11 +111,18 @@ function shortFlags(word: string | undefined): { flags: string; needsValue: bool
   return { flags: groups.flags ?? "", needsValue: groups.value !== undefined && groups.rest === "" };
 }
 
+/** 値をとる git 自身の旗（次の語はその値）。 */
+const GIT_VALUE_FLAGS = new Set(["-c", "-C", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"]);
+
 /** `git commit` の旗に -n（--no-verify の短い形）があるか。-m などの値（引用符の中も）は旗として読まない。 */
 function commitSkipsHooks(command: string): boolean {
   return segments(unquote(command)).some((words) => {
-    const at = words.indexOf("commit");
-    if (at === -1 || !words.slice(0, at).includes("git")) return false;
+    const git = words.findIndex((word) => (word.split("/").at(-1) ?? word) === "git");
+    if (git === -1) return false;
+    // git の旗（-c x=y、-C 道のり などは値を1つとる）を読み飛ばした最初の語が commit のときだけ
+    let at = git + 1;
+    while ((words[at] ?? "").startsWith("-")) at += GIT_VALUE_FLAGS.has(words[at] ?? "") ? 2 : 1;
+    if (words[at] !== "commit") return false;
     const args = words.slice(at + 1);
     return args.some((word, index) => {
       const before = args[index - 1];
@@ -150,11 +157,44 @@ function cfAllowed(args: string): boolean {
   return words.slice(1, 3).some((word) => ["list", "ls", "get", "info", "show", "status", "tail"].includes(word));
 }
 
+/** 前に付けても、後ろのコマンドをそのまま流すもの（`env FOO=1 cf …`、`time cf …`、`bash -c "cf …"`）。 */
+const WRAPPERS = new Set(["env", "time", "sudo", "nice", "nohup", "command", "builtin", "xargs", "bash", "sh", "zsh"]);
+/** パッケージの道具を流すもの（`pnpm exec cf …`、`npx cf …`、`pnpm cf …`）。後ろの exec、dlx、x も読み飛ばす。 */
+const TOOL_RUNNERS = new Set([...RUNNERS, "npx", "bunx", "pnpx"]);
+const TOOL_RUN_WORDS = new Set(["exec", "dlx", "x", "--"]);
+/** 値を1つとる、道具を流すものの旗（`pnpm --filter app exec cf …` の app は値）。 */
+const RUNNER_VALUE_FLAGS = new Set(["--filter", "-F", "-C", "--dir", "--workspace", "-w", "--prefix", "-u", "--user"]);
+
+/** 区切りの中で、じっさいに流れるコマンドの名前と引数（前に付く環境変数、包むコマンド、道具を流すもの、旗を読み飛ばす）。 */
+function commandOf(words: readonly string[]): { name: string; args: string[] } | undefined {
+  let at = 0;
+  let wrapped = false;
+  while (at < words.length) {
+    const word = words[at] ?? "";
+    const base = word.split("/").at(-1) ?? word;
+    if (/^\w+=/u.test(word) || (wrapped && (word.startsWith("-") || TOOL_RUN_WORDS.has(word)))) {
+      at += wrapped && RUNNER_VALUE_FLAGS.has(word) ? 2 : 1;
+    } else if (WRAPPERS.has(base) || TOOL_RUNNERS.has(base)) {
+      wrapped = true;
+      at += 1;
+    } else {
+      return { name: base, args: words.slice(at + 1) };
+    }
+  }
+  return undefined;
+}
+
+/** 名前が `tool`（`./node_modules/.bin/cf` のような道のりも）のコマンドの引数を、区切りごとに並べる。 */
+function toolCommands(command: string, tool: string): string[] {
+  return segments(command).flatMap((words) => {
+    const found = commandOf(words);
+    return found?.name === tool ? [found.args.join(" ")] : [];
+  });
+}
+
 /** cf のコマンドの引数（`pnpm exec cf deploy …` の `deploy …`）。 */
 function cfCommands(command: string): string[] {
-  return [...command.matchAll(/(?:^|[;&|(`\n]\s*|\b(?:npx|exec|dlx|bunx)\s+)cf\s+(?<args>[^;&|`)\n]*)/gu)].map(
-    (match) => match.groups?.args ?? "",
-  );
+  return toolCommands(command, "cf");
 }
 
 function checkCf(command: string): Verdict {
@@ -239,7 +279,7 @@ export function checkBash(command: string): Verdict {
       "party-game と party-game-staging だけを使う",
     );
   }
-  if (/(?:^|[;&|(`\n]\s*|\b(?:npx|exec|dlx|bunx)\s+)wrangler\b/u.test(command)) {
+  if (toolCommands(command, "wrangler").length > 0) {
     return say("ops/no-wrangler", "wrangler を使った", "Cloudflare の操作は cf CLI にそろえた", "cf の同じ操作を使う");
   }
   const scripts = scriptsRun(command);

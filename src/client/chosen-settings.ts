@@ -7,9 +7,16 @@ import type { Settings } from "../shared/rules";
 /** 札を探すところ（ページの要素）。 */
 export type Root = Pick<HTMLElement, "querySelector">;
 
-/** `root` の中で、項目 `name` の選ばれている札の値。選ばれていないか、選べない値なら `now`。 */
-function picked<T extends number>(root: Root, name: keyof Settings, options: readonly T[], now: T): T {
-  return optionOf(options, root.querySelector<HTMLInputElement>(`input[name="${name}"]:checked`)?.value) ?? now;
+type ChosenValue = (name: keyof Settings) => string | undefined;
+
+function overlay(valueOf: ChosenValue, now: Settings): Settings {
+  const chosen: Settings = {
+    initialCoins: optionOf(INITIAL_COINS, valueOf("initialCoins")) ?? now.initialCoins,
+    songCount: optionOf(SONG_COUNTS, valueOf("songCount")) ?? now.songCount,
+    betSeconds: optionOf(BET_SECONDS, valueOf("betSeconds")) ?? now.betSeconds,
+  };
+  const keys = Object.keys(chosen) as (keyof Settings)[];
+  return keys.every((key) => chosen[key] === now[key]) ? now : chosen;
 }
 
 /**
@@ -18,11 +25,13 @@ function picked<T extends number>(root: Root, name: keyof Settings, options: rea
  * どの項目も `now` と同じなら `now` をそのまま返す（たいていは何も押していないので、描き直さずに済む）。
  */
 export function chosenIn(root: Root, now: Settings): Settings {
-  const chosen: Settings = {
-    initialCoins: picked(root, "initialCoins", INITIAL_COINS, now.initialCoins),
-    songCount: picked(root, "songCount", SONG_COUNTS, now.songCount),
-    betSeconds: picked(root, "betSeconds", BET_SECONDS, now.betSeconds),
-  };
-  const keys = Object.keys(chosen) as (keyof Settings)[];
-  return keys.every((key) => chosen[key] === now[key]) ? now : chosen;
+  return overlay((name) => root.querySelector<HTMLInputElement>(`input[name="${name}"]:checked`)?.value, now);
+}
+
+/** 送ったフォーム `form` で選ばれている札を `now` に重ねたもの（ルームは画面に出ている札で作る）。 */
+export function chosenInForm(form: FormData, now: Settings): Settings {
+  return overlay((name) => {
+    const value = form.get(name);
+    return typeof value === "string" ? value : undefined;
+  }, now);
 }

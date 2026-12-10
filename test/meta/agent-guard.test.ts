@@ -40,6 +40,18 @@ describe("エージェントのフック: コマンド", () => {
     ["vp run lint-lock", "meta/lint-config-lock"],
     ["cat x 2>&1 > lint/config-lock.json", "meta/lint-config-lock"],
     [`printf '// ${OFF} no-console' >> src/x.ts`, "meta/no-disable"],
+    ["pnpm cf deploy", "ops/no-prod-deploy"],
+    ["./node_modules/.bin/cf deploy", "ops/no-prod-deploy"],
+    ["env FOO=1 cf deploy", "ops/no-prod-deploy"],
+    ["time cf deploy", "ops/no-prod-deploy"],
+    ["pnpm exec -- cf deploy", "ops/no-prod-deploy"],
+    ["FOO=1 pnpm --filter app exec cf deploy", "ops/no-prod-deploy"],
+    ['bash -c "cf deploy"', "ops/no-prod-deploy"],
+    ["pnpm wrangler deploy", "ops/no-wrangler"],
+    ["./node_modules/.bin/wrangler whoami", "ops/no-wrangler"],
+    ["git commit -n", "ops/no-skip-hooks"],
+    ["git -c x=y commit -nm m", "ops/no-skip-hooks"],
+    ["git -C . commit -n -m m", "ops/no-skip-hooks"],
   ] satisfies [string, string][])("%s は止める（%s）", ([command, id]) => {
     // Act
     const verdict = checkBash(command);
@@ -66,6 +78,12 @@ describe("エージェントのフック: コマンド", () => {
     'git commit -m "guard -nickname edge"',
     "git commit -m guard -F msg.txt",
     "pnpm exec cf deploy --prebuilt --dry-run 2>&1 | tail",
+    "git log --grep commit -n 3",
+    "git show commit -n1",
+    "git log -- cf",
+    "grep -rn wrangler docs",
+    "ls node_modules/.bin/cf",
+    "echo cf deploy",
   ])("%s は通す", (command) => {
     // Act
     const verdict = checkBash(command);

@@ -82,7 +82,7 @@ export type RoomLink = {
 export function linkRoom(
   memberId: string,
   { socket, after, clock, show, report }: LinkDeps,
-  store: Store = createRoomStore(),
+  store: Store = createRoomStore(memberId),
 ): RoomLink {
   store.set(atoms.myId, memberId);
   store.set(atoms.outbox, {

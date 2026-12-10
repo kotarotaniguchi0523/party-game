@@ -1,6 +1,6 @@
 /**
  * ルームの状態。参加証を持ってルームの画面に入ったあとの状態だけを持ち、ルームごとに作る store
- * （store.ts の createRoomStore で room-link.ts が作り、Room が RoomStore で配る）に置く。サーバーから届いたメッセージは `atoms.receive` に渡し、画面からの
+ * （store.ts の createRoomStore で参加証ごとに作り、Room が RoomStore で配る）に置く。サーバーから届いたメッセージは `atoms.receive` に渡し、画面からの
  * 操作は `atoms.placeBet`、`atoms.undoLast`、`atoms.requestAdmin` などに渡す。
  */
 import { atom } from "jotai/vanilla";

@@ -9,6 +9,7 @@ import { linkRoom } from "../src/client/room-link";
 import type { StageChange } from "../src/client/transition";
 import { CLOSE_REFUSED } from "../src/shared/protocol";
 import type { AdminAction, ServerMessage } from "../src/shared/protocol";
+import { createRoomStore } from "../src/client/store";
 import { FakeSocket, FakeTimers } from "./fakes";
 import { bettingRoom, lobbyRoom } from "./fixtures";
 
@@ -48,6 +49,23 @@ function synced(room: Room, memberId = room.alice) {
 const RECONNECT_CODE = 1006;
 
 describe("端末とルームのつながり", () => {
+  it("新しい参加証でつなぐと、前の局面を持ち越さず「つないでいます」から始まる", () => {
+    // Arrange
+    const room = lobbyRoom();
+    const before = synced(room);
+
+    // Act
+    const store = createRoomStore(room.bob);
+
+    // Assert
+    expect(before.store.get(atoms.snapshot)).not.toBeNull();
+    expect({
+      connection: store.get(atoms.connection),
+      snapshot: store.get(atoms.snapshot),
+      me: store.get(atoms.myId),
+    }).toEqual({ connection: "connecting", snapshot: null, me: room.bob });
+  });
+
   describe("届いたもの", () => {
     it("つながったら局面を待ち、局面が届いたら画面を出す", () => {
       // Arrange
