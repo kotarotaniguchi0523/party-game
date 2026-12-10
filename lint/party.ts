@@ -323,7 +323,7 @@ const disablePending = rule("承認を待っている lint の外し方", (conte
         message: say(
           "meta/disable-pending",
           `${here}:${line} の ${name} の外し方は人の承認を待っている（理由: ${entry?.reason ?? ""}）`,
-          "承認のないまま main に入れない（CI の approvals が落ちる）",
+          "承認のないまま main に入れない（main へのプッシュのフックが落ちる）",
           "コードを直して外す行を消すか、人に lint/approvals.ts の approvedBy と approvedAt を書いてもらう",
         ),
       });

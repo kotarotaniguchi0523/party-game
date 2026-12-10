@@ -1,6 +1,6 @@
 /**
  * lint の設定（vite.config.ts が oxlint に渡すもの）を、鍵（lint/config-lock.json）と比べる。緩める変更は人の承認（lint/approvals.ts の config）がいる。
- * 強める変更は通る（鍵を作り直すまで、CI の approvals が知らせを出す）。
+ * 強める変更は通る（鍵を作り直すまで、プッシュのフックが知らせを出す）。
  */
 import { describe, expect, it } from "vite-plus/test";
 import { config } from "../../lint/approvals.ts";

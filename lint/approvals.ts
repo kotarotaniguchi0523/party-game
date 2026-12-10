@@ -1,7 +1,7 @@
 /**
  * lint を外す行（disables）と、lint の設定を緩める変更（config）の承認。
  * エージェントは approvedBy と approvedAt を null にした「頼む行」だけを足せる。承認の2つは人が書く
- * （CI の approvals が、エージェントのコミットで承認が書かれたら落とし、承認待ちが残っていても落とす）。
+ * （コミットとプッシュのフックが、エージェントのコミットの承認を落とし、承認待ちのまま main へ送るのを落とす）。
  */
 export type Approval = {
   /** なぜ外すか（コードで直せない訳）。 */
@@ -180,7 +180,7 @@ export const config: ConfigApproval[] = [
   {
     change: 'rules["party/disable-pending"]: "warn" で足した',
     reason:
-      "承認を待つ外す行は、手元の lint では知らせ（warn）にとどめて作業を止めない。main へ入るのは CI の approvals が承認を確かめてから",
+      "承認を待つ外す行は、手元の lint では知らせ（warn）にとどめて作業を止めない。main へ送るのはプッシュのフックが承認を確かめてから",
     approvedBy: null,
     approvedAt: null,
   },

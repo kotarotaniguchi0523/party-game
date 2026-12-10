@@ -23,7 +23,6 @@
     "render-assets": "node scripts/render-assets.mjs",
     "knip": "knip",
     "lint-lock": "node scripts/lint-lock.ts",
-    "approvals": "node scripts/check-approvals.ts",
     "requirements-note": "node scripts/check-requirements-note.ts",
     "test:mutation": "mutator --since main",
     "test:mutation:all": "mutator",

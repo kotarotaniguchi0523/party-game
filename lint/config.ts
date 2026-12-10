@@ -46,7 +46,7 @@ export const lint: NonNullable<ViteUserConfig["lint"]> = {
     "@tanstack/router/route-param-names": "error",
     "@tanstack/router/no-unselected-router-state": "error",
 
-    // lint を外す行は lint/approvals.ts で人が承認したものだけ。承認を待つ行は知らせだけ出し、CI の approvals で止める
+    // lint を外す行は lint/approvals.ts で人が承認したものだけ。承認を待つ行は知らせだけ出し、main へのプッシュで止める
     "party/no-disable": "error",
     "party/disable-pending": "warn",
 

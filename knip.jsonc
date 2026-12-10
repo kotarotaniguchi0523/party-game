@@ -12,6 +12,8 @@
     "scripts/resolve-stack.ts",
     // エージェント（Claude Code）のフックが流すスクリプト（.claude/settings.json）
     "scripts/agent-guard.ts",
+    // Git のフック（.vite-hooks/commit-msg と pre-push）が流す、lint の承認の確かめ
+    "scripts/check-approvals.ts",
     // 鍵（test/locks）に書く今の値を手で出す道具（node scripts/print-locks.ts <名前>）
     "scripts/print-locks.ts",
   ],

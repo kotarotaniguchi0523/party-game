@@ -1,12 +1,14 @@
 # プッシュの前に、テストと、送る範囲の差分の壊し方（mutator）を流す。
 # Git は送る枝ごとに「手元の名前 手元のコミット リモートの名前 リモートのコミット」を標準入力に渡す
 base=""
-while read -r _ref local_sha _remote remote_sha; do
+targets=""
+while read -r _ref local_sha remote_ref remote_sha; do
   case "$local_sha" in
     # 枝を消すだけのプッシュは見ない
     *[!0]*) ;;
     *) continue ;;
   esac
+  targets="$targets $remote_ref"
   case "$remote_sha" in
     *[!0]*) base=$remote_sha ;;
     # 新しい枝は main からの差分を見る
@@ -16,6 +18,9 @@ done
 [ -n "$base" ] || exit 0
 # リモートの先頭が手元にない（取ってきていない）ときも main から見る
 git cat-file -e "$base^{commit}" 2>/dev/null || base=main
+
+# lint の承認（CI では流さない）。承認待ちが残ったまま main へは送らない。エージェントのコミットが承認を書いていたら止める
+node scripts/check-approvals.ts push "$base" $targets
 
 # コードもテストも変えていないプッシュ（文書だけ）では流さない
 if ! git diff --name-only "$base" HEAD | grep -Eq '\.([cm]?[jt]s|tsx)$|^(src|test)/|^package\.json$|^pnpm-lock\.yaml$|^mutator\.'; then

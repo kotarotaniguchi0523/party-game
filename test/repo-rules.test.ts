@@ -188,6 +188,28 @@ describe("依存", () => {
     ).toEqual([]);
   });
 
+  it("minimumReleaseAgeExclude の上に、認めた日と待ちが明ける日時の注記がある", () => {
+    // Arrange
+    const text = read("pnpm-workspace.yaml");
+    const at = text.search(/^minimumReleaseAgeExclude:/mu);
+    const note = /(?:^#.*\n)+$/mu.exec(text.slice(0, Math.max(at, 0)))?.[0] ?? "";
+
+    // Act
+    const noted = /認め.*\d{4}-\d{2}-\d{2}/u.test(note) && /明け.*\d{4}-\d{2}-\d{2} \d{1,2}:\d{2}/u.test(note);
+
+    // Assert
+    expect(
+      at === -1 || noted,
+      explain({
+        id: "deps/release-age-exclude",
+        what: "pnpm-workspace.yaml の minimumReleaseAgeExclude の上に、認めた日か待ちが明ける日時の注記がない",
+        why: "いつ認めたか、いつ消してよいかが分からないと、明けたあとも除外が残る",
+        instead:
+          "除外の上の注記に「認めた: 2026-12-09（名前）」と「明ける: 2026-12-10 9:00（日本時間）」を書き、明けたら除外ごと消す（例: pnpm-workspace.yaml）",
+      }),
+    ).toBe(true);
+  });
+
   // Vite プラグインはこの4つの版を、vitest プラグインは miniflare の版を決め打ちで持ち、cf は ^ で同じ版に寄る。
   // 道具を1つだけ上げると版が分かれ、ビルドとテストとデプロイで結果がずれるので、cf と2つのプラグインはそろえて上げる
   it.for(["@cloudflare/config", "@cloudflare/build-output-utils", "@cloudflare/runtime-types", "miniflare"])(

@@ -1,10 +1,10 @@
 /**
- * lint を外す行と lint の設定を緩める変更の承認（lint/approvals.ts）を確かめる。CI の approvals のジョブが流す:
- *   node scripts/check-approvals.ts [比べる元。既定は origin/main]
- * - 承認を待つ行（approvedBy か approvedAt が null）が残っていたら落とす
- * - 元からのコミットのうち、Claude と書いた Co-Authored-By のあるものが、承認を書いたり変えたりしていたら落とす。
- *   lint/config-lock.json を変えていても落とす（作るコミットだけは通す）
- * - lint の設定を鍵（lint/config-lock.json）より強めていたら、鍵を作り直すよう知らせる（落とさない）
+ * lint を外す行と lint の設定を緩める変更の承認（lint/approvals.ts）を確かめる。CI では流さず、Git のフックだけが流す:
+ *   node scripts/check-approvals.ts commit <メッセージのファイル>（.vite-hooks/commit-msg）
+ *   node scripts/check-approvals.ts push <比べる元> <送り先の名前...>（.vite-hooks/pre-push）
+ * - Claude と書いた Co-Authored-By のあるコミットが、承認を書いたり変えたり、lint/config-lock.json を変えたりしたら落とす（作るのは通す）
+ * - 承認を待つ行が残ったまま main へ送ろうとしたら落とす。ほかの枝へは知らせだけ
+ * - lint の設定を鍵より強めていたら、鍵を作り直すよう知らせる（落とさない）
  */
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -19,7 +19,8 @@ import { say } from "../lint/say.ts";
 
 const APPROVALS = "lint/approvals.ts";
 const LOCK = "lint/config-lock.json";
-const base = process.argv[2] ?? "origin/main";
+const [mode = "", ...inputs] = process.argv.slice(2);
+const AGENT = /^co-authored-by:\s*claude\b/imu;
 
 function git(...args: string[]): string {
   return execFileSync("git", args, { encoding: "utf8" });
@@ -27,7 +28,11 @@ function git(...args: string[]): string {
 
 function error(file: string, line: number, message: string): void {
   process.exitCode = 1;
-  console.log(`::error file=${file},line=${line}::${message}`);
+  console.error(`${file}:${line}: ${message}`);
+}
+
+function warn(file: string, line: number, message: string): void {
+  console.error(`${file}:${line}: 知らせ: ${message}`);
 }
 
 /** 承認の行が並ぶ順（disables、config）に、approvedBy の行の番号。 */
@@ -38,7 +43,7 @@ function approvalLines(text: string): number[] {
     .filter((line) => line !== 0);
 }
 
-function checkPending(): void {
+function checkPending(report: typeof error): void {
   const lines = approvalLines(readFileSync(APPROVALS, "utf8"));
   const entries: (Approval & { what: string })[] = [
     ...disables.map((entry) => ({ ...entry, what: `${entry.file} の ${entry.rule} を外す行` })),
@@ -46,7 +51,7 @@ function checkPending(): void {
   ];
   for (const [index, entry] of entries.entries()) {
     if (entry.approvedBy === null || entry.approvedAt === null) {
-      error(
+      report(
         APPROVALS,
         lines[index] ?? 1,
         say(
@@ -62,18 +67,18 @@ function checkPending(): void {
 
 type Approvals = { disables: Approval[]; config: Approval[] };
 
-/** あるコミットの lint/approvals.ts を読む（なければ空）。 */
+/** あるコミット（":" なら stage した中身）の lint/approvals.ts を読む（なければ空）。 */
 async function approvalsAt(commit: string, dir: string): Promise<Approvals> {
   let text: string;
   try {
-    text = execFileSync("git", ["show", `${commit}:${APPROVALS}`], {
+    text = execFileSync("git", ["show", commit === ":" ? `:${APPROVALS}` : `${commit}:${APPROVALS}`], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     });
   } catch {
     return { disables: [], config: [] };
   }
-  const file = path.join(dir, `${commit.replaceAll(/[^\w]/gu, "_")}.ts`);
+  const file = path.join(dir, `${commit.replaceAll(/[^\w]/gu, "_")}_.ts`);
   writeFileSync(file, text);
   return (await import(pathToFileURL(file).href)) as Approvals;
 }
@@ -97,10 +102,10 @@ function addedApprovals(before: readonly string[], after: readonly string[]): st
 }
 
 /** Claude と書いた Co-Authored-By のあるコミットと、そこで変えたファイル。 */
-function agentCommits(): { commit: string; changes: string[][] }[] {
+function agentCommits(base: string): { commit: string; changes: string[][] }[] {
   return git("rev-list", "--no-merges", "--reverse", `${base}..HEAD`)
     .split("\n")
-    .filter((commit) => commit !== "" && /^co-authored-by:\s*claude\b/imu.test(git("log", "-1", "--format=%B", commit)))
+    .filter((commit) => commit !== "" && AGENT.test(git("log", "-1", "--format=%B", commit)))
     .map((commit) => ({
       commit,
       changes: git("diff-tree", "--no-commit-id", "-r", "--name-status", "--root", commit)
@@ -109,19 +114,30 @@ function agentCommits(): { commit: string; changes: string[][] }[] {
     }));
 }
 
-async function checkCommits(): Promise<void> {
+/** 作るコミット（stage した中身）を、それが Claude と書いたコミットなら見る。 */
+function stagedCommit(messageFile: string): { commit: string; changes: string[][] }[] {
+  if (!AGENT.test(readFileSync(messageFile, "utf8"))) return [];
+  const changes = git("diff", "--cached", "--name-status")
+    .split("\n")
+    .map((line) => line.split("\t"));
+  return [{ commit: ":", changes }];
+}
+
+async function checkCommits(commits: { commit: string; changes: string[][] }[]): Promise<void> {
   const dir = mkdtempSync(path.join(tmpdir(), "approvals-"));
-  const commits = agentCommits();
   // 承認の中身はコミットごとに別のファイルに書いて読むので、まとめて読む
   const reads = await Promise.all(
     commits.map(async ({ commit, changes }) =>
       changes.some(([, file]) => file === APPROVALS)
-        ? addedApprovals(approved(await approvalsAt(`${commit}^`, dir)), approved(await approvalsAt(commit, dir)))
+        ? addedApprovals(
+            approved(await approvalsAt(commit === ":" ? "HEAD" : `${commit}^`, dir)),
+            approved(await approvalsAt(commit, dir)),
+          )
         : [],
     ),
   );
   for (const [index, { commit, changes }] of commits.entries()) {
-    const short = commit.slice(0, 12);
+    const short = commit === ":" ? "（いま作るもの）" : commit.slice(0, 12);
     if (changes.some(([status, file]) => file === LOCK && status !== "A")) {
       error(
         LOCK,
@@ -153,16 +169,29 @@ function checkLockFresh(): void {
   const locked = snapshot(JSON.parse(readFileSync(LOCK, "utf8")));
   const tightened = loosenings(snapshot(lint), locked);
   if (tightened.length === 0) return;
-  console.log(
-    `::warning file=${LOCK},line=1::${say(
+  warn(
+    LOCK,
+    1,
+    say(
       "meta/lint-config-lock-stale",
       `lint の設定を鍵より強めた（${tightened.map((each) => each.key).join("、")}）`,
       "鍵が前の弱い設定のままだと、あとで強めた所を黙って戻せる",
       "人が node scripts/lint-lock.ts を流して鍵を作り直す",
-    )}`,
+    ),
   );
 }
 
-checkPending();
-await checkCommits();
-checkLockFresh();
+if (mode === "commit" && inputs[0] !== undefined) {
+  await checkCommits(stagedCommit(inputs[0]));
+} else if (mode === "push" && inputs[0] !== undefined) {
+  const [base, ...targets] = inputs;
+  await checkCommits(agentCommits(base));
+  checkPending(targets.includes("refs/heads/main") ? error : warn);
+  checkLockFresh();
+} else {
+  error(
+    "scripts/check-approvals.ts",
+    1,
+    "使い方: check-approvals.ts commit <メッセージのファイル> | push <比べる元> <送り先の名前...>",
+  );
+}

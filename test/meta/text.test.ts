@@ -104,13 +104,8 @@ describe("文書", () => {
   });
 
   it("AGENTS.md の箇条書きは、機械で確かめられない判断（判断: で始まる行）だけ", () => {
-    // Arrange: 依存の除外の行は、AGENTS.md とテスト（deps/release-age-exclude）の食い違いを人が決めるまで、そのまま残す
-    const undecided = new Set([
-      "- pnpm の `minimumReleaseAge`（既定の1日）を緩めない。`pnpm-workspace.yaml` の `minimumReleaseAgeExclude` にも足さない。待ちが明けていない版は使わない。",
-    ]);
-
     // Act
-    const others = agentsLines().filter((line) => !line.startsWith("- 判断: ") && !undecided.has(line));
+    const others = agentsLines().filter((line) => !line.startsWith("- 判断: "));
 
     // Assert
     expect(
