@@ -184,19 +184,8 @@ function xorUnit(hash: number, unit: number): number {
 }
 
 /** UTF-16 の単位の並び。 */
-function utf16Units(text: string): number[] {
-  const units: number[] = [];
-  for (const char of text) {
-    const point = char.codePointAt(0) ?? 0;
-    if (point < 0x1_00_00) {
-      units.push(point);
-    } else {
-      const offset = point - 0x1_00_00;
-      units.push(0xd8_00 + Math.floor(offset / 0x4_00), 0xdc_00 + (offset % 0x4_00));
-    }
-  }
-  return units;
-}
+const utf16Units = (text: string): number[] =>
+  Array.from({ length: text.length }, (_, i) => text.charAt(i).codePointAt(0)!);
 
 /** 文字列から決まる 0〜1 の数を2つ（FNV-1a）。UTF-16 の単位で混ぜる（code point だと置き場所が変わる）。 */
 export function noise(text: string): [number, number] {
