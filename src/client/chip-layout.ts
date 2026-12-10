@@ -159,10 +159,10 @@ function colourUp(stack: Stacked[]): boolean {
 const TWO_16 = 2 ** 16;
 const TWO_32 = 2 ** 32;
 
-/** 32 ビットの符号なしの数にする（Math.imul の結果は符号つき）。 */
+/** 符号なしの 32 ビットにする。 */
 const unsigned = (value: number): number => ((value % TWO_32) + TWO_32) % TWO_32;
 
-/** 0〜255 の2つの数の排他的論理和（桁ごとに比べて、違う桁だけ足す）。 */
+/** 1バイトどうしの排他的論理和。 */
 function xorByte(left: number, right: number): number {
   let out = 0;
   for (let bit = 1; bit <= 128; bit *= 2) {
@@ -171,10 +171,10 @@ function xorByte(left: number, right: number): number {
   return out;
 }
 
-/** 0〜255 の2つの数の排他的論理和の表（`left * 256 + right` の場所）。毎回桁ごとに比べると遅いので、先に作っておく。 */
+/** xorByte の表（桁ごとに比べると遅い）。 */
 const XOR_BYTES = Uint8Array.from({ length: 256 * 256 }, (_, i) => xorByte(Math.floor(i / 256), i % 256));
 
-/** 符号なし 32 ビットの数と、UTF-16 の単位（16 ビット）の排他的論理和。上の 16 ビットはそのまま。 */
+/** 32 ビットと UTF-16 の単位の排他的論理和。 */
 function xorUnit(hash: number, unit: number): number {
   const low = hash % TWO_16;
   const mixed =
@@ -183,7 +183,7 @@ function xorUnit(hash: number, unit: number): number {
   return hash - low + mixed;
 }
 
-/** 文字列を UTF-16 の単位に分ける（BMP の外の文字はサロゲートペアの2つになる）。 */
+/** UTF-16 の単位の並び。 */
 function utf16Units(text: string): number[] {
   const units: number[] = [];
   for (const char of text) {
@@ -198,10 +198,7 @@ function utf16Units(text: string): number[] {
   return units;
 }
 
-/**
- * 文字列から決まる 0〜1 の数を2つ（FNV-1a）。UTF-16 の単位ごとに混ぜ、32 ビットの結果の下と上の 16 ビットを取り出す
- * （code point ごとに混ぜると、サロゲートペアの文字で置き場所が今と変わる）。
- */
+/** 文字列から決まる 0〜1 の数を2つ（FNV-1a）。UTF-16 の単位で混ぜる（code point だと置き場所が変わる）。 */
 export function noise(text: string): [number, number] {
   let hash = 0x81_1c_9d_c5;
   for (const unit of utf16Units(text)) hash = unsigned(Math.imul(xorUnit(hash, unit), 0x01_00_01_93));
