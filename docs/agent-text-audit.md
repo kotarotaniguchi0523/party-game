@@ -129,7 +129,7 @@
 | AAA（testing.md）                                                                                | `test/repo-rules.test.ts`（`it` ごとに `// Act` と `// Assert`）                                               |
 | Hono、hono-party、@pixi/react、@pixi/sound、jotai-eager、@xstate/react、wrangler を入れない      | `test/repo-rules.test.ts`（`NOT_USED`）                                                                        |
 | ベータの xstate と @xstate/test は版を固定                                                       | `test/repo-rules.test.ts`                                                                                      |
-| minimumReleaseAge を緩めない                                                                     | `test/repo-rules.test.ts`（1日より短くしない、除外は版を1つに決めたものだけ）                                  |
+| minimumReleaseAge を緩めない、除外は人が認めた版だけ                                             | `test/repo-rules.test.ts`（1日より短くしない、除外は版を1つに決めたものだけ）                                  |
 | Worker は `party-game` と `party-game-staging` だけ、SQLite の DO、R2 と KV のバインディングなし | `test/repo-rules.test.ts`（`cloudflare.config.ts` を本番と検証で読む）                                         |
 | Wrangler の設定ファイルを置かない、スクリプトと CI で使わない                                    | `test/repo-rules.test.ts`                                                                                      |
 | CI の `cf deploy` は `--dry-run`、CI は機密値を使わない                                          | `test/repo-rules.test.ts`                                                                                      |

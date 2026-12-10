@@ -25,7 +25,7 @@
 ## 依存と道具
 
 - 新しい依存は、いまある依存やコードでは足りないことを示してから足す。足す前に人に確かめる。
-- pnpm の `minimumReleaseAge`（既定の1日）を緩めない。`pnpm-workspace.yaml` の `minimumReleaseAgeExclude` にも足さない。待ちが明けていない版は使わない。
+- pnpm の `minimumReleaseAge`（既定の1日）を緩めない。待ちが明けていない版は、人がはっきり認めたときのほかは使わない。認めたときは `pnpm-workspace.yaml` の `minimumReleaseAgeExclude` に版を名指しで足し（パッケージごと外さない）、認めた日と待ちが明ける日を注記に書いて、明けたら消す。
 - `--no-verify` などでフックを飛ばさない。フックが落ちたら直す。
 - Cloudflare の操作は cf CLI（`cf`）で行う。Wrangler は使わない。
 
