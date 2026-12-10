@@ -1,5 +1,5 @@
 /**
- * 要件（docs/requirements.md）を変えた PR は、冒頭の注記に、決めた日と人の行を足す。CI の requirements のジョブが流す:
+ * 要件（docs/requirements.md）を変えた PR は、冒頭の注記に、決めた日と人の行を足す。プッシュのフックが流す:
  *   node scripts/check-requirements-note.ts [比べる元。既定は origin/main]
  * 注記の行の形: `- 2026-12-08 谷口さんが決定: 司会者はルームに1人`
  */
@@ -20,7 +20,7 @@ function requirementsAt(git: Git, ref: string): string {
   return git("ls-tree", "--name-only", ref, "--", FILE).trim() === "" ? "" : git("show", `${ref}:${FILE}`);
 }
 
-/** 要件を変えたのに注記の行を足していなければ、CI に出す文。問題がなければ undefined。 */
+/** 要件を変えたのに注記の行を足していなければ、出す文。問題がなければ undefined。 */
 export function requirementsNoteError(base: string, git: Git): string | undefined {
   let changed: string;
   try {
