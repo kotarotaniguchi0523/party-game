@@ -12,6 +12,7 @@ import {
   fingerprintOf,
   MESSAGE_MAX,
   REPORT_KINDS,
+  reportPath,
   STACK_MAX,
 } from "../src/shared/report";
 import type { ClientReport } from "../src/shared/report";
@@ -69,7 +70,7 @@ const report: ClientReport = {
   message: "Cannot read properties of undefined (reading 'teams')",
   stack:
     "TypeError: Cannot read properties of undefined\n    at Board (https://party.example/assets/Room-abc.js:1:234)",
-  path: "/room/0421",
+  path: reportPath("/room/0421"),
 };
 
 /** Analytics Engine の点の列の名前（src/server/telemetry.server.ts の表。SQL で読むときの決まり）。 */
@@ -248,6 +249,7 @@ describe("画面からのエラーの知らせ（/reports）: 端末の知らせ
     ["スタックが長すぎる", { ...report, stack: "x".repeat(4097) }],
     ["パスにクエリが付いている", { ...report, path: "/room/0421?perf=1" }],
     ["パスが / で始まらない", { ...report, path: "room/0421" }],
+    ["パスにハッシュが付いている", { ...report, path: "/room/0421#name" }],
     ["演出のどこで失敗したかが決まったものでない", { ...report, detail: { stage: "boot" } }],
     ["決まっていない項目がある", { ...report, nickname: "たろう" }],
     ["決まっていない小さな値がある", { ...report, detail: { pass: TOKEN } }],

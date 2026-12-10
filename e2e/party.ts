@@ -32,7 +32,7 @@ export class Party {
     const host = await this.phone();
     await host.newRoom.open();
     // 画面の操作は1つずつ順に行う（並べて押すと、どちらが効くか決まらない）
-    // oxlint-disable-next-line eslint/no-await-in-loop
+    // oxlint-disable-next-line eslint/no-await-in-loop -- 設定の選択を1つずつ順に押す
     for (const choice of choices) await host.newRoom.choose(choice);
     const code = await host.newRoom.createRoom();
     return { code, host };

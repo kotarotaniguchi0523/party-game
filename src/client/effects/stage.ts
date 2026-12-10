@@ -37,7 +37,7 @@ export async function openStage(host: HTMLElement, urls: readonly string[]): Pro
   const app = new Application();
   await app.init({
     // PixiJS は Window を受ける（globalThis の型は Window にならない）
-    // oxlint-disable-next-line unicorn/prefer-global-this
+    // oxlint-disable-next-line unicorn/prefer-global-this -- PixiJS の resizeTo は Window を受け、globalThis の型は Window にならない
     resizeTo: window,
     backgroundAlpha: 0,
     antialias: false,

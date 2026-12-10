@@ -1,10 +1,10 @@
 /**
- * ゲーム設定の札のうち、選ばれている札を読む（src/components/chosen-settings.ts）。動き出す前に押した札を、/new が動き出したときに拾う。
+ * ゲーム設定の札のうち、選ばれている札を読む（src/client/chosen-settings.ts）。動き出す前に押した札を、/new が動き出したときに拾う。
  * ページの代わりに、選ばれている札（name と値）だけを持つ偽物を渡す。
  */
 import { describe, expect, it } from "vite-plus/test";
-import { chosenIn } from "../src/components/chosen-settings";
-import type { Root } from "../src/components/chosen-settings";
+import { chosenIn } from "../src/client/chosen-settings";
+import type { Root } from "../src/client/chosen-settings";
 import { DEFAULT_SETTINGS } from "../src/shared/rules";
 import type { Settings } from "../src/shared/rules";
 

@@ -9,7 +9,7 @@ export const Route = createRootRoute({
   head: () => ({
     meta: [
       // HTML の文字コードの名前。Node のエンコーディング名（utf8）の規則は当てはまらない
-      // oxlint-disable-next-line unicorn/text-encoding-identifier-case
+      // oxlint-disable-next-line unicorn/text-encoding-identifier-case -- HTML の charset の値 utf-8 で、Node のエンコーディング名（utf8）の規則は当てはまらない
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { name: "theme-color", content: "#0d4a2c" },

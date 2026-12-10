@@ -1,15 +1,25 @@
 import { useServerFn } from "@tanstack/react-start";
-import { startTransition, useActionState, useState, useTransition } from "react";
+import { useAtom } from "jotai/react";
+import { useActionState, useTransition } from "react";
 import type { JSX, ReactNode } from "react";
 import { Button, Form, Label, RadioGroup } from "react-aria-components";
 import * as v from "valibot";
+import * as atoms from "../client/device-atoms";
 import { unlockAudio } from "../client/effects/sound";
 import type { JoinRoomResult, Pass, RoomPeek } from "../shared/protocol";
 import { NicknameSchema } from "../shared/rules";
 import { joinRoom } from "../server/rooms.functions";
 import { ButtonLink } from "./ButtonLink";
 import { NicknameField, NoTeamRadio, TeamRadio } from "./MemberFields";
-import { NO_TEAM, teamIdOf } from "./team";
+import { NICKNAME_FIELD, NO_TEAM, TEAM_FIELD, teamIdOf } from "./team";
+
+/** form を空に戻す知らせ（reset）を、欄が受けるより先に止める。 */
+const keepEntry = (event: Event) => event.preventDefault();
+/** form に付けて、空に戻さないようにする（外したら戻す）。 */
+const keepFields = (form: HTMLFormElement | null) => {
+  form?.addEventListener("reset", keepEntry, { capture: true });
+  return () => form?.removeEventListener("reset", keepEntry, { capture: true });
+};
 
 /** 参加できなかった理由ごとの文言。 */
 const JOIN_ERROR: Record<Extract<JoinRoomResult, { error: string }>["error"], string> = {
@@ -68,18 +78,31 @@ export function Retry({ onRetry, children }: { onRetry: () => Promise<void>; chi
   );
 }
 
+/** 送る前に確かめる形。チームは選んだチームの ID か NO_TEAM。 */
+const EntrySchema = v.object({ nickname: NicknameSchema, choice: v.string() });
+
+/**
+ * 参加の form。打っているあいだの値は atom（atoms.joinNickname、atoms.joinChoice）に置いてボタンを押せるかを決め、
+ * 送るときは form の action が FormData から読む。返事を待つ印と断られたわけは useActionState が持つ。
+ */
 function Fields({ code, room, onJoined, onRefresh }: Props) {
   const join = useServerFn(joinRoom);
-  const [nickname, setNickname] = useState("");
+  const [nickname, setNickname] = useAtom(atoms.joinNickname);
   // 選んだチームの ID か NO_TEAM（どのチームにも入らない）。まだ選んでいなければ null
-  const [chosen, setChosen] = useState<string | null>(null);
+  const [chosen, setChosen] = useAtom(atoms.joinChoice);
   // 選んだあとに司会者がそのチームを減らしていたら（のぞき直して消えていたら）、選び直してもらう
   const choice = chosen === NO_TEAM || room.teams.some((team) => team.id === chosen) ? chosen : null;
   // 参加の Action。ルームの画面に切り替わるまで（断られたら、のぞき直すまで）`joining` で待たせ、断られたわけを返す
   const [error, submit, joining] = useActionState(
-    async (_previous: string | null, input: { nickname: string; teamId: string | null }): Promise<string | null> => {
+    async (previous: string | null, form: FormData): Promise<string | null> => {
+      // iPhone は最初のタップまで音が出ないので、参加のタップで音を有効にする
+      unlockAudio();
+      const entry = v.safeParse(EntrySchema, { nickname: form.get(NICKNAME_FIELD), choice: form.get(TEAM_FIELD) });
+      if (!entry.success) return previous;
       try {
-        const result = await join({ data: { code, ...input } });
+        const result = await join({
+          data: { code, nickname: entry.output.nickname, teamId: teamIdOf(entry.output.choice) },
+        });
         if (!("error" in result)) {
           await onJoined(result.pass);
           return null;
@@ -97,16 +120,13 @@ function Fields({ code, room, onJoined, onRefresh }: Props) {
   return (
     <Form
       className="join-form"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!ready || joining) return;
-        // iPhone は最初のタップまで音が出ないので、参加のタップで音を有効にする
-        unlockAudio();
-        startTransition(() => submit({ nickname, teamId: teamIdOf(choice) }));
-      }}
+      action={submit}
+      // React は action のあとで form を空に戻すが、断られたら打ったニックネームと選んだチームを残して選び直してもらう
+      // （React Aria の欄は、空に戻す知らせを先に止めれば戻さない）
+      ref={keepFields}
     >
       <NicknameField value={nickname} onChange={setNickname} placeholder="例: たろう" />
-      <RadioGroup className="picker" value={choice} onChange={setChosen} isRequired>
+      <RadioGroup className="picker" name={TEAM_FIELD} value={choice} onChange={setChosen} isRequired>
         <Label>チームを選ぶ</Label>
         {room.teams.map((team, index) => (
           <TeamRadio key={team.id} team={team} color={index}>

@@ -1,7 +1,7 @@
 import type { JSX, ReactNode } from "react";
 import { Input, Label, Radio, TextField } from "react-aria-components";
 import { NICKNAME_MAX } from "../shared/rules";
-import { NO_TEAM, teamStyle } from "./team";
+import { NICKNAME_FIELD, NO_TEAM, teamStyle } from "./team";
 
 /** ニックネームの入力欄。参加するときとロビーで変えるときに使う。前後の空白はサーバーの検査で落とす。 */
 export function NicknameField({
@@ -18,12 +18,13 @@ export function NicknameField({
   return (
     <TextField
       className="field"
+      name={NICKNAME_FIELD}
       value={value}
       onChange={onChange}
       maxLength={NICKNAME_MAX}
       isRequired
       // 呼ぶ側（ニックネーム変更のダイアログ）が決める
-      // oxlint-disable-next-line jsx-a11y/no-autofocus
+      // oxlint-disable-next-line jsx-a11y/no-autofocus -- autoFocus を呼ぶ側（ニックネーム変更のダイアログ）から受けて渡すだけ
       autoFocus={autoFocus}
     >
       <Label>ニックネーム（{NICKNAME_MAX}文字まで）</Label>

@@ -12,7 +12,7 @@ export default defineConfig({
         // Start の API（サーバー関数、経路）を使うモジュールは読まないので、Start のプラグインは要らない
         test: {
           name: "node",
-          include: ["test/*.test.ts", "test/model/**/*.test.ts", "test/oracles/**/*.test.ts"],
+          include: ["test/*.test.ts", "test/meta/**/*.test.ts", "test/model/**/*.test.ts", "test/oracles/**/*.test.ts"],
           environment: "node",
         },
       },

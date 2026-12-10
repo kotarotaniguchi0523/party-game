@@ -1,0 +1,1681 @@
+{
+  "categories": {
+    "correctness": "error",
+    "nursery": "error",
+    "pedantic": "error",
+    "perf": "error",
+    "restriction": "error",
+    "style": "error",
+    "suspicious": "error"
+  },
+  "ignorePatterns": ["src/routeTree.gen.ts", ".agents/**", ".claude/**"],
+  "jsPlugins": ["@tanstack/eslint-plugin-router", "./lint/party.ts"],
+  "options": {
+    "reportUnusedDisableDirectives": "error",
+    "typeAware": true,
+    "typeCheck": true
+  },
+  "overrides": [
+    {
+      "files": ["src/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "message": "[code/test-tools] 画面かサーバーのコードで vitest を読み込んだ。なぜ: 本番の束にテストの道具が入る。代わりに: テストの道具は test/ と e2e/ でだけ使う",
+                "name": "vitest"
+              },
+              {
+                "message": "[code/test-tools] 画面かサーバーのコードで vite-plus/test を読み込んだ。なぜ: 本番の束にテストの道具が入る。代わりに: テストの道具は test/ と e2e/ でだけ使う",
+                "name": "vite-plus/test"
+              },
+              {
+                "message": "[code/test-tools] 画面かサーバーのコードで @playwright/test を読み込んだ。なぜ: 本番の束にテストの道具が入る。代わりに: テストの道具は test/ と e2e/ でだけ使う",
+                "name": "@playwright/test"
+              },
+              {
+                "message": "[code/test-tools] 画面かサーバーのコードで fast-check を読み込んだ。なぜ: 本番の束にテストの道具が入る。代わりに: テストの道具は test/ と e2e/ でだけ使う",
+                "name": "fast-check"
+              },
+              {
+                "message": "[server/no-durable] 試験段階の xstate/durable を読み込んだ。なぜ: 試験段階の API は版ごとに変わり、保存したルームが読めなくなる。代わりに: 保存は xstate/persist と src/server/room/usecase/saved.ts を使う",
+                "name": "xstate/durable"
+              },
+              {
+                "importNames": ["atom"],
+                "message": "[state/atom-files] atom のファイルの外で atom を作る関数を読み込んだ。なぜ: 端末の状態を決まったファイルに集め、テストを1か所で書く。代わりに: src/client の atom のファイル（atoms.ts、device-atoms.ts、tutorial-atoms.ts、tutorial-playback-atoms.ts）に足し、使う側は `import * as atoms` で読んで jotai/react のフックに渡す（例: atoms.selectedChip）",
+                "name": "jotai"
+              },
+              {
+                "importNames": ["atom"],
+                "message": "[state/atom-files] atom のファイルの外で atom を作る関数を読み込んだ。なぜ: 端末の状態を決まったファイルに集め、テストを1か所で書く。代わりに: src/client の atom のファイル（atoms.ts、device-atoms.ts、tutorial-atoms.ts、tutorial-playback-atoms.ts）に足し、使う側は `import * as atoms` で読んで jotai/react のフックに渡す（例: atoms.selectedChip）",
+                "name": "jotai/vanilla"
+              },
+              {
+                "message": "[state/atom-files] atom のファイルの外で atom を作る関数を読み込んだ。なぜ: 端末の状態を決まったファイルに集め、テストを1か所で書く。代わりに: src/client の atom のファイル（atoms.ts、device-atoms.ts、tutorial-atoms.ts、tutorial-playback-atoms.ts）に足し、使う側は `import * as atoms` で読んで jotai/react のフックに渡す（例: atoms.selectedChip）",
+                "name": "jotai/utils"
+              },
+              {
+                "message": "[state/atom-files] atom のファイルの外で atom を作る関数を読み込んだ。なぜ: 端末の状態を決まったファイルに集め、テストを1か所で書く。代わりに: src/client の atom のファイル（atoms.ts、device-atoms.ts、tutorial-atoms.ts、tutorial-playback-atoms.ts）に足し、使う側は `import * as atoms` で読んで jotai/react のフックに渡す（例: atoms.selectedChip）",
+                "name": "jotai/vanilla/utils"
+              },
+              {
+                "message": "[state/atom-files] atom のファイルの外で atom を作る関数を読み込んだ。なぜ: 端末の状態を決まったファイルに集め、テストを1か所で書く。代わりに: src/client の atom のファイル（atoms.ts、device-atoms.ts、tutorial-atoms.ts、tutorial-playback-atoms.ts）に足し、使う側は `import * as atoms` で読んで jotai/react のフックに渡す（例: atoms.selectedChip）",
+                "name": "jotai-family"
+              }
+            ]
+          }
+        ],
+        "eslint/no-restricted-properties": [
+          "error",
+          {
+            "message": "[boundary/valibot] JSON.parse を使った。なぜ: 形の崩れた値が型の上では正しいものとして奥まで入る。代わりに: v.pipe(v.string(), v.parseJson(), スキーマ) を v.safeParse に渡す（例: src/client/pass.ts の StoredPassSchema）",
+            "object": "JSON",
+            "property": "parse"
+          }
+        ],
+        "party/hooks-file": "error",
+        "party/no-atom-set-in-effect": "error",
+        "party/no-class": "error",
+        "party/no-loading-flag": "error",
+        "party/no-react-state": "error",
+        "party/one-store": "error"
+      }
+    },
+    {
+      "files": ["src/components/**", "src/routes/**"],
+      "rules": {
+        "eslint/no-restricted-globals": [
+          "error",
+          {
+            "message": "[code/confusing-global] グローバルの event を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.event と書くか、引数で受け取る",
+            "name": "event"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの name を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.name と書くか、引数で受け取る",
+            "name": "name"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの length を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.length と書くか、引数で受け取る",
+            "name": "length"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの status を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.status と書くか、引数で受け取る",
+            "name": "status"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの parent を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.parent と書くか、引数で受け取る",
+            "name": "parent"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの top を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.top と書くか、引数で受け取る",
+            "name": "top"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの self を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.self と書くか、引数で受け取る",
+            "name": "self"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの close を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.close と書くか、引数で受け取る",
+            "name": "close"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの open を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.open と書くか、引数で受け取る",
+            "name": "open"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの find を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.find と書くか、引数で受け取る",
+            "name": "find"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの origin を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.origin と書くか、引数で受け取る",
+            "name": "origin"
+          },
+          {
+            "message": "[ui/no-direct-io] 画面の部品で fetch を直接使った。なぜ: 画面から外の仕組みを読むと、テストで差し替えられず、同じ値を部品ごとに読み直す。代わりに: サーバーとは *.functions.ts のサーバー関数でやり取りする（例: src/server/rooms.functions.ts の createRoom）",
+            "name": "fetch"
+          },
+          {
+            "message": "[ui/no-direct-io] 画面の部品で XMLHttpRequest を直接使った。なぜ: 画面から外の仕組みを読むと、テストで差し替えられず、同じ値を部品ごとに読み直す。代わりに: サーバーとは *.functions.ts のサーバー関数でやり取りする（例: src/server/rooms.functions.ts の createRoom）",
+            "name": "XMLHttpRequest"
+          },
+          {
+            "message": "[ui/no-direct-io] 画面の部品で WebSocket を直接使った。なぜ: 画面から外の仕組みを読むと、テストで差し替えられず、同じ値を部品ごとに読み直す。代わりに: ルームとの接続は src/client/room-link.ts が持ち、画面は atoms を読む（例: atoms.connection）",
+            "name": "WebSocket"
+          },
+          {
+            "message": "[ui/no-direct-io] 画面の部品で EventSource を直接使った。なぜ: 画面から外の仕組みを読むと、テストで差し替えられず、同じ値を部品ごとに読み直す。代わりに: ルームとの接続は src/client/room-link.ts が持ち、画面は atoms を読む（例: atoms.connection）",
+            "name": "EventSource"
+          },
+          {
+            "message": "[ui/no-direct-io] 画面の部品で localStorage を直接使った。なぜ: 画面から外の仕組みを読むと、テストで差し替えられず、同じ値を部品ごとに読み直す。代わりに: 端末に残す値は src/client の atom のファイルか src/client/pass.ts に置き、画面は atoms を読む",
+            "name": "localStorage"
+          },
+          {
+            "message": "[ui/no-direct-io] 画面の部品で sessionStorage を直接使った。なぜ: 画面から外の仕組みを読むと、テストで差し替えられず、同じ値を部品ごとに読み直す。代わりに: 端末に残す値は src/client の atom のファイルか src/client/pass.ts に置き、画面は atoms を読む",
+            "name": "sessionStorage"
+          },
+          {
+            "message": "[ui/no-direct-io] 画面の部品で matchMedia を直接使った。なぜ: 画面から外の仕組みを読むと、テストで差し替えられず、同じ値を部品ごとに読み直す。代わりに: 動きの設定は atoms.reducedMotion（src/client/device-atoms.ts）を読む",
+            "name": "matchMedia"
+          }
+        ],
+        "party/async-in-transition": "error",
+        "party/form-action": "error"
+      }
+    },
+    {
+      "files": ["src/client/**", "src/components/**", "src/routes/**", "src/shared/**", "src/router.tsx"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "message": "[code/test-tools] 画面かサーバーのコードで vitest を読み込んだ。なぜ: 本番の束にテストの道具が入る。代わりに: テストの道具は test/ と e2e/ でだけ使う",
+                "name": "vitest"
+              },
+              {
+                "message": "[code/test-tools] 画面かサーバーのコードで vite-plus/test を読み込んだ。なぜ: 本番の束にテストの道具が入る。代わりに: テストの道具は test/ と e2e/ でだけ使う",
+                "name": "vite-plus/test"
+              },
+              {
+                "message": "[code/test-tools] 画面かサーバーのコードで @playwright/test を読み込んだ。なぜ: 本番の束にテストの道具が入る。代わりに: テストの道具は test/ と e2e/ でだけ使う",
+                "name": "@playwright/test"
+              },
+              {
+                "message": "[code/test-tools] 画面かサーバーのコードで fast-check を読み込んだ。なぜ: 本番の束にテストの道具が入る。代わりに: テストの道具は test/ と e2e/ でだけ使う",
+                "name": "fast-check"
+              },
+              {
+                "message": "[server/no-durable] 試験段階の xstate/durable を読み込んだ。なぜ: 試験段階の API は版ごとに変わり、保存したルームが読めなくなる。代わりに: 保存は xstate/persist と src/server/room/usecase/saved.ts を使う",
+                "name": "xstate/durable"
+              },
+              {
+                "importNames": ["atom"],
+                "message": "[state/atom-files] atom のファイルの外で atom を作る関数を読み込んだ。なぜ: 端末の状態を決まったファイルに集め、テストを1か所で書く。代わりに: src/client の atom のファイル（atoms.ts、device-atoms.ts、tutorial-atoms.ts、tutorial-playback-atoms.ts）に足し、使う側は `import * as atoms` で読んで jotai/react のフックに渡す（例: atoms.selectedChip）",
+                "name": "jotai"
+              },
+              {
+                "importNames": ["atom"],
+                "message": "[state/atom-files] atom のファイルの外で atom を作る関数を読み込んだ。なぜ: 端末の状態を決まったファイルに集め、テストを1か所で書く。代わりに: src/client の atom のファイル（atoms.ts、device-atoms.ts、tutorial-atoms.ts、tutorial-playback-atoms.ts）に足し、使う側は `import * as atoms` で読んで jotai/react のフックに渡す（例: atoms.selectedChip）",
+                "name": "jotai/vanilla"
+              },
+              {
+                "message": "[state/atom-files] atom のファイルの外で atom を作る関数を読み込んだ。なぜ: 端末の状態を決まったファイルに集め、テストを1か所で書く。代わりに: src/client の atom のファイル（atoms.ts、device-atoms.ts、tutorial-atoms.ts、tutorial-playback-atoms.ts）に足し、使う側は `import * as atoms` で読んで jotai/react のフックに渡す（例: atoms.selectedChip）",
+                "name": "jotai/utils"
+              },
+              {
+                "message": "[state/atom-files] atom のファイルの外で atom を作る関数を読み込んだ。なぜ: 端末の状態を決まったファイルに集め、テストを1か所で書く。代わりに: src/client の atom のファイル（atoms.ts、device-atoms.ts、tutorial-atoms.ts、tutorial-playback-atoms.ts）に足し、使う側は `import * as atoms` で読んで jotai/react のフックに渡す（例: atoms.selectedChip）",
+                "name": "jotai/vanilla/utils"
+              },
+              {
+                "message": "[state/atom-files] atom のファイルの外で atom を作る関数を読み込んだ。なぜ: 端末の状態を決まったファイルに集め、テストを1か所で書く。代わりに: src/client の atom のファイル（atoms.ts、device-atoms.ts、tutorial-atoms.ts、tutorial-playback-atoms.ts）に足し、使う側は `import * as atoms` で読んで jotai/react のフックに渡す（例: atoms.selectedChip）",
+                "name": "jotai-family"
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["xstate", "xstate/*"],
+                "message": "[server/xstate-only-room] 端末の層で xstate を読み込んだ。なぜ: 進め方の決まりはサーバーのルーム（src/server/room）が持ち、端末は届いた局面を見せるだけにする。代わりに: 届いた局面を atoms.phase から読む"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/client/atoms.ts",
+        "src/client/device-atoms.ts",
+        "src/client/tutorial-atoms.ts",
+        "src/client/tutorial-playback-atoms.ts"
+      ],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "message": "[code/test-tools] 画面かサーバーのコードで vitest を読み込んだ。なぜ: 本番の束にテストの道具が入る。代わりに: テストの道具は test/ と e2e/ でだけ使う",
+                "name": "vitest"
+              },
+              {
+                "message": "[code/test-tools] 画面かサーバーのコードで vite-plus/test を読み込んだ。なぜ: 本番の束にテストの道具が入る。代わりに: テストの道具は test/ と e2e/ でだけ使う",
+                "name": "vite-plus/test"
+              },
+              {
+                "message": "[code/test-tools] 画面かサーバーのコードで @playwright/test を読み込んだ。なぜ: 本番の束にテストの道具が入る。代わりに: テストの道具は test/ と e2e/ でだけ使う",
+                "name": "@playwright/test"
+              },
+              {
+                "message": "[code/test-tools] 画面かサーバーのコードで fast-check を読み込んだ。なぜ: 本番の束にテストの道具が入る。代わりに: テストの道具は test/ と e2e/ でだけ使う",
+                "name": "fast-check"
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["xstate", "xstate/*"],
+                "message": "[server/xstate-only-room] 端末の層で xstate を読み込んだ。なぜ: 進め方の決まりはサーバーのルーム（src/server/room）が持ち、端末は届いた局面を見せるだけにする。代わりに: 届いた局面を atoms.phase から読む"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/server/room/domain/**"],
+      "rules": {
+        "eslint/no-restricted-globals": [
+          "error",
+          {
+            "message": "[code/confusing-global] グローバルの event を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.event と書くか、引数で受け取る",
+            "name": "event"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの name を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.name と書くか、引数で受け取る",
+            "name": "name"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの length を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.length と書くか、引数で受け取る",
+            "name": "length"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの status を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.status と書くか、引数で受け取る",
+            "name": "status"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの parent を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.parent と書くか、引数で受け取る",
+            "name": "parent"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの top を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.top と書くか、引数で受け取る",
+            "name": "top"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの self を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.self と書くか、引数で受け取る",
+            "name": "self"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの close を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.close と書くか、引数で受け取る",
+            "name": "close"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの open を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.open と書くか、引数で受け取る",
+            "name": "open"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの find を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.find と書くか、引数で受け取る",
+            "name": "find"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの origin を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.origin と書くか、引数で受け取る",
+            "name": "origin"
+          },
+          {
+            "message": "[layer/no-io-inside] ルームの内側の層で console を使った。なぜ: 同じ入力で同じ結果にならず、テストとオラクルが割れる。代わりに: ログとタイマーは service が持つ。内側は結果を返し、service がそれを見て書く",
+            "name": "console"
+          },
+          {
+            "message": "[layer/no-io-inside] ルームの内側の層で setTimeout を使った。なぜ: 同じ入力で同じ結果にならず、テストとオラクルが割れる。代わりに: ログとタイマーは service が持つ。内側は結果を返し、service がそれを見て書く",
+            "name": "setTimeout"
+          },
+          {
+            "message": "[layer/no-io-inside] ルームの内側の層で setInterval を使った。なぜ: 同じ入力で同じ結果にならず、テストとオラクルが割れる。代わりに: ログとタイマーは service が持つ。内側は結果を返し、service がそれを見て書く",
+            "name": "setInterval"
+          }
+        ],
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "message": "[code/test-tools] 画面かサーバーのコードで vitest を読み込んだ。なぜ: 本番の束にテストの道具が入る。代わりに: テストの道具は test/ と e2e/ でだけ使う",
+                "name": "vitest"
+              },
+              {
+                "message": "[code/test-tools] 画面かサーバーのコードで vite-plus/test を読み込んだ。なぜ: 本番の束にテストの道具が入る。代わりに: テストの道具は test/ と e2e/ でだけ使う",
+                "name": "vite-plus/test"
+              },
+              {
+                "message": "[code/test-tools] 画面かサーバーのコードで @playwright/test を読み込んだ。なぜ: 本番の束にテストの道具が入る。代わりに: テストの道具は test/ と e2e/ でだけ使う",
+                "name": "@playwright/test"
+              },
+              {
+                "message": "[code/test-tools] 画面かサーバーのコードで fast-check を読み込んだ。なぜ: 本番の束にテストの道具が入る。代わりに: テストの道具は test/ と e2e/ でだけ使う",
+                "name": "fast-check"
+              },
+              {
+                "message": "[server/no-durable] 試験段階の xstate/durable を読み込んだ。なぜ: 試験段階の API は版ごとに変わり、保存したルームが読めなくなる。代わりに: 保存は xstate/persist と src/server/room/usecase/saved.ts を使う",
+                "name": "xstate/durable"
+              },
+              {
+                "importNames": ["atom"],
+                "message": "[state/atom-files] atom のファイルの外で atom を作る関数を読み込んだ。なぜ: 端末の状態を決まったファイルに集め、テストを1か所で書く。代わりに: src/client の atom のファイル（atoms.ts、device-atoms.ts、tutorial-atoms.ts、tutorial-playback-atoms.ts）に足し、使う側は `import * as atoms` で読んで jotai/react のフックに渡す（例: atoms.selectedChip）",
+                "name": "jotai"
+              },
+              {
+                "importNames": ["atom"],
+                "message": "[state/atom-files] atom のファイルの外で atom を作る関数を読み込んだ。なぜ: 端末の状態を決まったファイルに集め、テストを1か所で書く。代わりに: src/client の atom のファイル（atoms.ts、device-atoms.ts、tutorial-atoms.ts、tutorial-playback-atoms.ts）に足し、使う側は `import * as atoms` で読んで jotai/react のフックに渡す（例: atoms.selectedChip）",
+                "name": "jotai/vanilla"
+              },
+              {
+                "message": "[state/atom-files] atom のファイルの外で atom を作る関数を読み込んだ。なぜ: 端末の状態を決まったファイルに集め、テストを1か所で書く。代わりに: src/client の atom のファイル（atoms.ts、device-atoms.ts、tutorial-atoms.ts、tutorial-playback-atoms.ts）に足し、使う側は `import * as atoms` で読んで jotai/react のフックに渡す（例: atoms.selectedChip）",
+                "name": "jotai/utils"
+              },
+              {
+                "message": "[state/atom-files] atom のファイルの外で atom を作る関数を読み込んだ。なぜ: 端末の状態を決まったファイルに集め、テストを1か所で書く。代わりに: src/client の atom のファイル（atoms.ts、device-atoms.ts、tutorial-atoms.ts、tutorial-playback-atoms.ts）に足し、使う側は `import * as atoms` で読んで jotai/react のフックに渡す（例: atoms.selectedChip）",
+                "name": "jotai/vanilla/utils"
+              },
+              {
+                "message": "[state/atom-files] atom のファイルの外で atom を作る関数を読み込んだ。なぜ: 端末の状態を決まったファイルに集め、テストを1か所で書く。代わりに: src/client の atom のファイル（atoms.ts、device-atoms.ts、tutorial-atoms.ts、tutorial-playback-atoms.ts）に足し、使う側は `import * as atoms` で読んで jotai/react のフックに渡す（例: atoms.selectedChip）",
+                "name": "jotai-family"
+              },
+              {
+                "message": "[layer/domain] domain が xstate を読み込んだ。なぜ: domain は値の形と計算だけを持ち、機械を差し替えても変わらないようにする。代わりに: 機械は src/server/room/workflow に置く",
+                "name": "xstate"
+              },
+              {
+                "message": "[layer/domain] domain が xstate/persist を読み込んだ。なぜ: domain は値の形と計算だけを持ち、機械を差し替えても変わらないようにする。代わりに: 機械は src/server/room/workflow に置く",
+                "name": "xstate/persist"
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["../workflow/*", "../usecase/*", "../service/*", "../infra/*"],
+                "message": "[layer/domain] domain が外側の層（workflow、usecase、service、infra）を読み込んだ。なぜ: 外側（保存の形、Durable Object）を差し替えても、内側の決まりとテストが変わらないようにする。代わりに: 要るものは引数で受け取る。外のものは src/server/room/service/ports.ts の RoomPorts の形で渡す"
+              }
+            ]
+          }
+        ],
+        "eslint/no-restricted-properties": [
+          "error",
+          {
+            "message": "[boundary/valibot] JSON.parse を使った。なぜ: 形の崩れた値が型の上では正しいものとして奥まで入る。代わりに: v.pipe(v.string(), v.parseJson(), スキーマ) を v.safeParse に渡す（例: src/client/pass.ts の StoredPassSchema）",
+            "object": "JSON",
+            "property": "parse"
+          },
+          {
+            "message": "[layer/no-io-inside] ルームの内側の層で Date.now を読んだ。なぜ: 同じ入力で同じ結果にならず、テストとオラクルが割れる。代わりに: 時計と ID は src/server/room/service/ports.ts の RoomPorts で受け取り、引数で渡す",
+            "object": "Date",
+            "property": "now"
+          },
+          {
+            "message": "[layer/no-io-inside] ルームの内側の層で Math.random を読んだ。なぜ: 同じ入力で同じ結果にならず、テストとオラクルが割れる。代わりに: 時計と ID は src/server/room/service/ports.ts の RoomPorts で受け取り、引数で渡す",
+            "object": "Math",
+            "property": "random"
+          },
+          {
+            "message": "[layer/no-io-inside] ルームの内側の層で crypto.randomUUID を読んだ。なぜ: 同じ入力で同じ結果にならず、テストとオラクルが割れる。代わりに: 時計と ID は src/server/room/service/ports.ts の RoomPorts で受け取り、引数で渡す",
+            "object": "crypto",
+            "property": "randomUUID"
+          },
+          {
+            "message": "[layer/no-io-inside] ルームの内側の層で crypto.getRandomValues を読んだ。なぜ: 同じ入力で同じ結果にならず、テストとオラクルが割れる。代わりに: 時計と ID は src/server/room/service/ports.ts の RoomPorts で受け取り、引数で渡す",
+            "object": "crypto",
+            "property": "getRandomValues"
+          },
+          {
+            "message": "[layer/no-io-inside] ルームの内側の層で performance.now を読んだ。なぜ: 同じ入力で同じ結果にならず、テストとオラクルが割れる。代わりに: 時計と ID は src/server/room/service/ports.ts の RoomPorts で受け取り、引数で渡す",
+            "object": "performance",
+            "property": "now"
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/server/room/workflow/**"],
+      "rules": {
+        "eslint/no-restricted-globals": [
+          "error",
+          {
+            "message": "[code/confusing-global] グローバルの event を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.event と書くか、引数で受け取る",
+            "name": "event"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの name を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.name と書くか、引数で受け取る",
+            "name": "name"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの length を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.length と書くか、引数で受け取る",
+            "name": "length"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの status を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.status と書くか、引数で受け取る",
+            "name": "status"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの parent を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.parent と書くか、引数で受け取る",
+            "name": "parent"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの top を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.top と書くか、引数で受け取る",
+            "name": "top"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの self を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.self と書くか、引数で受け取る",
+            "name": "self"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの close を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.close と書くか、引数で受け取る",
+            "name": "close"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの open を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.open と書くか、引数で受け取る",
+            "name": "open"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの find を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.find と書くか、引数で受け取る",
+            "name": "find"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの origin を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.origin と書くか、引数で受け取る",
+            "name": "origin"
+          },
+          {
+            "message": "[layer/no-io-inside] ルームの内側の層で console を使った。なぜ: 同じ入力で同じ結果にならず、テストとオラクルが割れる。代わりに: ログとタイマーは service が持つ。内側は結果を返し、service がそれを見て書く",
+            "name": "console"
+          },
+          {
+            "message": "[layer/no-io-inside] ルームの内側の層で setTimeout を使った。なぜ: 同じ入力で同じ結果にならず、テストとオラクルが割れる。代わりに: ログとタイマーは service が持つ。内側は結果を返し、service がそれを見て書く",
+            "name": "setTimeout"
+          },
+          {
+            "message": "[layer/no-io-inside] ルームの内側の層で setInterval を使った。なぜ: 同じ入力で同じ結果にならず、テストとオラクルが割れる。代わりに: ログとタイマーは service が持つ。内側は結果を返し、service がそれを見て書く",
+            "name": "setInterval"
+          }
+        ],
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "message": "[code/test-tools] 画面かサーバーのコードで vitest を読み込んだ。なぜ: 本番の束にテストの道具が入る。代わりに: テストの道具は test/ と e2e/ でだけ使う",
+                "name": "vitest"
+              },
+              {
+                "message": "[code/test-tools] 画面かサーバーのコードで vite-plus/test を読み込んだ。なぜ: 本番の束にテストの道具が入る。代わりに: テストの道具は test/ と e2e/ でだけ使う",
+                "name": "vite-plus/test"
+              },
+              {
+                "message": "[code/test-tools] 画面かサーバーのコードで @playwright/test を読み込んだ。なぜ: 本番の束にテストの道具が入る。代わりに: テストの道具は test/ と e2e/ でだけ使う",
+                "name": "@playwright/test"
+              },
+              {
+                "message": "[code/test-tools] 画面かサーバーのコードで fast-check を読み込んだ。なぜ: 本番の束にテストの道具が入る。代わりに: テストの道具は test/ と e2e/ でだけ使う",
+                "name": "fast-check"
+              },
+              {
+                "message": "[server/no-durable] 試験段階の xstate/durable を読み込んだ。なぜ: 試験段階の API は版ごとに変わり、保存したルームが読めなくなる。代わりに: 保存は xstate/persist と src/server/room/usecase/saved.ts を使う",
+                "name": "xstate/durable"
+              },
+              {
+                "importNames": ["atom"],
+                "message": "[state/atom-files] atom のファイルの外で atom を作る関数を読み込んだ。なぜ: 端末の状態を決まったファイルに集め、テストを1か所で書く。代わりに: src/client の atom のファイル（atoms.ts、device-atoms.ts、tutorial-atoms.ts、tutorial-playback-atoms.ts）に足し、使う側は `import * as atoms` で読んで jotai/react のフックに渡す（例: atoms.selectedChip）",
+                "name": "jotai"
+              },
+              {
+                "importNames": ["atom"],
+                "message": "[state/atom-files] atom のファイルの外で atom を作る関数を読み込んだ。なぜ: 端末の状態を決まったファイルに集め、テストを1か所で書く。代わりに: src/client の atom のファイル（atoms.ts、device-atoms.ts、tutorial-atoms.ts、tutorial-playback-atoms.ts）に足し、使う側は `import * as atoms` で読んで jotai/react のフックに渡す（例: atoms.selectedChip）",
+                "name": "jotai/vanilla"
+              },
+              {
+                "message": "[state/atom-files] atom のファイルの外で atom を作る関数を読み込んだ。なぜ: 端末の状態を決まったファイルに集め、テストを1か所で書く。代わりに: src/client の atom のファイル（atoms.ts、device-atoms.ts、tutorial-atoms.ts、tutorial-playback-atoms.ts）に足し、使う側は `import * as atoms` で読んで jotai/react のフックに渡す（例: atoms.selectedChip）",
+                "name": "jotai/utils"
+              },
+              {
+                "message": "[state/atom-files] atom のファイルの外で atom を作る関数を読み込んだ。なぜ: 端末の状態を決まったファイルに集め、テストを1か所で書く。代わりに: src/client の atom のファイル（atoms.ts、device-atoms.ts、tutorial-atoms.ts、tutorial-playback-atoms.ts）に足し、使う側は `import * as atoms` で読んで jotai/react のフックに渡す（例: atoms.selectedChip）",
+                "name": "jotai/vanilla/utils"
+              },
+              {
+                "message": "[state/atom-files] atom のファイルの外で atom を作る関数を読み込んだ。なぜ: 端末の状態を決まったファイルに集め、テストを1か所で書く。代わりに: src/client の atom のファイル（atoms.ts、device-atoms.ts、tutorial-atoms.ts、tutorial-playback-atoms.ts）に足し、使う側は `import * as atoms` で読んで jotai/react のフックに渡す（例: atoms.selectedChip）",
+                "name": "jotai-family"
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["../usecase/*", "../service/*", "../infra/*"],
+                "message": "[layer/workflow] workflow が外側の層（usecase、service、infra）を読み込んだ。なぜ: 外側（保存の形、Durable Object）を差し替えても、内側の決まりとテストが変わらないようにする。代わりに: 要るものは引数で受け取る。外のものは src/server/room/service/ports.ts の RoomPorts の形で渡す"
+              }
+            ]
+          }
+        ],
+        "eslint/no-restricted-properties": [
+          "error",
+          {
+            "message": "[boundary/valibot] JSON.parse を使った。なぜ: 形の崩れた値が型の上では正しいものとして奥まで入る。代わりに: v.pipe(v.string(), v.parseJson(), スキーマ) を v.safeParse に渡す（例: src/client/pass.ts の StoredPassSchema）",
+            "object": "JSON",
+            "property": "parse"
+          },
+          {
+            "message": "[layer/no-io-inside] ルームの内側の層で Date.now を読んだ。なぜ: 同じ入力で同じ結果にならず、テストとオラクルが割れる。代わりに: 時計と ID は src/server/room/service/ports.ts の RoomPorts で受け取り、引数で渡す",
+            "object": "Date",
+            "property": "now"
+          },
+          {
+            "message": "[layer/no-io-inside] ルームの内側の層で Math.random を読んだ。なぜ: 同じ入力で同じ結果にならず、テストとオラクルが割れる。代わりに: 時計と ID は src/server/room/service/ports.ts の RoomPorts で受け取り、引数で渡す",
+            "object": "Math",
+            "property": "random"
+          },
+          {
+            "message": "[layer/no-io-inside] ルームの内側の層で crypto.randomUUID を読んだ。なぜ: 同じ入力で同じ結果にならず、テストとオラクルが割れる。代わりに: 時計と ID は src/server/room/service/ports.ts の RoomPorts で受け取り、引数で渡す",
+            "object": "crypto",
+            "property": "randomUUID"
+          },
+          {
+            "message": "[layer/no-io-inside] ルームの内側の層で crypto.getRandomValues を読んだ。なぜ: 同じ入力で同じ結果にならず、テストとオラクルが割れる。代わりに: 時計と ID は src/server/room/service/ports.ts の RoomPorts で受け取り、引数で渡す",
+            "object": "crypto",
+            "property": "getRandomValues"
+          },
+          {
+            "message": "[layer/no-io-inside] ルームの内側の層で performance.now を読んだ。なぜ: 同じ入力で同じ結果にならず、テストとオラクルが割れる。代わりに: 時計と ID は src/server/room/service/ports.ts の RoomPorts で受け取り、引数で渡す",
+            "object": "performance",
+            "property": "now"
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/server/room/usecase/**"],
+      "rules": {
+        "eslint/no-restricted-globals": [
+          "error",
+          {
+            "message": "[code/confusing-global] グローバルの event を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.event と書くか、引数で受け取る",
+            "name": "event"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの name を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.name と書くか、引数で受け取る",
+            "name": "name"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの length を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.length と書くか、引数で受け取る",
+            "name": "length"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの status を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.status と書くか、引数で受け取る",
+            "name": "status"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの parent を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.parent と書くか、引数で受け取る",
+            "name": "parent"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの top を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.top と書くか、引数で受け取る",
+            "name": "top"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの self を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.self と書くか、引数で受け取る",
+            "name": "self"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの close を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.close と書くか、引数で受け取る",
+            "name": "close"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの open を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.open と書くか、引数で受け取る",
+            "name": "open"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの find を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.find と書くか、引数で受け取る",
+            "name": "find"
+          },
+          {
+            "message": "[code/confusing-global] グローバルの origin を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.origin と書くか、引数で受け取る",
+            "name": "origin"
+          },
+          {
+            "message": "[layer/no-io-inside] ルームの内側の層で console を使った。なぜ: 同じ入力で同じ結果にならず、テストとオラクルが割れる。代わりに: ログとタイマーは service が持つ。内側は結果を返し、service がそれを見て書く",
+            "name": "console"
+          },
+          {
+            "message": "[layer/no-io-inside] ルームの内側の層で setTimeout を使った。なぜ: 同じ入力で同じ結果にならず、テストとオラクルが割れる。代わりに: ログとタイマーは service が持つ。内側は結果を返し、service がそれを見て書く",
+            "name": "setTimeout"
+          },
+          {
+            "message": "[layer/no-io-inside] ルームの内側の層で setInterval を使った。なぜ: 同じ入力で同じ結果にならず、テストとオラクルが割れる。代わりに: ログとタイマーは service が持つ。内側は結果を返し、service がそれを見て書く",
+            "name": "setInterval"
+          }
+        ],
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "message": "[code/test-tools] 画面かサーバーのコードで vitest を読み込んだ。なぜ: 本番の束にテストの道具が入る。代わりに: テストの道具は test/ と e2e/ でだけ使う",
+                "name": "vitest"
+              },
+              {
+                "message": "[code/test-tools] 画面かサーバーのコードで vite-plus/test を読み込んだ。なぜ: 本番の束にテストの道具が入る。代わりに: テストの道具は test/ と e2e/ でだけ使う",
+                "name": "vite-plus/test"
+              },
+              {
+                "message": "[code/test-tools] 画面かサーバーのコードで @playwright/test を読み込んだ。なぜ: 本番の束にテストの道具が入る。代わりに: テストの道具は test/ と e2e/ でだけ使う",
+                "name": "@playwright/test"
+              },
+              {
+                "message": "[code/test-tools] 画面かサーバーのコードで fast-check を読み込んだ。なぜ: 本番の束にテストの道具が入る。代わりに: テストの道具は test/ と e2e/ でだけ使う",
+                "name": "fast-check"
+              },
+              {
+                "message": "[server/no-durable] 試験段階の xstate/durable を読み込んだ。なぜ: 試験段階の API は版ごとに変わり、保存したルームが読めなくなる。代わりに: 保存は xstate/persist と src/server/room/usecase/saved.ts を使う",
+                "name": "xstate/durable"
+              },
+              {
+                "importNames": ["atom"],
+                "message": "[state/atom-files] atom のファイルの外で atom を作る関数を読み込んだ。なぜ: 端末の状態を決まったファイルに集め、テストを1か所で書く。代わりに: src/client の atom のファイル（atoms.ts、device-atoms.ts、tutorial-atoms.ts、tutorial-playback-atoms.ts）に足し、使う側は `import * as atoms` で読んで jotai/react のフックに渡す（例: atoms.selectedChip）",
+                "name": "jotai"
+              },
+              {
+                "importNames": ["atom"],
+                "message": "[state/atom-files] atom のファイルの外で atom を作る関数を読み込んだ。なぜ: 端末の状態を決まったファイルに集め、テストを1か所で書く。代わりに: src/client の atom のファイル（atoms.ts、device-atoms.ts、tutorial-atoms.ts、tutorial-playback-atoms.ts）に足し、使う側は `import * as atoms` で読んで jotai/react のフックに渡す（例: atoms.selectedChip）",
+                "name": "jotai/vanilla"
+              },
+              {
+                "message": "[state/atom-files] atom のファイルの外で atom を作る関数を読み込んだ。なぜ: 端末の状態を決まったファイルに集め、テストを1か所で書く。代わりに: src/client の atom のファイル（atoms.ts、device-atoms.ts、tutorial-atoms.ts、tutorial-playback-atoms.ts）に足し、使う側は `import * as atoms` で読んで jotai/react のフックに渡す（例: atoms.selectedChip）",
+                "name": "jotai/utils"
+              },
+              {
+                "message": "[state/atom-files] atom のファイルの外で atom を作る関数を読み込んだ。なぜ: 端末の状態を決まったファイルに集め、テストを1か所で書く。代わりに: src/client の atom のファイル（atoms.ts、device-atoms.ts、tutorial-atoms.ts、tutorial-playback-atoms.ts）に足し、使う側は `import * as atoms` で読んで jotai/react のフックに渡す（例: atoms.selectedChip）",
+                "name": "jotai/vanilla/utils"
+              },
+              {
+                "message": "[state/atom-files] atom のファイルの外で atom を作る関数を読み込んだ。なぜ: 端末の状態を決まったファイルに集め、テストを1か所で書く。代わりに: src/client の atom のファイル（atoms.ts、device-atoms.ts、tutorial-atoms.ts、tutorial-playback-atoms.ts）に足し、使う側は `import * as atoms` で読んで jotai/react のフックに渡す（例: atoms.selectedChip）",
+                "name": "jotai-family"
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["../service/*", "../infra/*"],
+                "message": "[layer/usecase] usecase が外側の層（service、infra）を読み込んだ。なぜ: 外側（保存の形、Durable Object）を差し替えても、内側の決まりとテストが変わらないようにする。代わりに: 要るものは引数で受け取る。外のものは src/server/room/service/ports.ts の RoomPorts の形で渡す"
+              }
+            ]
+          }
+        ],
+        "eslint/no-restricted-properties": [
+          "error",
+          {
+            "message": "[boundary/valibot] JSON.parse を使った。なぜ: 形の崩れた値が型の上では正しいものとして奥まで入る。代わりに: v.pipe(v.string(), v.parseJson(), スキーマ) を v.safeParse に渡す（例: src/client/pass.ts の StoredPassSchema）",
+            "object": "JSON",
+            "property": "parse"
+          },
+          {
+            "message": "[layer/no-io-inside] ルームの内側の層で Date.now を読んだ。なぜ: 同じ入力で同じ結果にならず、テストとオラクルが割れる。代わりに: 時計と ID は src/server/room/service/ports.ts の RoomPorts で受け取り、引数で渡す",
+            "object": "Date",
+            "property": "now"
+          },
+          {
+            "message": "[layer/no-io-inside] ルームの内側の層で Math.random を読んだ。なぜ: 同じ入力で同じ結果にならず、テストとオラクルが割れる。代わりに: 時計と ID は src/server/room/service/ports.ts の RoomPorts で受け取り、引数で渡す",
+            "object": "Math",
+            "property": "random"
+          },
+          {
+            "message": "[layer/no-io-inside] ルームの内側の層で crypto.randomUUID を読んだ。なぜ: 同じ入力で同じ結果にならず、テストとオラクルが割れる。代わりに: 時計と ID は src/server/room/service/ports.ts の RoomPorts で受け取り、引数で渡す",
+            "object": "crypto",
+            "property": "randomUUID"
+          },
+          {
+            "message": "[layer/no-io-inside] ルームの内側の層で crypto.getRandomValues を読んだ。なぜ: 同じ入力で同じ結果にならず、テストとオラクルが割れる。代わりに: 時計と ID は src/server/room/service/ports.ts の RoomPorts で受け取り、引数で渡す",
+            "object": "crypto",
+            "property": "getRandomValues"
+          },
+          {
+            "message": "[layer/no-io-inside] ルームの内側の層で performance.now を読んだ。なぜ: 同じ入力で同じ結果にならず、テストとオラクルが割れる。代わりに: 時計と ID は src/server/room/service/ports.ts の RoomPorts で受け取り、引数で渡す",
+            "object": "performance",
+            "property": "now"
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/server/room/service/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "message": "[code/test-tools] 画面かサーバーのコードで vitest を読み込んだ。なぜ: 本番の束にテストの道具が入る。代わりに: テストの道具は test/ と e2e/ でだけ使う",
+                "name": "vitest"
+              },
+              {
+                "message": "[code/test-tools] 画面かサーバーのコードで vite-plus/test を読み込んだ。なぜ: 本番の束にテストの道具が入る。代わりに: テストの道具は test/ と e2e/ でだけ使う",
+                "name": "vite-plus/test"
+              },
+              {
+                "message": "[code/test-tools] 画面かサーバーのコードで @playwright/test を読み込んだ。なぜ: 本番の束にテストの道具が入る。代わりに: テストの道具は test/ と e2e/ でだけ使う",
+                "name": "@playwright/test"
+              },
+              {
+                "message": "[code/test-tools] 画面かサーバーのコードで fast-check を読み込んだ。なぜ: 本番の束にテストの道具が入る。代わりに: テストの道具は test/ と e2e/ でだけ使う",
+                "name": "fast-check"
+              },
+              {
+                "message": "[server/no-durable] 試験段階の xstate/durable を読み込んだ。なぜ: 試験段階の API は版ごとに変わり、保存したルームが読めなくなる。代わりに: 保存は xstate/persist と src/server/room/usecase/saved.ts を使う",
+                "name": "xstate/durable"
+              },
+              {
+                "importNames": ["atom"],
+                "message": "[state/atom-files] atom のファイルの外で atom を作る関数を読み込んだ。なぜ: 端末の状態を決まったファイルに集め、テストを1か所で書く。代わりに: src/client の atom のファイル（atoms.ts、device-atoms.ts、tutorial-atoms.ts、tutorial-playback-atoms.ts）に足し、使う側は `import * as atoms` で読んで jotai/react のフックに渡す（例: atoms.selectedChip）",
+                "name": "jotai"
+              },
+              {
+                "importNames": ["atom"],
+                "message": "[state/atom-files] atom のファイルの外で atom を作る関数を読み込んだ。なぜ: 端末の状態を決まったファイルに集め、テストを1か所で書く。代わりに: src/client の atom のファイル（atoms.ts、device-atoms.ts、tutorial-atoms.ts、tutorial-playback-atoms.ts）に足し、使う側は `import * as atoms` で読んで jotai/react のフックに渡す（例: atoms.selectedChip）",
+                "name": "jotai/vanilla"
+              },
+              {
+                "message": "[state/atom-files] atom のファイルの外で atom を作る関数を読み込んだ。なぜ: 端末の状態を決まったファイルに集め、テストを1か所で書く。代わりに: src/client の atom のファイル（atoms.ts、device-atoms.ts、tutorial-atoms.ts、tutorial-playback-atoms.ts）に足し、使う側は `import * as atoms` で読んで jotai/react のフックに渡す（例: atoms.selectedChip）",
+                "name": "jotai/utils"
+              },
+              {
+                "message": "[state/atom-files] atom のファイルの外で atom を作る関数を読み込んだ。なぜ: 端末の状態を決まったファイルに集め、テストを1か所で書く。代わりに: src/client の atom のファイル（atoms.ts、device-atoms.ts、tutorial-atoms.ts、tutorial-playback-atoms.ts）に足し、使う側は `import * as atoms` で読んで jotai/react のフックに渡す（例: atoms.selectedChip）",
+                "name": "jotai/vanilla/utils"
+              },
+              {
+                "message": "[state/atom-files] atom のファイルの外で atom を作る関数を読み込んだ。なぜ: 端末の状態を決まったファイルに集め、テストを1か所で書く。代わりに: src/client の atom のファイル（atoms.ts、device-atoms.ts、tutorial-atoms.ts、tutorial-playback-atoms.ts）に足し、使う側は `import * as atoms` で読んで jotai/react のフックに渡す（例: atoms.selectedChip）",
+                "name": "jotai-family"
+              },
+              {
+                "message": "[layer/service] service が cloudflare:workers を読み込んだ。なぜ: Workers と PartyServer を差し替えても service のテストが変わらないようにする。代わりに: 外のものは src/server/room/service/ports.ts の RoomPorts の形で受け取る。本物は infra が持つ",
+                "name": "cloudflare:workers"
+              },
+              {
+                "message": "[layer/service] service が partyserver を読み込んだ。なぜ: Workers と PartyServer を差し替えても service のテストが変わらないようにする。代わりに: 外のものは src/server/room/service/ports.ts の RoomPorts の形で受け取る。本物は infra が持つ",
+                "name": "partyserver"
+              },
+              {
+                "message": "[layer/service] service が virtual:datasets を読み込んだ。なぜ: Workers と PartyServer を差し替えても service のテストが変わらないようにする。代わりに: 外のものは src/server/room/service/ports.ts の RoomPorts の形で受け取る。本物は infra が持つ",
+                "name": "virtual:datasets"
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["../infra/*"],
+                "message": "[layer/service] service が外側の層（infra）を読み込んだ。なぜ: 外側（保存の形、Durable Object）を差し替えても、内側の決まりとテストが変わらないようにする。代わりに: 要るものは引数で受け取る。外のものは src/server/room/service/ports.ts の RoomPorts の形で渡す"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["**/*.mjs"],
+      "rules": {
+        "typescript/no-unsafe-argument": "off",
+        "typescript/no-unsafe-assignment": "off",
+        "typescript/no-unsafe-call": "off",
+        "typescript/no-unsafe-member-access": "off",
+        "typescript/no-unsafe-return": "off"
+      }
+    },
+    {
+      "files": ["scripts/**", "*.config.ts", "e2e/**"],
+      "rules": {
+        "eslint/no-console": "off",
+        "import/no-nodejs-modules": "off",
+        "node/no-process-env": "off",
+        "node/no-sync": "off",
+        "node/no-top-level-await": "off",
+        "unicorn/no-process-exit": "off"
+      }
+    },
+    {
+      "files": ["scripts/render-assets.mjs"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "message": "[code/test-tools] scripts でテストの道具を読み込んだ。なぜ: 絵を描く道具は手で流すもので、テストではない。代わりに: ブラウザは playwright の chromium を使う",
+                "name": "vitest"
+              },
+              {
+                "message": "[code/test-tools] scripts でテストの道具を読み込んだ。なぜ: 絵を描く道具は手で流すもので、テストではない。代わりに: ブラウザは playwright の chromium を使う",
+                "name": "vite-plus/test"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["test/assets.test.ts", "test/repo-rules.test.ts"],
+      "rules": {
+        "import/no-nodejs-modules": "off",
+        "node/no-sync": "off"
+      }
+    },
+    {
+      "files": ["src/routes/**", "src/router.tsx"],
+      "rules": {
+        "react/only-export-components": "off"
+      }
+    },
+    {
+      "files": ["*.config.ts", "e2e/playwright.config.ts", "src/server.ts", "test/worker/entry.ts"],
+      "rules": {
+        "import/no-default-export": "off"
+      }
+    },
+    {
+      "files": ["**/*.d.ts"],
+      "rules": {
+        "import/unambiguous": "off"
+      }
+    },
+    {
+      "files": ["src/server/log.server.ts"],
+      "rules": {
+        "eslint/no-console": "off"
+      }
+    },
+    {
+      "files": ["test/**"],
+      "plugins": ["vitest"],
+      "rules": {
+        "eslint/complexity": ["error", 90],
+        "eslint/max-classes-per-file": "off",
+        "eslint/max-lines": "off",
+        "eslint/max-lines-per-function": "off",
+        "eslint/max-nested-callbacks": ["error", 6],
+        "eslint/max-params": ["error", 5],
+        "eslint/max-statements": "off",
+        "eslint/no-await-in-loop": "off",
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "message": "[test/vite-plus] vitest から読み込んだ。なぜ: Vite+ が版をそろえた vitest を同梱している。代わりに: vite-plus/test から読み込む",
+                "name": "vitest"
+              }
+            ]
+          }
+        ],
+        "eslint/no-restricted-properties": [
+          "error",
+          {
+            "message": "[test/no-disable] it.skip を書いた。なぜ: 止めたテストは何も守らない。代わりに: 落ちる訳を直す。法則とコードが合わなければ docs/requirements.md でどちらが正しいかを確かめ、人に知らせる",
+            "object": "it",
+            "property": "skip"
+          },
+          {
+            "message": "[test/no-disable] it.only を書いた。なぜ: 止めたテストは何も守らない。代わりに: 落ちる訳を直す。法則とコードが合わなければ docs/requirements.md でどちらが正しいかを確かめ、人に知らせる",
+            "object": "it",
+            "property": "only"
+          },
+          {
+            "message": "[test/no-disable] it.todo を書いた。なぜ: 止めたテストは何も守らない。代わりに: 落ちる訳を直す。法則とコードが合わなければ docs/requirements.md でどちらが正しいかを確かめ、人に知らせる",
+            "object": "it",
+            "property": "todo"
+          },
+          {
+            "message": "[test/no-disable] it.fails を書いた。なぜ: 止めたテストは何も守らない。代わりに: 落ちる訳を直す。法則とコードが合わなければ docs/requirements.md でどちらが正しいかを確かめ、人に知らせる",
+            "object": "it",
+            "property": "fails"
+          },
+          {
+            "message": "[test/no-disable] it.skipIf を書いた。なぜ: 止めたテストは何も守らない。代わりに: 落ちる訳を直す。法則とコードが合わなければ docs/requirements.md でどちらが正しいかを確かめ、人に知らせる",
+            "object": "it",
+            "property": "skipIf"
+          },
+          {
+            "message": "[test/no-disable] it.runIf を書いた。なぜ: 止めたテストは何も守らない。代わりに: 落ちる訳を直す。法則とコードが合わなければ docs/requirements.md でどちらが正しいかを確かめ、人に知らせる",
+            "object": "it",
+            "property": "runIf"
+          },
+          {
+            "message": "[test/no-disable] test.skip を書いた。なぜ: 止めたテストは何も守らない。代わりに: 落ちる訳を直す。法則とコードが合わなければ docs/requirements.md でどちらが正しいかを確かめ、人に知らせる",
+            "object": "test",
+            "property": "skip"
+          },
+          {
+            "message": "[test/no-disable] test.only を書いた。なぜ: 止めたテストは何も守らない。代わりに: 落ちる訳を直す。法則とコードが合わなければ docs/requirements.md でどちらが正しいかを確かめ、人に知らせる",
+            "object": "test",
+            "property": "only"
+          },
+          {
+            "message": "[test/no-disable] test.todo を書いた。なぜ: 止めたテストは何も守らない。代わりに: 落ちる訳を直す。法則とコードが合わなければ docs/requirements.md でどちらが正しいかを確かめ、人に知らせる",
+            "object": "test",
+            "property": "todo"
+          },
+          {
+            "message": "[test/no-disable] test.fails を書いた。なぜ: 止めたテストは何も守らない。代わりに: 落ちる訳を直す。法則とコードが合わなければ docs/requirements.md でどちらが正しいかを確かめ、人に知らせる",
+            "object": "test",
+            "property": "fails"
+          },
+          {
+            "message": "[test/no-disable] test.skipIf を書いた。なぜ: 止めたテストは何も守らない。代わりに: 落ちる訳を直す。法則とコードが合わなければ docs/requirements.md でどちらが正しいかを確かめ、人に知らせる",
+            "object": "test",
+            "property": "skipIf"
+          },
+          {
+            "message": "[test/no-disable] test.runIf を書いた。なぜ: 止めたテストは何も守らない。代わりに: 落ちる訳を直す。法則とコードが合わなければ docs/requirements.md でどちらが正しいかを確かめ、人に知らせる",
+            "object": "test",
+            "property": "runIf"
+          },
+          {
+            "message": "[test/no-disable] describe.skip を書いた。なぜ: 止めたテストは何も守らない。代わりに: 落ちる訳を直す。法則とコードが合わなければ docs/requirements.md でどちらが正しいかを確かめ、人に知らせる",
+            "object": "describe",
+            "property": "skip"
+          },
+          {
+            "message": "[test/no-disable] describe.only を書いた。なぜ: 止めたテストは何も守らない。代わりに: 落ちる訳を直す。法則とコードが合わなければ docs/requirements.md でどちらが正しいかを確かめ、人に知らせる",
+            "object": "describe",
+            "property": "only"
+          },
+          {
+            "message": "[test/no-disable] describe.todo を書いた。なぜ: 止めたテストは何も守らない。代わりに: 落ちる訳を直す。法則とコードが合わなければ docs/requirements.md でどちらが正しいかを確かめ、人に知らせる",
+            "object": "describe",
+            "property": "todo"
+          },
+          {
+            "message": "[test/no-disable] describe.fails を書いた。なぜ: 止めたテストは何も守らない。代わりに: 落ちる訳を直す。法則とコードが合わなければ docs/requirements.md でどちらが正しいかを確かめ、人に知らせる",
+            "object": "describe",
+            "property": "fails"
+          },
+          {
+            "message": "[test/no-disable] describe.skipIf を書いた。なぜ: 止めたテストは何も守らない。代わりに: 落ちる訳を直す。法則とコードが合わなければ docs/requirements.md でどちらが正しいかを確かめ、人に知らせる",
+            "object": "describe",
+            "property": "skipIf"
+          },
+          {
+            "message": "[test/no-disable] describe.runIf を書いた。なぜ: 止めたテストは何も守らない。代わりに: 落ちる訳を直す。法則とコードが合わなければ docs/requirements.md でどちらが正しいかを確かめ、人に知らせる",
+            "object": "describe",
+            "property": "runIf"
+          }
+        ],
+        "eslint/require-await": "off",
+        "import/max-dependencies": "off",
+        "typescript/no-explicit-any": "off",
+        "typescript/no-extraneous-class": "off",
+        "typescript/no-unsafe-argument": "off",
+        "typescript/no-unsafe-assignment": "off",
+        "typescript/no-unsafe-call": "off",
+        "typescript/no-unsafe-member-access": "off",
+        "typescript/no-unsafe-return": "off",
+        "typescript/require-await": "off",
+        "unicorn/consistent-function-scoping": "off",
+        "unicorn/prefer-structured-clone": "off",
+        "vitest/consistent-test-it": [
+          "error",
+          {
+            "fn": "it",
+            "withinDescribe": "it"
+          }
+        ],
+        "vitest/expect-expect": [
+          "error",
+          {
+            "assertFunctionNames": ["expect", "expectFills"]
+          }
+        ],
+        "vitest/max-expects": [
+          "error",
+          {
+            "max": 7
+          }
+        ],
+        "vitest/no-conditional-in-test": "off",
+        "vitest/no-hooks": "error",
+        "vitest/no-importing-vitest-globals": "off",
+        "vitest/no-restricted-matchers": [
+          "error",
+          {
+            "toHaveBeenCalled": "[test/no-mock] 呼ばれた回数や引数を確かめた。なぜ: 呼び方は実装の都合で変わり、振る舞いが正しいかは分からない。代わりに: 出力（返した値、送ったメッセージ、画面）を確かめる",
+            "toHaveBeenCalledAfter": "[test/no-mock] 呼ばれた回数や引数を確かめた。なぜ: 呼び方は実装の都合で変わり、振る舞いが正しいかは分からない。代わりに: 出力（返した値、送ったメッセージ、画面）を確かめる",
+            "toHaveBeenCalledBefore": "[test/no-mock] 呼ばれた回数や引数を確かめた。なぜ: 呼び方は実装の都合で変わり、振る舞いが正しいかは分からない。代わりに: 出力（返した値、送ったメッセージ、画面）を確かめる",
+            "toHaveBeenCalledExactlyOnceWith": "[test/no-mock] 呼ばれた回数や引数を確かめた。なぜ: 呼び方は実装の都合で変わり、振る舞いが正しいかは分からない。代わりに: 出力（返した値、送ったメッセージ、画面）を確かめる",
+            "toHaveBeenCalledOnce": "[test/no-mock] 呼ばれた回数や引数を確かめた。なぜ: 呼び方は実装の都合で変わり、振る舞いが正しいかは分からない。代わりに: 出力（返した値、送ったメッセージ、画面）を確かめる",
+            "toHaveBeenCalledTimes": "[test/no-mock] 呼ばれた回数や引数を確かめた。なぜ: 呼び方は実装の都合で変わり、振る舞いが正しいかは分からない。代わりに: 出力（返した値、送ったメッセージ、画面）を確かめる",
+            "toHaveBeenCalledWith": "[test/no-mock] 呼ばれた回数や引数を確かめた。なぜ: 呼び方は実装の都合で変わり、振る舞いが正しいかは分からない。代わりに: 出力（返した値、送ったメッセージ、画面）を確かめる",
+            "toHaveBeenLastCalledWith": "[test/no-mock] 呼ばれた回数や引数を確かめた。なぜ: 呼び方は実装の都合で変わり、振る舞いが正しいかは分からない。代わりに: 出力（返した値、送ったメッセージ、画面）を確かめる",
+            "toHaveBeenNthCalledWith": "[test/no-mock] 呼ばれた回数や引数を確かめた。なぜ: 呼び方は実装の都合で変わり、振る舞いが正しいかは分からない。代わりに: 出力（返した値、送ったメッセージ、画面）を確かめる",
+            "toHaveLastReturnedWith": "[test/no-mock] 呼ばれた回数や引数を確かめた。なぜ: 呼び方は実装の都合で変わり、振る舞いが正しいかは分からない。代わりに: 出力（返した値、送ったメッセージ、画面）を確かめる",
+            "toHaveNthReturnedWith": "[test/no-mock] 呼ばれた回数や引数を確かめた。なぜ: 呼び方は実装の都合で変わり、振る舞いが正しいかは分からない。代わりに: 出力（返した値、送ったメッセージ、画面）を確かめる",
+            "toHaveResolved": "[test/no-mock] 呼ばれた回数や引数を確かめた。なぜ: 呼び方は実装の都合で変わり、振る舞いが正しいかは分からない。代わりに: 出力（返した値、送ったメッセージ、画面）を確かめる",
+            "toHaveResolvedTimes": "[test/no-mock] 呼ばれた回数や引数を確かめた。なぜ: 呼び方は実装の都合で変わり、振る舞いが正しいかは分からない。代わりに: 出力（返した値、送ったメッセージ、画面）を確かめる",
+            "toHaveResolvedWith": "[test/no-mock] 呼ばれた回数や引数を確かめた。なぜ: 呼び方は実装の都合で変わり、振る舞いが正しいかは分からない。代わりに: 出力（返した値、送ったメッセージ、画面）を確かめる",
+            "toHaveReturned": "[test/no-mock] 呼ばれた回数や引数を確かめた。なぜ: 呼び方は実装の都合で変わり、振る舞いが正しいかは分からない。代わりに: 出力（返した値、送ったメッセージ、画面）を確かめる",
+            "toHaveReturnedTimes": "[test/no-mock] 呼ばれた回数や引数を確かめた。なぜ: 呼び方は実装の都合で変わり、振る舞いが正しいかは分からない。代わりに: 出力（返した値、送ったメッセージ、画面）を確かめる",
+            "toHaveReturnedWith": "[test/no-mock] 呼ばれた回数や引数を確かめた。なぜ: 呼び方は実装の都合で変わり、振る舞いが正しいかは分からない。代わりに: 出力（返した値、送ったメッセージ、画面）を確かめる"
+          }
+        ],
+        "vitest/no-restricted-vi-methods": [
+          "error",
+          {
+            "doMock": "[test/no-mock] モックを使った。なぜ: モックはテストを実装の形に縛り、本物の振る舞いを確かめない。代わりに: 本物のモジュールと本物のデータで書き、外の境界（時計、ID、保存先、ソケット、描き手）だけ test/fakes.ts の偽物を渡す（例: test/fakes.ts の FakeClock）",
+            "fn": "[test/no-mock] モックを使った。なぜ: モックはテストを実装の形に縛り、本物の振る舞いを確かめない。代わりに: 本物のモジュールと本物のデータで書き、外の境界（時計、ID、保存先、ソケット、描き手）だけ test/fakes.ts の偽物を渡す（例: test/fakes.ts の FakeClock）",
+            "hoisted": "[test/no-mock] モックを使った。なぜ: モックはテストを実装の形に縛り、本物の振る舞いを確かめない。代わりに: 本物のモジュールと本物のデータで書き、外の境界（時計、ID、保存先、ソケット、描き手）だけ test/fakes.ts の偽物を渡す（例: test/fakes.ts の FakeClock）",
+            "importActual": "[test/no-mock] モックを使った。なぜ: モックはテストを実装の形に縛り、本物の振る舞いを確かめない。代わりに: 本物のモジュールと本物のデータで書き、外の境界（時計、ID、保存先、ソケット、描き手）だけ test/fakes.ts の偽物を渡す（例: test/fakes.ts の FakeClock）",
+            "importMock": "[test/no-mock] モックを使った。なぜ: モックはテストを実装の形に縛り、本物の振る舞いを確かめない。代わりに: 本物のモジュールと本物のデータで書き、外の境界（時計、ID、保存先、ソケット、描き手）だけ test/fakes.ts の偽物を渡す（例: test/fakes.ts の FakeClock）",
+            "mock": "[test/no-mock] モックを使った。なぜ: モックはテストを実装の形に縛り、本物の振る舞いを確かめない。代わりに: 本物のモジュールと本物のデータで書き、外の境界（時計、ID、保存先、ソケット、描き手）だけ test/fakes.ts の偽物を渡す（例: test/fakes.ts の FakeClock）",
+            "mocked": "[test/no-mock] モックを使った。なぜ: モックはテストを実装の形に縛り、本物の振る舞いを確かめない。代わりに: 本物のモジュールと本物のデータで書き、外の境界（時計、ID、保存先、ソケット、描き手）だけ test/fakes.ts の偽物を渡す（例: test/fakes.ts の FakeClock）",
+            "setSystemTime": "[test/no-mock] モックを使った。なぜ: モックはテストを実装の形に縛り、本物の振る舞いを確かめない。代わりに: 本物のモジュールと本物のデータで書き、外の境界（時計、ID、保存先、ソケット、描き手）だけ test/fakes.ts の偽物を渡す（例: test/fakes.ts の FakeClock）",
+            "spyOn": "[test/no-mock] モックを使った。なぜ: モックはテストを実装の形に縛り、本物の振る舞いを確かめない。代わりに: 本物のモジュールと本物のデータで書き、外の境界（時計、ID、保存先、ソケット、描き手）だけ test/fakes.ts の偽物を渡す（例: test/fakes.ts の FakeClock）",
+            "stubEnv": "[test/no-mock] モックを使った。なぜ: モックはテストを実装の形に縛り、本物の振る舞いを確かめない。代わりに: 本物のモジュールと本物のデータで書き、外の境界（時計、ID、保存先、ソケット、描き手）だけ test/fakes.ts の偽物を渡す（例: test/fakes.ts の FakeClock）",
+            "stubGlobal": "[test/no-mock] モックを使った。なぜ: モックはテストを実装の形に縛り、本物の振る舞いを確かめない。代わりに: 本物のモジュールと本物のデータで書き、外の境界（時計、ID、保存先、ソケット、描き手）だけ test/fakes.ts の偽物を渡す（例: test/fakes.ts の FakeClock）",
+            "unmock": "[test/no-mock] モックを使った。なぜ: モックはテストを実装の形に縛り、本物の振る舞いを確かめない。代わりに: 本物のモジュールと本物のデータで書き、外の境界（時計、ID、保存先、ソケット、描き手）だけ test/fakes.ts の偽物を渡す（例: test/fakes.ts の FakeClock）",
+            "useFakeTimers": "[test/no-mock] モックを使った。なぜ: モックはテストを実装の形に縛り、本物の振る舞いを確かめない。代わりに: 本物のモジュールと本物のデータで書き、外の境界（時計、ID、保存先、ソケット、描き手）だけ test/fakes.ts の偽物を渡す（例: test/fakes.ts の FakeClock）"
+          }
+        ],
+        "vitest/padding-around-all": "error",
+        "vitest/padding-around-expect-groups": "error",
+        "vitest/prefer-called-times": "error",
+        "vitest/prefer-describe-function-title": "off",
+        "vitest/prefer-expect-assertions": "off",
+        "vitest/prefer-expect-resolves": "error",
+        "vitest/prefer-lowercase-title": "off",
+        "vitest/prefer-strict-equal": "off",
+        "vitest/prefer-to-be-falsy": "off",
+        "vitest/prefer-to-be-truthy": "off",
+        "vitest/require-test-timeout": "off",
+        "vitest/require-top-level-describe": "error",
+        "vitest/valid-expect": [
+          "error",
+          {
+            "maxArgs": 2
+          }
+        ]
+      }
+    },
+    {
+      "files": ["e2e/**"],
+      "rules": {
+        "eslint/max-lines-per-function": "off",
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "message": "[test/no-mock] モックを使った。なぜ: モックはテストを実装の形に縛り、本物の振る舞いを確かめない。代わりに: 本物のモジュールと本物のデータで書き、外の境界（時計、ID、保存先、ソケット、描き手）だけ test/fakes.ts の偽物を渡す（例: test/fakes.ts の FakeClock）",
+                "name": "vitest"
+              },
+              {
+                "message": "[test/no-mock] モックを使った。なぜ: モックはテストを実装の形に縛り、本物の振る舞いを確かめない。代わりに: 本物のモジュールと本物のデータで書き、外の境界（時計、ID、保存先、ソケット、描き手）だけ test/fakes.ts の偽物を渡す（例: test/fakes.ts の FakeClock）",
+                "name": "vite-plus/test"
+              }
+            ]
+          }
+        ],
+        "eslint/no-restricted-properties": [
+          "error",
+          {
+            "message": "[test/no-mock] モックを使った。なぜ: モックはテストを実装の形に縛り、本物の振る舞いを確かめない。代わりに: 本物のモジュールと本物のデータで書き、外の境界（時計、ID、保存先、ソケット、描き手）だけ test/fakes.ts の偽物を渡す（例: test/fakes.ts の FakeClock）",
+            "object": "vi",
+            "property": "mock"
+          },
+          {
+            "message": "[test/no-mock] モックを使った。なぜ: モックはテストを実装の形に縛り、本物の振る舞いを確かめない。代わりに: 本物のモジュールと本物のデータで書き、外の境界（時計、ID、保存先、ソケット、描き手）だけ test/fakes.ts の偽物を渡す（例: test/fakes.ts の FakeClock）",
+            "object": "vi",
+            "property": "doMock"
+          },
+          {
+            "message": "[test/no-mock] モックを使った。なぜ: モックはテストを実装の形に縛り、本物の振る舞いを確かめない。代わりに: 本物のモジュールと本物のデータで書き、外の境界（時計、ID、保存先、ソケット、描き手）だけ test/fakes.ts の偽物を渡す（例: test/fakes.ts の FakeClock）",
+            "object": "vi",
+            "property": "hoisted"
+          },
+          {
+            "message": "[test/no-mock] モックを使った。なぜ: モックはテストを実装の形に縛り、本物の振る舞いを確かめない。代わりに: 本物のモジュールと本物のデータで書き、外の境界（時計、ID、保存先、ソケット、描き手）だけ test/fakes.ts の偽物を渡す（例: test/fakes.ts の FakeClock）",
+            "object": "vi",
+            "property": "fn"
+          },
+          {
+            "message": "[test/no-mock] モックを使った。なぜ: モックはテストを実装の形に縛り、本物の振る舞いを確かめない。代わりに: 本物のモジュールと本物のデータで書き、外の境界（時計、ID、保存先、ソケット、描き手）だけ test/fakes.ts の偽物を渡す（例: test/fakes.ts の FakeClock）",
+            "object": "vi",
+            "property": "spyOn"
+          },
+          {
+            "message": "[test/no-mock] モックを使った。なぜ: モックはテストを実装の形に縛り、本物の振る舞いを確かめない。代わりに: 本物のモジュールと本物のデータで書き、外の境界（時計、ID、保存先、ソケット、描き手）だけ test/fakes.ts の偽物を渡す（例: test/fakes.ts の FakeClock）",
+            "object": "vi",
+            "property": "stubGlobal"
+          },
+          {
+            "message": "[test/no-mock] モックを使った。なぜ: モックはテストを実装の形に縛り、本物の振る舞いを確かめない。代わりに: 本物のモジュールと本物のデータで書き、外の境界（時計、ID、保存先、ソケット、描き手）だけ test/fakes.ts の偽物を渡す（例: test/fakes.ts の FakeClock）",
+            "object": "vi",
+            "property": "useFakeTimers"
+          },
+          {
+            "message": "[test/no-disable] test.skip を書いた。なぜ: 止めたテストは何も守らない。代わりに: 落ちる訳を直す。法則とコードが合わなければ docs/requirements.md でどちらが正しいかを確かめ、人に知らせる",
+            "object": "test",
+            "property": "skip"
+          },
+          {
+            "message": "[test/no-disable] test.only を書いた。なぜ: 止めたテストは何も守らない。代わりに: 落ちる訳を直す。法則とコードが合わなければ docs/requirements.md でどちらが正しいかを確かめ、人に知らせる",
+            "object": "test",
+            "property": "only"
+          },
+          {
+            "message": "[test/no-disable] test.fixme を書いた。なぜ: 止めたテストは何も守らない。代わりに: 落ちる訳を直す。法則とコードが合わなければ docs/requirements.md でどちらが正しいかを確かめ、人に知らせる",
+            "object": "test",
+            "property": "fixme"
+          },
+          {
+            "message": "[test/no-disable] test.fail を書いた。なぜ: 止めたテストは何も守らない。代わりに: 落ちる訳を直す。法則とコードが合わなければ docs/requirements.md でどちらが正しいかを確かめ、人に知らせる",
+            "object": "test",
+            "property": "fail"
+          },
+          {
+            "message": "[test/no-disable] test.describe.skip を書いた。なぜ: 止めたテストは何も守らない。代わりに: 落ちる訳を直す。法則とコードが合わなければ docs/requirements.md でどちらが正しいかを確かめ、人に知らせる",
+            "object": "test.describe",
+            "property": "skip"
+          },
+          {
+            "message": "[test/no-disable] test.describe.only を書いた。なぜ: 止めたテストは何も守らない。代わりに: 落ちる訳を直す。法則とコードが合わなければ docs/requirements.md でどちらが正しいかを確かめ、人に知らせる",
+            "object": "test.describe",
+            "property": "only"
+          },
+          {
+            "message": "[test/no-disable] test.describe.fixme を書いた。なぜ: 止めたテストは何も守らない。代わりに: 落ちる訳を直す。法則とコードが合わなければ docs/requirements.md でどちらが正しいかを確かめ、人に知らせる",
+            "object": "test.describe",
+            "property": "fixme"
+          },
+          {
+            "message": "[test/no-disable] test.describe.fail を書いた。なぜ: 止めたテストは何も守らない。代わりに: 落ちる訳を直す。法則とコードが合わなければ docs/requirements.md でどちらが正しいかを確かめ、人に知らせる",
+            "object": "test.describe",
+            "property": "fail"
+          },
+          {
+            "message": "[test/no-fixed-wait] 決まった時間を待った。なぜ: 遅い端末では落ち、速い端末では無駄に待つ。代わりに: 画面に見えるもの（局面の見出し、残り時間）を waitFor() か expect で待つ",
+            "property": "waitForTimeout"
+          }
+        ]
+      }
+    },
+    {
+      "files": ["e2e/pages/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "message": "[test/no-mock] モックを使った。なぜ: モックはテストを実装の形に縛り、本物の振る舞いを確かめない。代わりに: 本物のモジュールと本物のデータで書き、外の境界（時計、ID、保存先、ソケット、描き手）だけ test/fakes.ts の偽物を渡す（例: test/fakes.ts の FakeClock）",
+                "name": "vitest"
+              },
+              {
+                "message": "[test/no-mock] モックを使った。なぜ: モックはテストを実装の形に縛り、本物の振る舞いを確かめない。代わりに: 本物のモジュールと本物のデータで書き、外の境界（時計、ID、保存先、ソケット、描き手）だけ test/fakes.ts の偽物を渡す（例: test/fakes.ts の FakeClock）",
+                "name": "vite-plus/test"
+              },
+              {
+                "allowTypeImports": true,
+                "message": "[test/page-object] Page Object で @playwright/test の値を読み込んだ。なぜ: Page Object は画面の探し方と操作だけを持ち、確かめるのはテストにする。代わりに: expect はテストに書く。型だけは import type で読み込んでよい",
+                "name": "@playwright/test"
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["../fixtures", "../fixtures.ts"],
+                "message": "[test/page-object] Page Object で fixtures を読み込んだ。なぜ: Page Object は画面の探し方と操作だけを持ち、確かめるのはテストにする。代わりに: expect はテストに書く"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["test/fakes.ts"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "message": "[test/vite-plus] vitest から読み込んだ。なぜ: Vite+ が版をそろえた vitest を同梱している。代わりに: vite-plus/test から読み込む",
+                "name": "vitest"
+              }
+            ],
+            "patterns": [
+              {
+                "allowTypeImports": true,
+                "group": ["../src/**"],
+                "message": "[test/fakes-types-only] 偽物（test/fakes.ts）が本物のコードの値を読み込んだ。なぜ: 偽物が本物の決まりを使うと、本物が壊れても偽物が同じように壊れて気づけない。代わりに: 本物のコードは import type で型だけ読み込む"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["test/oracles/**"],
+      "plugins": ["vitest"],
+      "rules": {
+        "vitest/require-hook": [
+          "error",
+          {
+            "allowedFunctionCalls": ["oracleProperty"]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["test/oracles/room-model.ts"],
+      "rules": {
+        "eslint/id-length": [
+          "error",
+          {
+            "exceptionPatterns": ["^[A-Z]$"],
+            "exceptions": ["x", "y", "z", "w", "h", "a", "b", "c", "d", "i", "j", "n", "r", "g", "t", "v", "_"],
+            "min": 2
+          }
+        ]
+      }
+    }
+  ],
+  "plugins": [
+    "eslint",
+    "typescript",
+    "unicorn",
+    "oxc",
+    "react",
+    "react-perf",
+    "jsx-a11y",
+    "import",
+    "promise",
+    "node",
+    "jsdoc"
+  ],
+  "rules": {
+    "@tanstack/router/create-route-property-order": "error",
+    "@tanstack/router/no-unselected-router-state": "error",
+    "@tanstack/router/route-param-names": "error",
+    "eslint/capitalized-comments": "off",
+    "eslint/complexity": ["error", 20],
+    "eslint/curly": ["error", "multi-line"],
+    "eslint/default-case": "off",
+    "eslint/func-style": [
+      "error",
+      "declaration",
+      {
+        "allowArrowFunctions": true
+      }
+    ],
+    "eslint/id-length": [
+      "error",
+      {
+        "exceptionPatterns": ["^[A-Z]$"],
+        "exceptions": ["x", "y", "z", "w", "h", "a", "b", "i", "j", "n", "r", "g", "t", "v", "_"],
+        "min": 2
+      }
+    ],
+    "eslint/init-declarations": "off",
+    "eslint/max-depth": ["error", 4],
+    "eslint/max-lines": [
+      "error",
+      {
+        "max": 500,
+        "skipBlankLines": true,
+        "skipComments": true
+      }
+    ],
+    "eslint/max-lines-per-function": [
+      "error",
+      {
+        "max": 200,
+        "skipBlankLines": true,
+        "skipComments": true
+      }
+    ],
+    "eslint/max-nested-callbacks": ["error", 4],
+    "eslint/max-params": ["error", 5],
+    "eslint/max-statements": ["error", 65],
+    "eslint/no-duplicate-imports": [
+      "error",
+      {
+        "allowSeparateTypeImports": true
+      }
+    ],
+    "eslint/no-magic-numbers": "off",
+    "eslint/no-nested-ternary": "off",
+    "eslint/no-plusplus": [
+      "error",
+      {
+        "allowForLoopAfterthoughts": true
+      }
+    ],
+    "eslint/no-restricted-globals": [
+      "error",
+      {
+        "message": "[code/confusing-global] グローバルの event を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.event と書くか、引数で受け取る",
+        "name": "event"
+      },
+      {
+        "message": "[code/confusing-global] グローバルの name を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.name と書くか、引数で受け取る",
+        "name": "name"
+      },
+      {
+        "message": "[code/confusing-global] グローバルの length を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.length と書くか、引数で受け取る",
+        "name": "length"
+      },
+      {
+        "message": "[code/confusing-global] グローバルの status を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.status と書くか、引数で受け取る",
+        "name": "status"
+      },
+      {
+        "message": "[code/confusing-global] グローバルの parent を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.parent と書くか、引数で受け取る",
+        "name": "parent"
+      },
+      {
+        "message": "[code/confusing-global] グローバルの top を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.top と書くか、引数で受け取る",
+        "name": "top"
+      },
+      {
+        "message": "[code/confusing-global] グローバルの self を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.self と書くか、引数で受け取る",
+        "name": "self"
+      },
+      {
+        "message": "[code/confusing-global] グローバルの close を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.close と書くか、引数で受け取る",
+        "name": "close"
+      },
+      {
+        "message": "[code/confusing-global] グローバルの open を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.open と書くか、引数で受け取る",
+        "name": "open"
+      },
+      {
+        "message": "[code/confusing-global] グローバルの find を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.find と書くか、引数で受け取る",
+        "name": "find"
+      },
+      {
+        "message": "[code/confusing-global] グローバルの origin を使った。なぜ: 変数の書き忘れと見分けにくい。代わりに: globalThis.origin と書くか、引数で受け取る",
+        "name": "origin"
+      }
+    ],
+    "eslint/no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          {
+            "message": "[code/test-tools] 画面かサーバーのコードで vitest を読み込んだ。なぜ: 本番の束にテストの道具が入る。代わりに: テストの道具は test/ と e2e/ でだけ使う",
+            "name": "vitest"
+          },
+          {
+            "message": "[code/test-tools] 画面かサーバーのコードで vite-plus/test を読み込んだ。なぜ: 本番の束にテストの道具が入る。代わりに: テストの道具は test/ と e2e/ でだけ使う",
+            "name": "vite-plus/test"
+          },
+          {
+            "message": "[code/test-tools] 画面かサーバーのコードで @playwright/test を読み込んだ。なぜ: 本番の束にテストの道具が入る。代わりに: テストの道具は test/ と e2e/ でだけ使う",
+            "name": "@playwright/test"
+          },
+          {
+            "message": "[code/test-tools] 画面かサーバーのコードで fast-check を読み込んだ。なぜ: 本番の束にテストの道具が入る。代わりに: テストの道具は test/ と e2e/ でだけ使う",
+            "name": "fast-check"
+          },
+          {
+            "message": "[server/no-durable] 試験段階の xstate/durable を読み込んだ。なぜ: 試験段階の API は版ごとに変わり、保存したルームが読めなくなる。代わりに: 保存は xstate/persist と src/server/room/usecase/saved.ts を使う",
+            "name": "xstate/durable"
+          }
+        ]
+      }
+    ],
+    "eslint/no-ternary": "off",
+    "eslint/no-undef": "off",
+    "eslint/no-undefined": "off",
+    "eslint/no-use-before-define": [
+      "error",
+      {
+        "classes": true,
+        "functions": false,
+        "variables": true
+      }
+    ],
+    "eslint/no-void": [
+      "error",
+      {
+        "allowAsStatement": true
+      }
+    ],
+    "eslint/one-var": ["error", "never"],
+    "eslint/prefer-arrow-callback": [
+      "error",
+      {
+        "allowNamedFunctions": true
+      }
+    ],
+    "eslint/prefer-destructuring": [
+      "error",
+      {
+        "AssignmentExpression": {
+          "array": false,
+          "object": true
+        },
+        "VariableDeclarator": {
+          "array": true,
+          "object": true
+        }
+      }
+    ],
+    "eslint/require-await": "off",
+    "eslint/sort-imports": [
+      "error",
+      {
+        "ignoreCase": true,
+        "ignoreDeclarationSort": true
+      }
+    ],
+    "eslint/sort-keys": "off",
+    "import/consistent-type-specifier-style": ["error", "prefer-top-level"],
+    "import/exports-last": "off",
+    "import/group-exports": "off",
+    "import/max-dependencies": [
+      "error",
+      {
+        "max": 15
+      }
+    ],
+    "import/no-named-export": "off",
+    "import/no-namespace": [
+      "error",
+      {
+        "ignore": [
+          "**/client/atoms",
+          "./atoms",
+          "**/client/device-atoms",
+          "./device-atoms",
+          "**/client/tutorial-atoms",
+          "./tutorial-atoms",
+          "**/client/tutorial-playback-atoms",
+          "./tutorial-playback-atoms",
+          "valibot",
+          "fast-check"
+        ]
+      }
+    ],
+    "import/no-relative-parent-imports": "off",
+    "import/prefer-default-export": "off",
+    "jsdoc/require-param": "off",
+    "jsdoc/require-returns": "off",
+    "jsx-a11y/prefer-tag-over-role": "off",
+    "node/no-sync": [
+      "error",
+      {
+        "ignores": ["transactionSync"]
+      }
+    ],
+    "oxc/no-async-await": "off",
+    "oxc/no-map-spread": "off",
+    "oxc/no-optional-chaining": "off",
+    "oxc/no-rest-spread-properties": "off",
+    "party/disable-pending": "warn",
+    "party/no-disable": "error",
+    "promise/always-return": [
+      "error",
+      {
+        "ignoreLastCallback": true
+      }
+    ],
+    "promise/avoid-new": "off",
+    "promise/catch-or-return": [
+      "error",
+      {
+        "allowThen": true
+      }
+    ],
+    "promise/prefer-await-to-then": "off",
+    "react-perf/jsx-no-new-array-as-prop": "off",
+    "react-perf/jsx-no-new-function-as-prop": "off",
+    "react-perf/jsx-no-new-object-as-prop": "off",
+    "react/exhaustive-deps": "error",
+    "react/forbid-component-props": "off",
+    "react/forbid-elements": [
+      "error",
+      {
+        "forbid": [
+          {
+            "element": "button",
+            "message": "[ui/react-aria] <button> を書いた。なぜ: フォーカス、押し方、読み上げを React Aria にそろえる。代わりに: react-aria-components の部品（Button、Input、Select、Link、Dialog、Form）を使う（例: src/components/SoftButton.tsx）"
+          },
+          {
+            "element": "input",
+            "message": "[ui/react-aria] <input> を書いた。なぜ: フォーカス、押し方、読み上げを React Aria にそろえる。代わりに: react-aria-components の部品（Button、Input、Select、Link、Dialog、Form）を使う（例: src/components/SoftButton.tsx）"
+          },
+          {
+            "element": "select",
+            "message": "[ui/react-aria] <select> を書いた。なぜ: フォーカス、押し方、読み上げを React Aria にそろえる。代わりに: react-aria-components の部品（Button、Input、Select、Link、Dialog、Form）を使う（例: src/components/SoftButton.tsx）"
+          },
+          {
+            "element": "textarea",
+            "message": "[ui/react-aria] <textarea> を書いた。なぜ: フォーカス、押し方、読み上げを React Aria にそろえる。代わりに: react-aria-components の部品（Button、Input、Select、Link、Dialog、Form）を使う（例: src/components/SoftButton.tsx）"
+          },
+          {
+            "element": "a",
+            "message": "[ui/react-aria] <a> を書いた。なぜ: フォーカス、押し方、読み上げを React Aria にそろえる。代わりに: react-aria-components の部品（Button、Input、Select、Link、Dialog、Form）を使う（例: src/components/SoftButton.tsx）"
+          },
+          {
+            "element": "dialog",
+            "message": "[ui/react-aria] <dialog> を書いた。なぜ: フォーカス、押し方、読み上げを React Aria にそろえる。代わりに: react-aria-components の部品（Button、Input、Select、Link、Dialog、Form）を使う（例: src/components/SoftButton.tsx）"
+          },
+          {
+            "element": "form",
+            "message": "[ui/react-aria] <form> を書いた。なぜ: フォーカス、押し方、読み上げを React Aria にそろえる。代わりに: react-aria-components の部品（Button、Input、Select、Link、Dialog、Form）を使う（例: src/components/SoftButton.tsx）"
+          }
+        ]
+      }
+    ],
+    "react/jsx-filename-extension": [
+      "error",
+      {
+        "extensions": [".tsx"]
+      }
+    ],
+    "react/jsx-max-depth": [
+      "error",
+      {
+        "max": 6
+      }
+    ],
+    "react/jsx-no-literals": "off",
+    "react/no-multi-comp": "off",
+    "react/react-in-jsx-scope": "off",
+    "react/rules-of-hooks": "error",
+    "react/todo": "off",
+    "typescript/ban-types": "off",
+    "typescript/consistent-return": "off",
+    "typescript/consistent-type-definitions": ["error", "type"],
+    "typescript/consistent-type-imports": "error",
+    "typescript/explicit-function-return-type": "off",
+    "typescript/explicit-member-accessibility": [
+      "error",
+      {
+        "accessibility": "no-public"
+      }
+    ],
+    "typescript/explicit-module-boundary-types": [
+      "error",
+      {
+        "allowedNames": ["getRouter", "createRoomMachine"]
+      }
+    ],
+    "typescript/no-confusing-void-expression": [
+      "error",
+      {
+        "ignoreArrowShorthand": true
+      }
+    ],
+    "typescript/no-deprecated": [
+      "error",
+      {
+        "allow": [
+          {
+            "from": "package",
+            "name": ["Radio", "Switch"],
+            "package": "react-aria-components"
+          }
+        ]
+      }
+    ],
+    "typescript/no-empty-object-type": [
+      "error",
+      {
+        "allowObjectTypes": "always"
+      }
+    ],
+    "typescript/no-non-null-assertion": "off",
+    "typescript/no-unsafe-type-assertion": "off",
+    "typescript/non-nullable-type-assertion-style": "off",
+    "typescript/only-throw-error": [
+      "error",
+      {
+        "allow": [
+          {
+            "from": "package",
+            "name": ["NotFoundError", "Redirect"],
+            "package": "@tanstack/router-core"
+          },
+          {
+            "from": "lib",
+            "name": "Response"
+          }
+        ]
+      }
+    ],
+    "typescript/prefer-nullish-coalescing": [
+      "error",
+      {
+        "ignorePrimitives": {
+          "boolean": true
+        }
+      }
+    ],
+    "typescript/prefer-readonly-parameter-types": "off",
+    "typescript/strict-boolean-expressions": [
+      "error",
+      {
+        "allowNullableBoolean": true,
+        "allowNullableString": true
+      }
+    ],
+    "typescript/switch-exhaustiveness-check": [
+      "error",
+      {
+        "considerDefaultExhaustiveForUnions": true
+      }
+    ],
+    "unicorn/filename-case": [
+      "error",
+      {
+        "cases": {
+          "kebabCase": true,
+          "pascalCase": true
+        },
+        "ignore": ["^__root\\.tsx$"]
+      }
+    ],
+    "unicorn/max-nested-calls": [
+      "error",
+      {
+        "max": 5
+      }
+    ],
+    "unicorn/no-nested-ternary": "off",
+    "unicorn/no-null": "off",
+    "unicorn/number-literal-case": "off",
+    "unicorn/prefer-dom-node-append": "off",
+    "unicorn/prefer-modern-dom-apis": "off",
+    "unicorn/prefer-number-coercion": "off",
+    "unicorn/switch-case-braces": ["error", "avoid"]
+  }
+}

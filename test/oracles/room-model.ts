@@ -2,7 +2,7 @@
  * ルームのオラクル（room.oracle.test.ts、room-core.oracle.test.ts）が共有する、履歴の文法、独立したモデル、RoomCore の駆動。
  * テストを登録しない（オラクルのファイルから読む）。
  *
- * モデルは要件定義書（局面の表、例外の表、コインの持ち方）とデザインドック（6章の賭けの返事、9章）から書いた、
+ * モデルは要件定義書（局面の表、例外の表、コインの持ち方）と、要件にない実装の決定（賭けの返事、保存できなかった操作）から書いた、
  * ルーム全体の純粋なステップ関数 `step(state, action) → { state, expected }`。実装（src/server/room/ の下）は読み込まない。読み込むのは型と、テストのデータセット（test/datasets.ts。ここで同じオッズの当たりを2曲に持つ歌手C を足す）と、
  * 練習の盤面（src/shared/demo.ts。データで、ルールではない）だけ。本物の RoomCore は、読み込みで投げた例外も観察にするため、
  * オラクルの駆動の中で import して Room に渡す。要件の数（猶予の3秒、救済の100枚、チップの額、
@@ -222,7 +222,7 @@ const teamName = (id: string) => `チーム${id.slice(1)}`;
 function numberedName(taken: readonly string[], nickname: string): string {
   if (!taken.includes(nickname)) return nickname;
   // 文字（コードポイント）ごとに分けることを Array.from ではっきり書く（文字列の ... は no-misused-spread が止める。本番と同じ）
-  // oxlint-disable-next-line unicorn/prefer-spread
+  // oxlint-disable-next-line unicorn/prefer-spread -- 本番の uniqueName と同じく Array.from で文字ごとに分ける
   const chars = Array.from(nickname);
   for (let n = 2; ; n++) {
     let base = chars;
@@ -455,7 +455,7 @@ function bet(s0: State, move: Extract<Step, { t: "place" | "undo" }>): { model: 
   const inDemo = model.demo !== null;
   const layer = model.demo ?? { coins: model.coins, bets: model.bets, undone: model.undone };
   // 同じ操作番号の操作（置いたチップか取り消し）をもう受け付けていたら、やり直さずに同じ知らせを送った端末にだけ返す。
-  // ほかの人の操作と同じ番号は断る（例外17、デザインドック6章。取り消しは 12/6 に決めた）
+  // ほかの人の操作と同じ番号は断る（例外17。取り消しは 12/6 に決めた）
   const same = layer.bets.find((b) => b.opId === move.opId);
   const sameUndo = layer.undone.find((each) => each.opId === move.opId);
   const done = same
@@ -635,7 +635,7 @@ export function step(model: State, action: Step): StepResult {
       return { state: s1, out: [...out, snap(s1, STRANGER)], result: null, accepted: s1 !== model };
     }
     case "refuse":
-      // 保存できなかった操作は、送った人にだけ今ある却下の知らせで断る（デザインドック9章 dirty）
+      // 保存できなかった操作は、送った人にだけ今ある却下の知らせで断る（要件にない実装の決定）
       return none([refusal(model, action.member, action.message)]);
     case "inUse": {
       const limit = model.members.length === 0 ? EMPTY_MS : STALE_MS;

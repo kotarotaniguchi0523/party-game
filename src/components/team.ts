@@ -11,6 +11,10 @@ const SIGNED = new Intl.NumberFormat(undefined, { signDisplay: "exceptZero" });
 /** 増減した枚数（3桁ごとの区切りと、0 でなければ符号）。 */
 export const formatDelta = (delta: number): string => SIGNED.format(delta);
 
+/** ニックネームの入力欄の名前（form の name）。form の action は FormData のこの名前から読む。 */
+export const NICKNAME_FIELD = "nickname";
+/** チームを選ぶ欄の名前（form の name）。値はチームの ID か NO_TEAM。 */
+export const TEAM_FIELD = "team";
 /** チームを選ぶ欄で「どのチームにも入らない（司会だけ）」を表す値。チームの ID（t1 など）には使わない文字にする。 */
 export const NO_TEAM = "-";
 /** チームを選ぶ欄の値から、送るチームの ID（どのチームにも入らなければ null）。 */

@@ -2,7 +2,17 @@
  * チームの色と、コインの枚数の書き方（src/components/team.ts）。区切りの記号は端末の言語で変わるので、符号と数字だけを確かめる。
  */
 import { describe, expect, it } from "vite-plus/test";
-import { choiceOf, formatCoins, formatDelta, NO_TEAM, teamIdOf, teamStyle } from "../src/components/team";
+import { HOME_CODE_FIELD } from "../src/client/room-url";
+import {
+  choiceOf,
+  formatCoins,
+  formatDelta,
+  NICKNAME_FIELD,
+  NO_TEAM,
+  TEAM_FIELD,
+  teamIdOf,
+  teamStyle,
+} from "../src/components/team";
 
 /** 書いた文字から、符号と数字だけを残す（区切りの記号を落とす）。 */
 const signAndDigits = (text: string) => text.replaceAll(/[^\d+-]/gu, "");
@@ -60,5 +70,19 @@ describe("チームを選ぶ欄の値", () => {
     // Assert
     expect(choices).toEqual([NO_TEAM, "t1"]);
     expect(choices.map((choice) => teamIdOf(choice))).toEqual([null, "t1"]);
+  });
+});
+
+describe("フォームの欄の名前", () => {
+  it("どの欄も名前があり、重ならない（名前のない欄はフォームの送る値に入らず、同じ名前は1つの値にまとまる）", () => {
+    // Arrange
+    const names = [NICKNAME_FIELD, TEAM_FIELD, HOME_CODE_FIELD];
+
+    // Act
+    const empty = names.filter((name) => name.trim() === "");
+
+    // Assert
+    expect(empty).toEqual([]);
+    expect(new Set(names).size).toBe(names.length);
   });
 });

@@ -1,0 +1,587 @@
+{
+  "versions": {
+    "room": "2",
+    "demo": "2"
+  },
+  "shape": {
+    "type": "object",
+    "entries": {
+      "version": {
+        "type": "number"
+      },
+      "room": {
+        "type": "loose_object",
+        "entries": {
+          "status": {
+            "type": "literal",
+            "literal": "active"
+          },
+          "value": {
+            "type": "picklist",
+            "options": ["lobby", "waiting", "titleShown", "betting", "locked", "revealed", "finished", "closed"]
+          },
+          "context": {
+            "type": "object",
+            "entries": {
+              "coins": {
+                "type": "record",
+                "key": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "bets": {
+                "type": "array",
+                "item": {
+                  "type": "object",
+                  "entries": {
+                    "opId": {
+                      "type": "string",
+                      "pipe": [
+                        {
+                          "action": "min_length",
+                          "requirement": "1"
+                        },
+                        {
+                          "action": "max_length",
+                          "requirement": "64"
+                        }
+                      ]
+                    },
+                    "memberId": {
+                      "type": "string",
+                      "pipe": [
+                        {
+                          "action": "min_length",
+                          "requirement": "1"
+                        },
+                        {
+                          "action": "max_length",
+                          "requirement": "64"
+                        }
+                      ]
+                    },
+                    "teamId": {
+                      "type": "string",
+                      "pipe": [
+                        {
+                          "action": "min_length",
+                          "requirement": "1"
+                        },
+                        {
+                          "action": "max_length",
+                          "requirement": "64"
+                        }
+                      ]
+                    },
+                    "wordId": {
+                      "type": "string",
+                      "pipe": [
+                        {
+                          "action": "min_length",
+                          "requirement": "1"
+                        },
+                        {
+                          "action": "max_length",
+                          "requirement": "64"
+                        }
+                      ]
+                    },
+                    "amount": {
+                      "type": "number"
+                    }
+                  }
+                }
+              },
+              "undone": {
+                "type": "array",
+                "item": {
+                  "type": "object",
+                  "entries": {
+                    "opId": {
+                      "type": "string"
+                    },
+                    "memberId": {
+                      "type": "string"
+                    },
+                    "teamId": {
+                      "type": "string"
+                    },
+                    "target": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "code": {
+                "type": "string",
+                "pipe": [
+                  {
+                    "action": "regex",
+                    "requirement": "/^\\d{4}$/u"
+                  }
+                ]
+              },
+              "settings": {
+                "type": "object",
+                "entries": {
+                  "initialCoins": {
+                    "type": "picklist",
+                    "options": [500, 1000, 1500]
+                  },
+                  "songCount": {
+                    "type": "picklist",
+                    "options": [5, 10, 15]
+                  },
+                  "betSeconds": {
+                    "type": "picklist",
+                    "options": [15, 20, 30]
+                  }
+                }
+              },
+              "teams": {
+                "type": "array",
+                "item": {
+                  "type": "object",
+                  "entries": {
+                    "id": {
+                      "type": "string",
+                      "pipe": [
+                        {
+                          "action": "min_length",
+                          "requirement": "1"
+                        },
+                        {
+                          "action": "max_length",
+                          "requirement": "64"
+                        }
+                      ]
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "members": {
+                "type": "array",
+                "item": {
+                  "type": "object",
+                  "entries": {
+                    "id": {
+                      "type": "string",
+                      "pipe": [
+                        {
+                          "action": "min_length",
+                          "requirement": "1"
+                        },
+                        {
+                          "action": "max_length",
+                          "requirement": "64"
+                        }
+                      ]
+                    },
+                    "nickname": {
+                      "type": "string",
+                      "pipe": [
+                        {
+                          "action": "min_length",
+                          "requirement": "1"
+                        }
+                      ]
+                    },
+                    "teamId": {
+                      "type": "nullable",
+                      "wrapped": {
+                        "type": "string",
+                        "pipe": [
+                          {
+                            "action": "min_length",
+                            "requirement": "1"
+                          },
+                          {
+                            "action": "max_length",
+                            "requirement": "64"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              },
+              "artistId": {
+                "type": "nullable",
+                "wrapped": {
+                  "type": "string"
+                }
+              },
+              "songId": {
+                "type": "nullable",
+                "wrapped": {
+                  "type": "string"
+                }
+              },
+              "deadline": {
+                "type": "nullable",
+                "wrapped": {
+                  "type": "number"
+                }
+              },
+              "rounds": {
+                "type": "array",
+                "item": {
+                  "type": "object",
+                  "entries": {
+                    "artistId": {
+                      "type": "string"
+                    },
+                    "songId": {
+                      "type": "string"
+                    },
+                    "bestHits": {
+                      "type": "array",
+                      "item": {
+                        "type": "object",
+                        "entries": {
+                          "teamId": {
+                            "type": "string",
+                            "pipe": [
+                              {
+                                "action": "min_length",
+                                "requirement": "1"
+                              },
+                              {
+                                "action": "max_length",
+                                "requirement": "64"
+                              }
+                            ]
+                          },
+                          "artistId": {
+                            "type": "string",
+                            "pipe": [
+                              {
+                                "action": "min_length",
+                                "requirement": "1"
+                              },
+                              {
+                                "action": "max_length",
+                                "requirement": "64"
+                              }
+                            ]
+                          },
+                          "wordId": {
+                            "type": "string",
+                            "pipe": [
+                              {
+                                "action": "min_length",
+                                "requirement": "1"
+                              },
+                              {
+                                "action": "max_length",
+                                "requirement": "64"
+                              }
+                            ]
+                          },
+                          "odds": {
+                            "type": "number"
+                          }
+                        }
+                      }
+                    },
+                    "bestGain": {
+                      "type": "nullable",
+                      "wrapped": {
+                        "type": "object",
+                        "entries": {
+                          "teamId": {
+                            "type": "string"
+                          },
+                          "delta": {
+                            "type": "number"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "beforeTitle": {
+                "type": "record",
+                "key": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "beforeReveal": {
+                "type": "nullable",
+                "wrapped": {
+                  "type": "object",
+                  "entries": {
+                    "coins": {
+                      "type": "record",
+                      "key": {
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "number"
+                      }
+                    },
+                    "rounds": {
+                      "type": "array",
+                      "item": {
+                        "type": "object",
+                        "entries": {
+                          "artistId": {
+                            "type": "string"
+                          },
+                          "songId": {
+                            "type": "string"
+                          },
+                          "bestHits": {
+                            "type": "array",
+                            "item": {
+                              "type": "object",
+                              "entries": {
+                                "teamId": {
+                                  "type": "string",
+                                  "pipe": [
+                                    {
+                                      "action": "min_length",
+                                      "requirement": "1"
+                                    },
+                                    {
+                                      "action": "max_length",
+                                      "requirement": "64"
+                                    }
+                                  ]
+                                },
+                                "artistId": {
+                                  "type": "string",
+                                  "pipe": [
+                                    {
+                                      "action": "min_length",
+                                      "requirement": "1"
+                                    },
+                                    {
+                                      "action": "max_length",
+                                      "requirement": "64"
+                                    }
+                                  ]
+                                },
+                                "wordId": {
+                                  "type": "string",
+                                  "pipe": [
+                                    {
+                                      "action": "min_length",
+                                      "requirement": "1"
+                                    },
+                                    {
+                                      "action": "max_length",
+                                      "requirement": "64"
+                                    }
+                                  ]
+                                },
+                                "odds": {
+                                  "type": "number"
+                                }
+                              }
+                            }
+                          },
+                          "bestGain": {
+                            "type": "nullable",
+                            "wrapped": {
+                              "type": "object",
+                              "entries": {
+                                "teamId": {
+                                  "type": "string"
+                                },
+                                "delta": {
+                                  "type": "number"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "pipe": [
+              {
+                "action": "check",
+                "requirement": ""
+              }
+            ]
+          },
+          "machine": {
+            "type": "object",
+            "entries": {
+              "id": {
+                "type": "literal",
+                "literal": "room"
+              },
+              "version": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "demo": {
+        "type": "nullable",
+        "wrapped": {
+          "type": "loose_object",
+          "entries": {
+            "status": {
+              "type": "literal",
+              "literal": "active"
+            },
+            "value": {
+              "type": "picklist",
+              "options": ["practicing", "practiceRevealed"]
+            },
+            "context": {
+              "type": "object",
+              "entries": {
+                "coins": {
+                  "type": "record",
+                  "key": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "number"
+                  }
+                },
+                "bets": {
+                  "type": "array",
+                  "item": {
+                    "type": "object",
+                    "entries": {
+                      "opId": {
+                        "type": "string",
+                        "pipe": [
+                          {
+                            "action": "min_length",
+                            "requirement": "1"
+                          },
+                          {
+                            "action": "max_length",
+                            "requirement": "64"
+                          }
+                        ]
+                      },
+                      "memberId": {
+                        "type": "string",
+                        "pipe": [
+                          {
+                            "action": "min_length",
+                            "requirement": "1"
+                          },
+                          {
+                            "action": "max_length",
+                            "requirement": "64"
+                          }
+                        ]
+                      },
+                      "teamId": {
+                        "type": "string",
+                        "pipe": [
+                          {
+                            "action": "min_length",
+                            "requirement": "1"
+                          },
+                          {
+                            "action": "max_length",
+                            "requirement": "64"
+                          }
+                        ]
+                      },
+                      "wordId": {
+                        "type": "string",
+                        "pipe": [
+                          {
+                            "action": "min_length",
+                            "requirement": "1"
+                          },
+                          {
+                            "action": "max_length",
+                            "requirement": "64"
+                          }
+                        ]
+                      },
+                      "amount": {
+                        "type": "number"
+                      }
+                    }
+                  }
+                },
+                "undone": {
+                  "type": "array",
+                  "item": {
+                    "type": "object",
+                    "entries": {
+                      "opId": {
+                        "type": "string"
+                      },
+                      "memberId": {
+                        "type": "string"
+                      },
+                      "teamId": {
+                        "type": "string"
+                      },
+                      "target": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              },
+              "pipe": [
+                {
+                  "action": "check",
+                  "requirement": ""
+                }
+              ]
+            },
+            "machine": {
+              "type": "object",
+              "entries": {
+                "id": {
+                  "type": "literal",
+                  "literal": "demo"
+                },
+                "version": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "tokens": {
+        "type": "record",
+        "key": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "host": {
+        "type": "optional",
+        "wrapped": {
+          "type": "nullable",
+          "wrapped": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

@@ -73,10 +73,11 @@ export function startPerf(): () => void {
     if (button?.dataset.copy === undefined) return;
     // http の端末（LAN の開発サーバー）では Clipboard API が使えない。欄を選んでおき、手で写せるようにする
     // 安全でない接続（http）の端末には navigator.clipboard がない（DOM の型はいつもあるとしている）
-    // oxlint-disable-next-line typescript/no-unnecessary-condition
-    navigator.clipboard?.writeText(text.value).catch(() => {
-      // 写せなくても、欄は選んである
-    });
+    if ("clipboard" in navigator) {
+      navigator.clipboard.writeText(text.value).catch(() => {
+        // 写せなくても、欄は選んである
+      });
+    }
     text.select();
   });
 

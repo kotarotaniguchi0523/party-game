@@ -1,7 +1,7 @@
 /**
  * ルームの進行のモデルのテスト（参加者の目）。
  * モデルは要件定義書の「ルーム（ゲーム全体）の状態」の表、例外の表、「コインの持ち方」から書いた。実装は見ていない。
- * 要件にない決めごとをデザインドックや実装から取ったところには「（設計）」と書いた。
+ * 要件にない決めごとを実装から取ったところには「（設計）」と書いた。
  * 要件の数（チームの上限、猶予の3秒、救済の100枚、チップの額）は実装から読み込まず、ここに書く。
  */
 import { assertTestCoverage, testPaths } from "@xstate/test";
@@ -488,6 +488,10 @@ const ADMIN_KIND = {
   CLOSE: "close",
 } as const;
 
+/** 中身のいらない司会者の操作（ADMIN_KIND）のイベント。 */
+type AdminEvent = Extract<ModelEvent, { type: keyof typeof ADMIN_KIND }>;
+const isAdmin = (event: ModelEvent): event is AdminEvent => event.type in ADMIN_KIND;
+
 function phaseOf(value: StateValue) {
   if (typeof value === "string") return { phase: value, demo: null };
   const [phase, inner] = Object.entries(value)[0]!;
@@ -575,12 +579,10 @@ const sut: TestSut<ModelSnapshot, ModelEvent> = {
 
     return {
       send: (event) => {
-        if (event.type in ADMIN_KIND) {
-          go({ kind: ADMIN_KIND[event.type as keyof typeof ADMIN_KIND] });
+        if (isAdmin(event)) {
+          go({ kind: ADMIN_KIND[event.type] });
           return;
         }
-        // 司会者の操作（ADMIN_KIND）は上で送った。`in` では型が絞られないので、残りの操作だけを並べる
-        // oxlint-disable-next-line typescript/switch-exhaustiveness-check
         switch (event.type) {
           case "JOIN": {
             const names = players().map((member) => member.nickname);

@@ -40,7 +40,7 @@ import { differs, oracleProperty, pass } from "@tanstack/oracles";
 import type { Observation } from "@tanstack/oracles";
 import * as fc from "fast-check";
 import type { Outgoing } from "../../src/server/room/usecase/commands";
-import type { RoomView, ServerMessage } from "../../src/shared/protocol";
+import type { RoomView, ServerMessage, ServerTime } from "../../src/shared/protocol";
 import {
   BETS,
   CORE_KINDS,
@@ -222,7 +222,9 @@ type Seen = {
 
 const withoutNow = (out: readonly Outgoing[]): Outgoing[] =>
   out.map((each) =>
-    each.message.type === "room.snapshot" ? { ...each, message: { ...each.message, serverNow: 0 } } : each,
+    each.message.type === "room.snapshot"
+      ? { ...each, message: { ...each.message, serverNow: 0 as ServerTime } }
+      : each,
   );
 
 function runStep(room: Room, action: Plan["steps"][number]): Seen {

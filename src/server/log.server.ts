@@ -5,6 +5,8 @@
  * 文字列連結ではなく必ずオブジェクトで出す。warn / error は console.warn / console.error
  * を使い、Workers Issues とログのレベル絞り込みに正しく拾わせる。
  */
+import { textOf } from "../shared/text";
+
 type LogLevel = "debug" | "info" | "warn" | "error";
 type LogFields = Record<string, unknown>;
 
@@ -19,17 +21,7 @@ export function serializeError(error: unknown, depth = 0): LogFields {
     if (error.cause !== undefined && depth < 3) out.cause = serializeError(error.cause, depth + 1);
     return out;
   }
-  return { name: "NonError", message: typeof error === "string" ? error : safeStringify(error) };
-}
-
-function safeStringify(value: unknown): string {
-  try {
-    // JSON.stringify は undefined、関数、Symbol に undefined を返す（lib の型は string しか返さないとしている）
-    // oxlint-disable-next-line typescript/no-unnecessary-condition
-    return JSON.stringify(value) ?? String(value);
-  } catch {
-    return String(value);
-  }
+  return { name: "NonError", message: typeof error === "string" ? error : textOf(error) };
 }
 
 /** 構造化ログを書く口。fields は base に足して1行に出す。 */

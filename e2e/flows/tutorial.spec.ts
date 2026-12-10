@@ -86,9 +86,9 @@ test.describe("初めての訪問", () => {
     // Act: 次へを押すたびに1コマ進み、最後のコマでは「はじめる」に変わる
     for (let step = 2; step <= STEPS; step++) {
       // 1回ずつ押して、進んだのを見てから次を押す
-      // oxlint-disable-next-line eslint/no-await-in-loop
+      // oxlint-disable-next-line eslint/no-await-in-loop -- 画面の操作は1回ずつ押して進んだのを見てから次を押す
       await tutorial.next.click();
-      // oxlint-disable-next-line eslint/no-await-in-loop
+      // oxlint-disable-next-line eslint/no-await-in-loop -- 上と同じループで、進んだ表示を待つ
       await expect(tutorial.count).toHaveText(`${step} / ${STEPS}`);
     }
     await tutorial.start.click();

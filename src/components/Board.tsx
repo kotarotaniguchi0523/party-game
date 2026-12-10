@@ -5,7 +5,6 @@ import * as atoms from "../client/atoms";
 import type { Stage } from "../shared/protocol";
 import { ChipTray } from "./ChipTray";
 import { MemberButtons } from "./Lobby";
-import { useTimeUp } from "./clock";
 import { CoinRain } from "./CoinRain";
 import { Hoard } from "./Dressing";
 import { FOOT_HOARD } from "./hoards";
@@ -28,12 +27,10 @@ export function Board(): JSX.Element {
   // ロビーから開いたデモのあいだも、チームとニックネームは変えられる
   const phase = useAtomValue(atoms.phase);
   const table = useAtomValue(atoms.table);
-  // デモを開けるのは締切時刻のない局面（ロビー、待機、開示のあと）だけなので、デモ中は null
-  const deadline = useAtomValue(atoms.deadline) ?? null;
   const result = useAtomValue(atoms.result);
   const canBet = useAtomValue(atoms.canBet);
   const canUndo = useAtomValue(atoms.canUndo);
-  const timeUp = useTimeUp(deadline);
+  const timeUp = useAtomValue(atoms.timeUp);
 
   if (stage === "waiting") return <Waiting artist={table.dataset?.artist.name} />;
 

@@ -1,5 +1,5 @@
 /**
- * 端末とルームのつながり（設計の 6.3）。届いたメッセージを store に入れ、つながりの状態を合わせ、
+ * 端末とルームのつながり。届いたメッセージを store に入れ、つながりの状態を合わせ、
  * 切れたことに気づいてつなぎ直すか、あきらめて知らせるかを決める。ほかの判断は atoms にある。
  *
  * WebSocket（PartySocket）、画面の表示の切り替え（document）、ネットワークの戻り（online）、ping の間隔のタイマーは
@@ -12,8 +12,9 @@
  * 切れたあとにつなぎ直せたときは、切れてからつながるまでの時間と試した回数を、失敗ではない見本として知らせる（`recovered`）。
  * サーバーから届いたものが決まった形（JSON で、知っている `type`）でなければ、中身は添えずに、わけだけを 1 回知らせて捨てる。
  */
-import { createStore } from "jotai/vanilla";
-import type { Store } from "jotai/vanilla";
+import * as v from "valibot";
+import { createRoomStore } from "./store";
+import type { Store } from "./store";
 import { CLOSE_REFUSED } from "../shared/protocol";
 import type { ClientMessage, ServerMessage } from "../shared/protocol";
 import * as atoms from "./atoms";
@@ -77,9 +78,12 @@ export type RoomLink = {
   stop: () => void;
 };
 
-/** `memberId` の端末の store を作り、`socket` でルームとつなぐ。 */
-export function linkRoom(memberId: string, { socket, after, clock, show, report }: LinkDeps): RoomLink {
-  const store = createStore();
+/** `memberId` の端末の store（渡さなければ作る）を、`socket` でルームとつなぐ。 */
+export function linkRoom(
+  memberId: string,
+  { socket, after, clock, show, report }: LinkDeps,
+  store: Store = createRoomStore(),
+): RoomLink {
   store.set(atoms.myId, memberId);
   store.set(atoms.outbox, {
     post: (message: ClientMessage) => {
@@ -208,19 +212,16 @@ const SERVER_TYPES: Record<ServerMessage["type"], true> = {
   "host.busy": true,
 };
 
-/**
- * 届いた文をメッセージにする。決まった形（JSON のオブジェクトで、知っている `type`）でなければ、知らせるわけ（中身は含めない）。
- * 中の値までは確かめない（局面は大きく、毎回確かめると重い。サーバーが同じ型から作っている）。
- */
+/** 届いた文の外側の形（JSON のオブジェクトで、知っている `type`）。中の値までは確かめない（局面は大きく、毎回確かめると重い。サーバーが同じ型から作っている）。 */
+const EnvelopeSchema = v.pipe(
+  v.string(),
+  v.parseJson(),
+  v.looseObject({ type: v.picklist(Object.keys(SERVER_TYPES) as ServerMessage["type"][]) }),
+);
+
+/** 届いた文をメッセージにする。決まった形でなければ、知らせるわけ（中身は含めない）。 */
 function readMessage(data: string): ServerMessage | string {
-  let value: unknown;
-  try {
-    value = JSON.parse(data);
-  } catch {
-    return "server message is not JSON";
-  }
-  // 数や文字などのオブジェクトでない値も、type を読むと undefined になる（null だけは読めないので ?.）
-  const type = (value as { type?: unknown } | null)?.type;
-  if (typeof type !== "string" || !Object.hasOwn(SERVER_TYPES, type)) return "server message has unknown type";
-  return value as ServerMessage;
+  const parsed = v.safeParse(EnvelopeSchema, data);
+  if (parsed.success) return parsed.output as ServerMessage;
+  return parsed.issues[0].type === "parse_json" ? "server message is not JSON" : "server message has unknown type";
 }

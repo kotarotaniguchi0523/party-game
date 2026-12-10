@@ -77,3 +77,22 @@ describe("動きを減らす（reducedMotion）", () => {
     expect(reduced).toBe(true);
   });
 });
+
+describe("ルームの入口の入力", () => {
+  it("ニックネームは空から始め、入口を離れたら空に戻す", () => {
+    // Arrange
+    const store = createStore();
+    const before = store.get(atoms.joinNickname);
+    const leave = store.sub(atoms.joinNickname, () => {
+      // 入口
+    });
+    store.set(atoms.joinNickname, "アリス");
+
+    // Act
+    leave();
+
+    // Assert
+    expect(before).toBe("");
+    expect(store.get(atoms.joinNickname)).toBe("");
+  });
+});

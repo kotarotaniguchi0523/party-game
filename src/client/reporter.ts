@@ -3,7 +3,6 @@
  * window のイベント）とビルドの ID につなぐだけ。判断は report.ts にある。ブラウザの中でだけ動く（Node のテストは report.ts を確かめる）。
  * 入れるのは端末の入口（src/client.tsx）で、hydration より前。
  */
-import { useEffect } from "react";
 import { REPORTS_PATH } from "../shared/report";
 import { createReporter, listenPage } from "./report";
 import type { Problem, Reporter } from "./report";
@@ -38,15 +37,4 @@ function send(body: string): void {
   void fetch(REPORTS_PATH, { method: "POST", body: blob, keepalive: true }).catch(() => {
     // 送れなくても、送り直さない
   });
-}
-
-/**
- * 経路の「うまく表示できませんでした」の画面に出た例外を、1 回だけ知らせる。ふつうは React の onCaughtError（src/client.tsx）が
- * 先に同じ例外を `route` で知らせていて、ここから知らせても送り手（report.ts）は同じオブジェクトを数えない。onCaughtError を
- * 通らずにこの画面になったときの備え。
- */
-export function useReportedError(error: unknown): void {
-  useEffect(() => {
-    reportProblem({ kind: "route", error });
-  }, [error]);
 }

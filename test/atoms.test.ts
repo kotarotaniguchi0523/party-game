@@ -1284,6 +1284,23 @@ describe("司会者の操作", () => {
     expect(alice.store.get(atoms.screen)).toBe("roundResult");
   });
 
+  it("確認ダイアログを閉じるあいだも、聞いた操作を出したままにする（閉じる動きの途中で問いが変わらない）", () => {
+    // Arrange
+    const { alice } = lockedTerminal();
+    const before = alice.store.get(atoms.confirmShown);
+    alice.store.set(atoms.requestAdmin, { kind: "end" });
+    const open = alice.store.get(atoms.confirmShown);
+
+    // Act
+    alice.store.set(atoms.cancelAdmin);
+
+    // Assert
+    expect(before).toBeNull();
+    expect(open).toEqual({ kind: "end" });
+    expect(alice.store.get(atoms.confirm)).toBeNull();
+    expect(alice.store.get(atoms.confirmShown)).toEqual({ kind: "end" });
+  });
+
   it("確認ダイアログでやめたら、何も送らずに閉じる", () => {
     // Arrange
     const { alice } = lockedTerminal();
@@ -2804,6 +2821,44 @@ describe("司会者モード", () => {
     // Assert
     expect(shown).toEqual([false, true]);
     expect(alice.store.get(atoms.hostSwitch)).toBe(false);
+  });
+
+  it("代わるかを聞くときは司会者の名前を出し、聞き終えて閉じるあいだも同じ名前を出したままにする", () => {
+    // Arrange
+    const { network, room, bob } = lobbyTerminals();
+    bob.store.set(atoms.setHostMode, true);
+    bob.flush();
+    const asking = bob.store.get(atoms.askedHostName);
+
+    // Act: 司会者がオフにして代わる人がいなくなり、ボブが聞くのをやめる
+    network.send(room.alice, { type: "host.release" });
+    bob.store.set(atoms.cancelTakeOver);
+
+    // Assert
+    expect(asking).toBe("アリス");
+    expect(bob.store.get(atoms.hostBusy)).toBe(false);
+    expect(bob.store.get(atoms.askedHostName)).toBe("アリス");
+  });
+
+  it("代わるかを聞くときに司会者がまだ分からなければ「ほかの人」と出す", () => {
+    // Arrange: 局面が届く前に、オンを送って host.busy が返った
+    const store = createStore();
+    store.set(atoms.setHostMode, true);
+
+    // Act
+    store.set(atoms.receive, { type: "host.busy", hostId: "someone" });
+
+    // Assert
+    expect(store.get(atoms.hostBusy)).toBe(true);
+    expect(store.get(atoms.askedHostName)).toBe("ほかの人");
+  });
+
+  it("まだ聞いていなければ、代わるかを聞く司会者の名前はない", () => {
+    // Act
+    const name = createStore().get(atoms.askedHostName);
+
+    // Assert
+    expect(name).toBeNull();
   });
 
   it("代わると、返事を待たずにスイッチをオンにする", () => {

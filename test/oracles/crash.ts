@@ -5,7 +5,7 @@
  * テストを登録しない。
  */
 import { differs, violation } from "@tanstack/oracles";
-import type { Observation, OraclePropertyOptions, Verdict } from "@tanstack/oracles";
+import type { Calibration, Observation, OraclePropertyOptions, Verdict } from "@tanstack/oracles";
 
 /** 本物の関数が投げた例外の観察（なければ undefined）。 */
 const errorOf = (trace: readonly Observation[]) => trace.find((each) => each.checkpoint === "error");
@@ -40,8 +40,16 @@ const reachingErrors =
     }
   };
 
-/** オラクルの設定の駆動、判定、届いた局面を、上の3つで包む。 */
-export function guarded<const H, E, P = H>(options: OraclePropertyOptions<H, E, P>): OraclePropertyOptions<H, E, P> {
+/**
+ * [test/calibration] オラクルに較正が1つもないと、ここで型が合わない。なぜ: 間違った答えを法則が断れるか分からない。
+ * 代わりに: 断るはずの壊し方を calibrations に1つ以上書く（例: test/oracles/chip-layout.oracle.test.ts）。
+ */
+type Calibrated<H, P> = { calibrations: readonly [Calibration<H, P>, ...Calibration<H, P>[]] };
+
+/** オラクルの設定の駆動、判定、届いた局面を、上の3つで包む。較正のないオラクルは書けない（Calibrated）。 */
+export function guarded<const H, E, P = H>(
+  options: OraclePropertyOptions<H, E, P> & Calibrated<H, P>,
+): OraclePropertyOptions<H, E, P> {
   const { driver, check, reached } = options;
   return {
     ...options,

@@ -314,8 +314,9 @@ oracleProperty(
         ![item.x, item.y, item.z, item.rotation].every((value) => Number.isFinite(value)) ||
         (item.kind === "pillar" && !(Number.isInteger(item.n) && item.n >= 1));
       // 壊した置き場所（corrupt）では key がないことがある
-      // oxlint-disable-next-line typescript/no-unnecessary-condition
-      const malformed = items.filter((item) => broken(item)).map((item) => item.key ?? "（名前なし）");
+      const malformed = items
+        .filter((item) => broken(item))
+        .map((item) => (typeof item.key === "string" ? item.key : "（名前なし）"));
       const standing = items.filter((item) => item.kind === "pillar" && item.rotation === 0);
       const tilted = items.filter((item) => item.kind === "pillar" && item.rotation !== 0);
       const coins = items.flatMap((item) => (item.kind === "coin" ? [item] : []));

@@ -161,9 +161,9 @@ export function noise(text: string): [number, number] {
   let hash = 0x81_1c_9d_c5;
   // UTF-16 の単位ごとに混ぜる。codePointAt だとサロゲートペアを2回数え、置き場所が今と変わる
   // FNV-1a は 32 ビットの整数の排他的論理和で混ぜ、下と上の 16 ビットを取り出す（ビット演算が式そのもの）
-  // oxlint-disable-next-line unicorn/prefer-code-point, eslint/no-bitwise
+  // oxlint-disable-next-line unicorn/prefer-code-point, eslint/no-bitwise -- UTF-16 の単位ごとに混ぜる、FNV-1a は 32 ビット整数の排他的論理和そのもので、ビット演算が式になる
   for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01_00_01_93);
-  // oxlint-disable-next-line eslint/no-bitwise
+  // oxlint-disable-next-line eslint/no-bitwise -- FNV-1a の結果の下と上の 16 ビットを取り出す
   return [(hash & 0xff_ff) / 0xff_ff, (hash >>> 16) / 0xff_ff];
 }
 

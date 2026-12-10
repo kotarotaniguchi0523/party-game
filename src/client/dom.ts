@@ -1,13 +1,13 @@
 /** 画面を読み、画面のタップを聞く小さな道具。演出、受け皿、画面の切り替え、経路の移動から使う。 */
-import { getDefaultStore } from "jotai/vanilla";
 import * as atoms from "./device-atoms";
+import { deviceStore } from "./store";
 
 // 「動きを減らす」をブラウザで動き出したときから見張り続ける（このファイルは経路 src/router.tsx が読み込む）。見張っていない
 // atom は前に読んだ値を返すので、見張らないと、画面が読んでいないあいだに設定を変えたとき古い値を読む
 const unwatch =
   typeof window === "undefined"
     ? undefined
-    : getDefaultStore().sub(atoms.reducedMotion, () => {
+    : deviceStore.sub(atoms.reducedMotion, () => {
         // 値を新しくしておくだけで、知らせを受けてすることはない
       });
 // 開発中にこのファイルを差し替えたら、前の見張りを外す（差し替えるたびに見張りが増えない）
@@ -15,9 +15,9 @@ import.meta.hot?.dispose(() => unwatch?.());
 
 /**
  * 端末で「動きを減らす」がオンになっている。演出を出さずに結果だけを見せる。React の外（画面の切り替え、経路の移動、
- * チップの飛び方）が読む。値は atoms.reducedMotion で、端末の設定なので既定の store から読む（React の画面は useReducedMotion）。
+ * チップの飛び方）が読む。値は atoms.reducedMotion で、端末の設定なので deviceStore から読む（React の画面は hooks.ts の useReducedMotion）。
  */
-export const prefersReducedMotion = (): boolean => getDefaultStore().get(atoms.reducedMotion);
+export const prefersReducedMotion = (): boolean => deviceStore.get(atoms.reducedMotion);
 
 /** 要素の真ん中（画面の座標）。 */
 export function centerOf(element: Element): { x: number; y: number } {
@@ -57,4 +57,19 @@ export function onTap(handler: () => void): () => void {
     removeEventListener("pointerup", release, { capture: true });
     removeEventListener("pointercancel", cancel, { capture: true });
   };
+}
+
+/** 動き出す前に `field` の欄に打った文字と、<main> の中に入力の的があるか。 */
+export function touchedBeforeStart(field: string): { typed: string; focused: boolean } {
+  if (typeof document === "undefined") return { typed: "", focused: false };
+  const main = document.querySelector("main");
+  const { activeElement } = document;
+  const typed = document.querySelector<HTMLInputElement>(`input[name="${field}"]`)?.value ?? "";
+  return { typed, focused: main !== null && activeElement !== main && main.contains(activeElement) };
+}
+
+/** `field` の欄の文字を書き直す。 */
+export function showField(field: string, value: string): void {
+  const input = document.querySelector<HTMLInputElement>(`input[name="${field}"]`);
+  if (input) input.value = value;
 }

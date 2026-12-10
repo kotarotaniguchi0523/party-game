@@ -1,5 +1,5 @@
 import { useAtomValue, useSetAtom } from "jotai/react";
-import { useState, ViewTransition } from "react";
+import { ViewTransition } from "react";
 import type { CSSProperties, JSX } from "react";
 import { Button, Dialog, DialogTrigger, Popover, Switch } from "react-aria-components";
 import * as atoms from "../client/atoms";
@@ -7,7 +7,7 @@ import { isDemoStage } from "../shared/protocol";
 import type { Phase, Stage } from "../shared/protocol";
 import { ConfirmAlert } from "./ConfirmDialog";
 import { HostSheet } from "./HostSheet";
-import { useOffline } from "./offline";
+import { useOfflineReason } from "../client/hooks";
 import { OfflineReason } from "./SoftButton";
 import { formatCoins, teamStyle } from "./team";
 
@@ -112,7 +112,8 @@ function Menu() {
   const host = useAtomValue(atoms.host);
   const me = useAtomValue(atoms.me);
   const myTeam = useAtomValue(atoms.myTeam);
-  const { live, offlineReason } = useOffline();
+  const live = useAtomValue(atoms.live);
+  const offlineReason = useOfflineReason(live);
   return (
     <>
       <DialogTrigger>
@@ -158,10 +159,7 @@ function TakeOverDialog() {
   const host = useAtomValue(atoms.host);
   const takeOver = useSetAtom(atoms.takeOverHost);
   const cancel = useSetAtom(atoms.cancelTakeOver);
-  const name = host?.nickname ?? "ほかの人";
-  // 閉じる動きのあいだも、聞いたときの司会者の名前を出したままにする（代わったあとの局面で、自分の名前に変わらない）
-  const [asked, setAsked] = useState(name);
-  if (busy && name !== asked) setAsked(name);
+  const asked = useAtomValue(atoms.askedHostName) ?? host?.nickname ?? atoms.HOST_UNKNOWN;
   return (
     <ConfirmAlert
       isOpen={busy}

@@ -1,0 +1,366 @@
+/**
+ * エージェント（Claude Code）のフック（.claude/settings.json）。人の端末の編集やコマンドには関わらない（Claude Code だけが流す）。
+ *   node scripts/agent-guard.ts pre   … 道具を使う前。止めるなら文を標準エラーに書き、終了コード 2 で止める
+ *   node scripts/agent-guard.ts post  … 編集のあと。編集したファイルに lint をかけ、落ちたら文を返す
+ * 入力（標準入力の JSON）が読めないときは何もしない（止めない）。
+ */
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { disables } from "../lint/approvals.ts";
+import { directivesIn } from "../lint/directives.ts";
+import { say } from "../lint/say.ts";
+
+/** フックに渡る道具の呼び出し（Claude Code の hooks の入力のうち使うところ）。 */
+export type HookInput = {
+  session_id?: string;
+  cwd?: string;
+  tool_name?: string;
+  tool_input?: Record<string, unknown>;
+};
+
+/** 止める訳（say の形の文）。止めなければ undefined。 */
+type Verdict = string | undefined;
+
+const APPROVALS = "lint/approvals.ts";
+const LOCK = "lint/config-lock.json";
+/** 書き換える操作（読むだけのコマンドは止めない）。 */
+const WRITES =
+  /(?:>|\btee\b|\bsed\s+-i|\bperl\s+-[a-z]*i|\bmv\b|\bcp\b|\brm\b|\btruncate\b|\bpython3?\b|\bnode\s+-e|\bgit\s+(?:checkout|restore|apply)\b)/u;
+
+const NO_PROD = say(
+  "ops/no-prod-deploy",
+  "手元から本番へ出そうとした",
+  "本番へは main へのマージで動く Workers Builds でだけ出す",
+  "PR を出す。検証環境は人に頼まれたときだけ pnpm deploy:staging",
+);
+const STAGING = say(
+  "ops/staging-on-request",
+  "検証環境へ出そうとした",
+  "検証環境へは人に頼まれたときだけ出す",
+  "頼まれていなければ出さない。頼まれていたら、人に流してもらう",
+);
+
+/** cf の読むだけのコマンドと、手元だけのコマンド。 */
+function cfAllowed(args: string): boolean {
+  const words = args.trim().split(/\s+/u);
+  const [first = "", second = ""] = words;
+  if (words.includes("--help") || words.includes("-h")) return true;
+  if (["build", "dev", "whoami", "help", "version", "--version", "preview"].includes(first)) return true;
+  if (first === "workers" && second === "types") return true;
+  if (first === "observability" && second === "tail") return true;
+  if (first === "deploy") return words.includes("--dry-run");
+  return words.slice(1, 3).some((word) => ["list", "ls", "get", "info", "show", "status", "tail"].includes(word));
+}
+
+/** cf のコマンドの引数（`pnpm exec cf deploy …` の `deploy …`）。 */
+function cfCommands(command: string): string[] {
+  return [...command.matchAll(/(?:^|[;&|(`\n]\s*|\b(?:npx|exec|dlx|bunx)\s+)cf\s+(?<args>[^;&|`)\n]*)/gu)].map(
+    (match) => match.groups?.args ?? "",
+  );
+}
+
+function checkCf(command: string): Verdict {
+  for (const args of cfCommands(command)) {
+    if (/^\s*secret\b/u.test(args)) {
+      return say(
+        "ops/secrets-on-request",
+        "機密値を変えようとした",
+        "人に頼まれたときだけ変える",
+        "頼まれていなければ止める",
+      );
+    }
+    if (/^\s*kv\b/u.test(args) && /\bdelete\b/u.test(args)) {
+      return say(
+        "ops/kv-delete-on-request",
+        "KV のデータを消そうとした",
+        "データセットを空にするとビルドが止まる。消すのは人に頼まれたときだけ",
+        "頼まれていなければ止める",
+      );
+    }
+    if (/^\s*deploy\b/u.test(args) && !args.includes("--dry-run")) {
+      return /--mode[\s=]+staging/u.test(args) ? STAGING : NO_PROD;
+    }
+    if (!cfAllowed(args)) {
+      return say(
+        "ops/config-as-code",
+        `cf ${args.trim()} は Cloudflare の中身を直接変える`,
+        "設定がリポジトリ（cloudflare.config.ts）と食い違う",
+        "cloudflare.config.ts を変えて PR に出す。読むだけなら list、get、info、tail を使う",
+      );
+    }
+  }
+  return undefined;
+}
+
+function checkHooks(command: string): Verdict {
+  const skip =
+    /--no-verify\b/u.test(command) ||
+    /\bcore\.hooksPath\b/u.test(command) ||
+    /\bgit\b[^;&|\n]*\bcommit\b[^;&|\n]*\s-[A-Za-z]*n[A-Za-z]*(?:\s|$)/u.test(command);
+  return skip
+    ? say(
+        "ops/no-skip-hooks",
+        "Git のフックを飛ばそうとした（--no-verify、commit -n、core.hooksPath）",
+        "飛ばした検査は CI でも落ちる",
+        "落ちた検査の文を読んで直す",
+      )
+    : undefined;
+}
+
+function checkGuardedFiles(command: string): Verdict {
+  if (command.includes("lint-lock") || (command.includes(LOCK) && WRITES.test(command))) {
+    return say(
+      "meta/lint-config-lock",
+      `${LOCK} を書き換えようとした`,
+      "鍵は lint の設定の承認された形で、作り直すのは人だけ",
+      "lint の設定を直す。緩めるなら lint/approvals.ts の config に頼む行（approvedBy と approvedAt は null）を足す",
+    );
+  }
+  if (command.includes(APPROVALS) && /approved(?:By|At)/u.test(command) && WRITES.test(command)) {
+    return say(
+      "meta/approval-by-agent",
+      `${APPROVALS} の承認をコマンドで書き換えようとした`,
+      "承認は人のもの",
+      "頼む行は approvedBy と approvedAt を null にして、ファイルを編集して足す",
+    );
+  }
+  if (/(?:oxlint|eslint)-disable/u.test(command) && WRITES.test(command)) {
+    return say(
+      "meta/no-disable",
+      "コマンドで lint を外す行を書こうとした",
+      "外す行は人が承認する",
+      "コードを直す。どうしても外すなら lint/approvals.ts に頼む行を足してから、ファイルを編集して外す行を書く",
+    );
+  }
+  return undefined;
+}
+
+export function checkBash(command: string): Verdict {
+  if (/fit-redesign/u.test(command)) {
+    return say(
+      "ops/other-resources",
+      "fit-redesign はこのリポジトリのものではない",
+      "同じアカウントにある別の Worker と KV で、読むこともしない",
+      "party-game と party-game-staging だけを使う",
+    );
+  }
+  if (/(?:^|[;&|(`\n]\s*|\b(?:npx|exec|dlx|bunx)\s+)wrangler\b/u.test(command)) {
+    return say("ops/no-wrangler", "wrangler を使った", "Cloudflare の操作は cf CLI にそろえた", "cf の同じ操作を使う");
+  }
+  const script = /\b(?:pnpm|npm|yarn|vp)\s+(?:run\s+)?(?<name>deploy(?::staging)?)\b/u.exec(command)?.groups?.name;
+  if (script === "deploy") return NO_PROD;
+  if (script === "deploy:staging") return STAGING;
+  if (
+    /api\.cloudflare\.com/u.test(command) &&
+    /(?:-X|--request)\s*["']?(?:POST|PUT|PATCH|DELETE)|\s(?:-d|--data\S*)\s/u.test(command)
+  ) {
+    return say(
+      "ops/config-as-code",
+      "Cloudflare の API へ書き込もうとした",
+      "設定がリポジトリ（cloudflare.config.ts）と食い違う",
+      "cloudflare.config.ts を変えて PR に出す",
+    );
+  }
+  return checkCf(command) ?? checkHooks(command) ?? checkGuardedFiles(command);
+}
+
+/** 編集のあとのファイルの中身（Edit と MultiEdit は、いまの中身に置き換えを当てる）。 */
+export function editedText(tool: string, input: Record<string, unknown>, before: string): string | undefined {
+  if (tool === "Write") return typeof input.content === "string" ? input.content : undefined;
+  const edits =
+    tool === "MultiEdit" && Array.isArray(input.edits)
+      ? (input.edits as Record<string, unknown>[])
+      : tool === "Edit"
+        ? [input]
+        : [];
+  if (edits.length === 0) return undefined;
+  let text = before;
+  for (const edit of edits) {
+    const from = typeof edit.old_string === "string" ? edit.old_string : "";
+    const to = typeof edit.new_string === "string" ? edit.new_string : "";
+    text = edit.replace_all === true ? text.replaceAll(from, () => to) : text.replace(from, () => to);
+  }
+  return text;
+}
+
+/** 承認を書いた値（null でないもの）。 */
+function approvalValues(text: string): string[] {
+  return [...text.matchAll(/approved(?:By|At)\s*:\s*(?!\s|null\b|string\s*\|\s*null)(?<value>[^,\n]+)/gu)].map(
+    (match) => match[0],
+  );
+}
+
+/** 規則ごとの外す行の数。 */
+function countRules(text: string): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const { rule } of directivesIn(text)) counts.set(rule, (counts.get(rule) ?? 0) + 1);
+  return counts;
+}
+
+export function checkEdit(file: string, before: string, after: string): Verdict {
+  if (file === LOCK) {
+    return say(
+      "meta/lint-config-lock",
+      `${LOCK} を編集しようとした`,
+      "鍵は lint の設定の承認された形で、作り直すのは人だけ",
+      "lint の設定を直す。緩めるなら lint/approvals.ts の config に頼む行（approvedBy と approvedAt は null）を足す",
+    );
+  }
+  if (file === APPROVALS) {
+    const left = approvalValues(before);
+    const added = approvalValues(after).filter((value) => {
+      const at = left.indexOf(value);
+      if (at === -1) return true;
+      left.splice(at, 1);
+      return false;
+    });
+    if (added.length > 0) {
+      return say(
+        "meta/approval-by-agent",
+        `${APPROVALS} に承認を書こうとした（${added.join("、")}）`,
+        "承認は人のもの。エージェントは頼む行だけを足せる",
+        "approvedBy と approvedAt を null にした行を足し、人に承認を頼む",
+      );
+    }
+  }
+  const was = countRules(before);
+  const allowed = new Map<string, number>();
+  for (const entry of disables.filter((each) => each.file === file)) {
+    allowed.set(entry.rule, (allowed.get(entry.rule) ?? 0) + 1);
+  }
+  const uncovered = [...countRules(after)]
+    .filter(([rule, count]) => count > (was.get(rule) ?? 0) && count > (allowed.get(rule) ?? 0))
+    .map(([rule]) => rule);
+  if (uncovered.length > 0) {
+    return say(
+      "meta/no-disable",
+      `${file} で ${uncovered.join("、")} を外す行を足そうとした（lint/approvals.ts に行がない）`,
+      "外した決まりはそこから誰も確かめない。lint を外すかどうかは人が決める",
+      "コードを直す。どうしても外すなら、先に lint/approvals.ts の disables に file、rule、reason を書き（approvedBy と approvedAt は null）、それから外す行を書く",
+    );
+  }
+  return undefined;
+}
+
+/** Cloudflare の MCP の道具。読むだけのものは通す。 */
+export function checkCloudflareTool(tool: string, input: Record<string, unknown>): Verdict {
+  const text = JSON.stringify(input);
+  if (/fit-redesign/u.test(text)) return checkBash("fit-redesign");
+  const name = tool.replace(/^mcp__[^_]+(?:_[^_]+)*?__/u, "");
+  const reads = ["search", "docs", "whoami", "workers_diagram"];
+  const write =
+    name === "execute"
+      ? /method\s*:\s*["'`](?:POST|PUT|PATCH|DELETE)|\.(?:post|put|patch|delete|create|update|edit)\s*\(/iu.test(text)
+      : name === "d1_studio"
+        ? /\b(?:INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|REPLACE)\b/iu.test(text)
+        : !reads.includes(name);
+  return write
+    ? say(
+        "ops/config-as-code",
+        `Cloudflare の道具（${name}）で中身を変えようとした`,
+        "設定がリポジトリ（cloudflare.config.ts）と食い違う",
+        "cloudflare.config.ts を変えて PR に出す。読むだけの呼び出し（GET）は通る",
+      )
+    : undefined;
+}
+
+/** 書く前に読む資料（古い版の書き方と混ざりやすい依存）。 */
+const DOCS: { from: RegExp; read: string }[] = [
+  { from: /from\s+["']xstate["']/u, read: "node_modules/xstate/docs/（XState v6 beta。v5 と書き方が違う）" },
+  { from: /from\s+["']@xstate\/test["']/u, read: "node_modules/@xstate/test/README.md" },
+  { from: /from\s+["']pixi\.js["']/u, read: "node_modules/pixi.js/skills/（PixiJS 8）" },
+  { from: /from\s+["']@tanstack\/react-start/u, read: "node_modules/@tanstack/react-start/skills/" },
+  {
+    from: /from\s+["']@tanstack\/oracles/u,
+    read: "node_modules/@tanstack/oracles/skills/ と docs/oracle-checklist.md",
+  },
+];
+
+/** そのセッションで初めて触る依存の資料の場所（1回だけ知らせる）。 */
+export function docsToRead(text: string, seen: readonly string[]): string[] {
+  return DOCS.filter((doc) => doc.from.test(text) && !seen.includes(doc.read)).map((doc) => doc.read);
+}
+
+function readStdin(): HookInput | undefined {
+  try {
+    return JSON.parse(readFileSync(0, "utf8")) as HookInput;
+  } catch {
+    return undefined;
+  }
+}
+
+/** リポジトリの直下からの道のり。リポジトリの外なら undefined。 */
+function repoPath(file: unknown, root: string): string | undefined {
+  if (typeof file !== "string") return undefined;
+  const relative = path.relative(root, path.resolve(root, file)).replaceAll("\\", "/");
+  return relative.startsWith("..") || path.isAbsolute(relative) ? undefined : relative;
+}
+
+function block(message: string): void {
+  process.stderr.write(`${message}\n`);
+  process.exitCode = 2;
+}
+
+function pre(input: HookInput, root: string): void {
+  const tool = input.tool_name ?? "";
+  const args = input.tool_input ?? {};
+  if (tool === "Bash") {
+    const verdict = checkBash(typeof args.command === "string" ? args.command : "");
+    if (verdict !== undefined) block(verdict);
+    return;
+  }
+  if (/^mcp__.*cloudflare/iu.test(tool)) {
+    const verdict = checkCloudflareTool(tool, args);
+    if (verdict !== undefined) block(verdict);
+    return;
+  }
+  const file = repoPath(args.file_path, root);
+  if (file === undefined) return;
+  const absolute = path.join(root, file);
+  const before = existsSync(absolute) ? readFileSync(absolute, "utf8") : "";
+  const after = editedText(tool, args, before);
+  if (after === undefined) return;
+  const verdict = checkEdit(file, before, after);
+  if (verdict !== undefined) {
+    block(verdict);
+    return;
+  }
+  const seenFile = path.join(tmpdir(), `party-game-docs-${(input.session_id ?? "none").replaceAll(/\W/gu, "_")}.json`);
+  const seen = existsSync(seenFile) ? (JSON.parse(readFileSync(seenFile, "utf8")) as string[]) : [];
+  const reads = docsToRead(after, seen);
+  if (reads.length === 0) return;
+  writeFileSync(seenFile, JSON.stringify([...seen, ...reads]));
+  const message = say(
+    "tools/read-docs",
+    `${file} は古い版と書き方の違う依存を使う`,
+    "学んだ書き方が古い版のものだと、型は通っても動きが違う",
+    `書く前に ${reads.join("、")} を読む`,
+  );
+  process.stdout.write(
+    JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: message } }),
+  );
+}
+
+function post(input: HookInput, root: string): void {
+  const file = repoPath(input.tool_input?.file_path, root);
+  if (file === undefined || !/\.(?:[cm]?[jt]sx?)$/u.test(file) || !existsSync(path.join(root, file))) return;
+  const result = spawnSync("vp", ["lint", file], { cwd: root, encoding: "utf8", timeout: 120_000 });
+  if (result.status === 0) return;
+  block(
+    `${say(
+      "tools/after-edit",
+      `${file} が lint で落ちた`,
+      "落ちたまま進むと、あとで直す所が増える",
+      "下の文を読んで直す",
+    )}\n${result.stdout}${result.stderr}`,
+  );
+}
+
+const input = import.meta.main ? readStdin() : undefined;
+if (input !== undefined) {
+  const root = process.env.CLAUDE_PROJECT_DIR ?? input.cwd ?? process.cwd();
+  if (process.argv[2] === "pre") pre(input, root);
+  if (process.argv[2] === "post") post(input, root);
+}

@@ -193,7 +193,7 @@ describe("サーバー関数の中の例外（loggingFailures）", () => {
     const lines = await captureConsole(async () => {
       thrown = await loggingFailures(createLogger("info"), async () => {
         // 経路の notFound と redirect は Error でないものを投げて知らせる（Start の約束）
-        // oxlint-disable-next-line typescript/only-throw-error
+        // oxlint-disable-next-line typescript/only-throw-error -- 経路の notFound と redirect は Error でないものを投げる（Start の約束）ので、それを試す
         throw control;
       }).catch((error: unknown) => error);
     });

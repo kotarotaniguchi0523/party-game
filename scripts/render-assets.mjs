@@ -54,7 +54,7 @@ async function toWebp(png, quality, black) {
   const out = await encoder.evaluate(
     async ([base64, webpQuality, blackBase64]) => {
       // ブラウザの中で動くので、外の関数は使えない
-      // oxlint-disable-next-line unicorn/consistent-function-scoping
+      // oxlint-disable-next-line unicorn/consistent-function-scoping -- page.evaluate の中はブラウザで動くので、外のスコープの関数を使えない
       const load = async (data) => {
         const response = await fetch(`data:image/png;base64,${data}`);
         const bitmap = await createImageBitmap(await response.blob());
@@ -114,8 +114,15 @@ async function shoot(file, width, css = "") {
   return { png: await page.screenshot({ omitBackground: true, type: "png" }), height };
 }
 
+/**
+ * 横向きの絵（チームの色を黒にした版も描く）か。
+ * @param {string} name 拡張子を除いたファイル名
+ * @returns {boolean} 横向きなら true
+ */
+const isSide = (name) => name.endsWith("-side");
+
 // 1つのページを使い回して撮るので、1枚ずつ順に描き出す
-/* oxlint-disable no-await-in-loop */
+/* oxlint-disable no-await-in-loop -- 1つのブラウザのページを使い回して SVG を1枚ずつ描くので、順に待つ */
 for (const entry of readdirSync(SRC)
   .filter((each) => each.endsWith(".svg"))
   .toSorted()) {
@@ -125,7 +132,7 @@ for (const entry of readdirSync(SRC)
   const [, width, quality] = rule;
   const file = path.join(SRC, entry);
   const { png, height } = await shoot(file, width);
-  const black = name.endsWith("-side") ? await shoot(file, width, TEAM_BLACK).then((shot) => shot.png) : undefined;
+  const black = isSide(name) ? await shoot(file, width, TEAM_BLACK).then((shot) => shot.png) : undefined;
   const webp = await toWebp(png, quality, black);
   writeFileSync(path.join(OUT, `${name}.webp`), webp);
   console.log(`${name}.webp ${width}x${height} ${webp.length} bytes`);

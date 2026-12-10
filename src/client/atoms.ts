@@ -1,14 +1,11 @@
 /**
- * 端末の状態は atom にして、このファイルと device-atoms.ts（端末の設定）、tutorial-atoms.ts と tutorial-playback-atoms.ts（遊び方のアニメ）にだけ置く。
- * 使う側は `import * as atoms from "…/client/atoms"` で読み込み、`atoms.snapshot` や `atoms.cardStack(wordId)` のように書く。
- *
- * このファイルはルームの状態（設計の 6.3）。参加証を持ってルームの画面に入ったあとの状態だけを持ち、ルームごとに作る store
- * （room-link.ts の createStore と、Room の Provider）に置く。サーバーから届いたメッセージは `atoms.receive` に渡し、画面からの
+ * ルームの状態。参加証を持ってルームの画面に入ったあとの状態だけを持ち、ルームごとに作る store
+ * （store.ts の createRoomStore で room-link.ts が作り、Room が RoomStore で配る）に置く。サーバーから届いたメッセージは `atoms.receive` に渡し、画面からの
  * 操作は `atoms.placeBet`、`atoms.undoLast`、`atoms.requestAdmin` などに渡す。
  */
 import { atom } from "jotai/vanilla";
-import type { Getter, Setter } from "jotai/vanilla";
-import { atomWithReducer, selectAtom } from "jotai/vanilla/utils";
+import type { Atom, Getter, Setter } from "jotai/vanilla";
+import { atomWithDefault, atomWithReducer, RESET, selectAtom } from "jotai/vanilla/utils";
 import { atomFamily } from "jotai-family";
 import { boardOf, datasetOf, songOf } from "../shared/dataset";
 import { layoutPile } from "./chip-layout";
@@ -19,16 +16,19 @@ import type { TeamRequest } from "./view-update";
 import type { Dataset } from "../shared/dataset";
 import { DEMO_DATASET, DEMO_SONG } from "../shared/demo";
 import { ranking as rank, settleRound } from "../shared/payout";
-import { isDemoStage } from "../shared/protocol";
+import { isDemoStage, serverTime } from "../shared/protocol";
 import type { AdminAction, Bet, ClientMessage, Phase, RoomView, ServerMessage, Stage } from "../shared/protocol";
 import { CHIPS, hasPlayers, removeTeamBlock } from "../shared/rules";
 import type { Chip } from "../shared/rules";
 
-/** 設計の 6.3。参加証を持ってルームの画面に入ったあとの状態だけを持つ。 */
+// ルームの画面の中だけで覚える値（ルームの状態を読まないので device-atoms.ts で作る）。画面からは atoms.xxx で読む
+export { finaleSettled, rainedRound, songPick } from "./device-atoms";
+
+/** ルームとのつながりの状態。 */
 type Connection = "connecting" | "syncing" | "live" | "reconnecting" | "refused" | "unreachable";
 /** カードに積んで見せるチップ1枚。`pending` は返事待ち（置いた直後か、取り消し中）。 */
 type StackChip = { opId: string; wordId: string; teamId: string; amount: number; pending: boolean };
-/** 局面から決める画面（設計の 6.6）。 */
+/** 局面から決める画面。 */
 export type Screen = "lobby" | "board" | "roundResult" | "final";
 /**
  * 端末の時計。`read` はいまの時刻（ミリ秒）、`repeat` は `ms` ミリ秒ごとに `tick` を呼ぶタイマー（返す関数で止める）。
@@ -144,6 +144,16 @@ export const hostSwitch = atom((get) => {
 export const hostBusy = atom((get) => get(hostRequest).status === "asking");
 /** いまの司会者（自分のほかに司会者がいれば、その人）。 */
 export const host = atom((get) => get(members)?.find((member) => member.id === get(hostId)) ?? null);
+/** `source` が null でないあいだはその値で、null になったら最後の値のまま（閉じる動きのあいだも同じものを出す）。 */
+const lastShown = <Value>(source: Atom<Value | null>) =>
+  selectAtom(source, (now, shown: Value | null = null) => now ?? shown);
+/** 司会者が分からないときの呼び方。 */
+export const HOST_UNKNOWN = "ほかの人";
+/**
+ * 司会者を代わるかを聞いたときの司会者の名前（司会者が分からなければ HOST_UNKNOWN）。閉じる動きのあいだも、聞いたときの名前を出したままにする（代わったあとの局面で、
+ * 自分の名前に変わらない）。まだ聞いていなければ null。
+ */
+export const askedHostName = lastShown(atom((get) => (get(hostBusy) ? (get(host)?.nickname ?? HOST_UNKNOWN) : null)));
 /** 開示した曲の正解ワード。revealed のときだけ。 */
 const answers = field("answers");
 /** いまの局面。デモを開いているあいだはデモの局面（practicing、practiceRevealed）。 */
@@ -167,7 +177,7 @@ function watchKey(view: RoomView | null): string | null {
   const now = stageOf(view);
   return WATCH.has(now) ? `${now}:${view.version}` : null;
 }
-/** 司会者のシート（S5）が開いているか。書くと開く、閉じる。見る局面に進んだら receiveSnapshot が閉じる（設計の 6.6）。 */
+/** 司会者のシート（S5）が開いているか。書くと開く、閉じる。見る局面に進んだら receiveSnapshot が閉じる。 */
 export const hostSheetOpen = atom(false);
 /** 結果の画面を出す局面（本番の開示。デモを開いていない）。 */
 const showsRoundResult = (view: RoomView) => view.phase === "revealed" && view.demo === null;
@@ -322,11 +332,20 @@ export const teamless = atom((get) => get(me)?.teamId === null);
  */
 export const canUndo = atom((get) => get(live) && get(table).open && get(me) !== null);
 export const canBet = atom((get) => get(canUndo) && get(myTeamId) !== undefined);
+/** ニックネーム変更のダイアログの入力欄の値。打つ前はいまの名前を出す。ダイアログを閉じたら戻す。 */
+export const nicknameDraft = atomWithDefault((get) => get(me)?.nickname ?? "");
+nicknameDraft.onMount = (set) => () => set(RESET);
+
 /** 確認ダイアログで聞いている操作。 */
 export const confirm = atom((get) => {
   const request = get(adminRequest);
   return request.status === "confirming" ? request.action : null;
 });
+/**
+ * 確認ダイアログに出す操作。聞いている操作か、閉じたあとは最後に聞いた操作（閉じる動きのあいだも問いと説明を出したままにし、
+ * 取り消せない操作が、取り消せる説明に変わらない）。まだ聞いていなければ null。
+ */
+export const confirmShown = lastShown(confirm);
 /** 司会者の操作を送って、受け付けたか断ったかの返事を待っているあいだ true。 */
 export const adminBusy = atom((get) => get(adminRequest).status === "sending");
 /**
@@ -374,6 +393,12 @@ export const remaining = atom((get) => {
   if (typeof at !== "number") return null;
   return Math.max(0, Math.ceil((at - get(clock).read() - get(clockOffset)) / 1000));
 });
+
+/**
+ * 締切時刻を過ぎた（残り 0 秒）。残り秒と同じ時計で数えるので、残り時間の表示が 0 になるのと同じときに変わる。
+ * 締切時刻がなければ false。秒が変わるたびには変わらず、過ぎたときに1回だけ変わる。
+ */
+export const timeUp = atom((get) => get(remaining) === 0);
 
 /** 取り消しを送って、返事を待っているチップ。 */
 const undoing = atom((get) => new Set(get(pendingOps).flatMap((op) => (op.kind === "undo" ? [op.target] : []))));
@@ -456,7 +481,7 @@ export const lastChip = atom((get): Bet | null => {
   return get(bets).findLast((bet) => bet.memberId === get(myId) && !undo.has(bet.opId)) ?? null;
 });
 
-/** 設計の 6.6。局面から出す画面を決める。 */
+/** 局面から出す画面を決める。 */
 export const screen = atom((get): Screen | null => {
   switch (get(stage)) {
     case undefined:
@@ -484,7 +509,7 @@ function nextSerial(): number {
 const notify = atom(null, (_get, set, text: string) => set(notice, { id: nextSerial(), text }));
 
 /** いまのサーバーの時計。端末の時計（Date.now）を `clockOffset` で直す。 */
-export const serverNow = (offset: number): number => Date.now() + offset;
+export const serverNow = (offset: number): ReturnType<typeof serverTime> => serverTime(Date.now() + offset);
 
 /** 端末の時計で締切時刻を過ぎた。サーバーの締め切りが届く前でもタップを受け付けない（要件の例外12）。 */
 const pastDeadline = (get: Getter) => {

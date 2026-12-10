@@ -2,7 +2,7 @@
  * 参加証でルームにつなぐ。PartySocket、画面の表示の切り替え（document）、ネットワークの戻り（online）、ping の間隔を
  * room-link.ts につなぐだけで、判断はそちらにある。ブラウザの中でだけ動く（Node のテストは room-link.ts を確かめる）。
  */
-import type { Store } from "jotai/vanilla";
+import type { Store } from "./store";
 import { PartySocket } from "partysocket";
 import type { Pass } from "../shared/protocol";
 import * as atoms from "./atoms";
@@ -11,6 +11,7 @@ import { linkRoom } from "./room-link";
 import { addTransitionType, startTransition } from "react";
 import { prefersReducedMotion } from "./dom";
 import { reportProblem } from "./reporter";
+import { unlockAudio } from "./effects/sound";
 import type { StageChange } from "./transition";
 
 /** 画面が出ているあいだ、これごとに ping を送ってつながっているかを確かめる。 */
@@ -31,8 +32,8 @@ function showChange(change: StageChange | null, update: () => void): void {
   });
 }
 
-/** 参加証でルームにつなぎ、そのルーム用の store を作る。 */
-export function openRoom(pass: Pass): { store: Store; close: () => void } {
+/** 参加証でルームにつなぎ、届いたものをルームの `store` に入れる。つないでいるあいだは、タップで音を出せるようにする。返す関数で切る。 */
+export function openRoom(pass: Pass, store: Store): () => void {
   const socket = new PartySocket({
     host: location.host,
     party: "room",
@@ -41,16 +42,20 @@ export function openRoom(pass: Pass): { store: Store; close: () => void } {
     // 切れている間の操作はためない。つなぎ直したら、届いた局面に合わせる
     maxEnqueuedMessages: 0,
   });
-  const link = linkRoom(pass.memberId, {
-    socket,
-    after: (ms, fire) => {
-      const id = setTimeout(fire, ms);
-      return () => clearTimeout(id);
+  const link = linkRoom(
+    pass.memberId,
+    {
+      socket,
+      after: (ms, fire) => {
+        const id = setTimeout(fire, ms);
+        return () => clearTimeout(id);
+      },
+      clock: () => performance.now(),
+      show: showChange,
+      report: reportProblem,
     },
-    clock: () => performance.now(),
-    show: showChange,
-    report: reportProblem,
-  });
+    store,
+  );
 
   const onVisibility = () => {
     if (document.visibilityState === "hidden") link.hidden(Date.now());
@@ -76,20 +81,28 @@ export function openRoom(pass: Pass): { store: Store; close: () => void } {
     });
   });
 
+  const received = (event: MessageEvent) => link.received(String(event.data));
+  const closed = (event: CloseEvent) => link.closed(event.code);
   socket.addEventListener("open", link.opened);
-  socket.addEventListener("message", (event) => link.received(String(event.data)));
-  socket.addEventListener("close", (event) => link.closed(event.code));
+  socket.addEventListener("message", received);
+  socket.addEventListener("close", closed);
+  // 再読み込みで参加ボタンを通らなかった端末も、タップで音を出せるようにする。
+  // 画面のロックやほかのアプリから戻ると音が止まる（iPhone は interrupted）ので、一度きりにせずタップのたびに確かめる。
+  // タッチの pointerdown は「ユーザーの操作」に数えられないので、click で受ける
+  addEventListener("click", unlockAudio);
 
-  return {
-    store: link.store,
-    close: () => {
-      document.removeEventListener("visibilitychange", onVisibility);
-      removeEventListener("online", link.online);
-      clearInterval(beat);
-      unreturn();
-      cancelAnimationFrame(returning);
-      link.stop();
-      socket.close();
-    },
+  return () => {
+    removeEventListener("click", unlockAudio);
+    document.removeEventListener("visibilitychange", onVisibility);
+    removeEventListener("online", link.online);
+    clearInterval(beat);
+    unreturn();
+    cancelAnimationFrame(returning);
+    link.stop();
+    // 閉じた知らせを store に入れない（同じ store でつなぎ直すとき、前のつながりの close で状態を変えない）
+    socket.removeEventListener("open", link.opened);
+    socket.removeEventListener("message", received);
+    socket.removeEventListener("close", closed);
+    socket.close();
   };
 }

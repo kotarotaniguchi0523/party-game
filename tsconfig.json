@@ -18,6 +18,7 @@
     "test",
     "e2e",
     "scripts",
+    "lint",
     "vite.config.ts",
     "vitest.config.ts",
     "cloudflare.config.ts",

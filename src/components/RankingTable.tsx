@@ -3,7 +3,7 @@ import { useEffect, useEffectEvent, useRef } from "react";
 import type { JSX } from "react";
 import * as atoms from "../client/atoms";
 import { duration } from "../client/tokens";
-import { useReducedMotion } from "./motion";
+import { useReducedMotion } from "../client/hooks";
 import { formatCoins, formatDelta, teamStyle } from "./team";
 
 /** 全チームの順位と残高。`deltas` があればこの曲の増減を添え、残高を数え上げて見せる。 */
