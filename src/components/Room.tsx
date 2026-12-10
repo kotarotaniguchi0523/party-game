@@ -4,7 +4,7 @@ import type { ComponentType, JSX } from "react";
 import { Button } from "react-aria-components";
 import * as atoms from "../client/atoms";
 import { openRoom } from "../client/session";
-import { RoomStore, roomStoreFor } from "../client/room-store";
+import { releaseRoomStore, retainRoomStore, RoomStore, roomStoreFor } from "../client/room-store";
 import type { Pass } from "../shared/protocol";
 import { Board } from "./Board";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -27,6 +27,7 @@ export function Room({ pass, perf, onRefused }: { pass: Pass; perf: boolean; onR
   const refused = useEffectEvent(onRefused);
   useEffect(() => {
     // つなぐ（WebSocket を開く）のは描画の外でしかできない。届いたものは store に入る
+    retainRoomStore(store);
     const close = openRoom({ code, memberId, token }, store);
     const unsubscribe = store.sub(atoms.connection, () => {
       if (store.get(atoms.connection) === "refused") refused();
@@ -34,6 +35,7 @@ export function Room({ pass, perf, onRefused }: { pass: Pass; perf: boolean; onR
     return () => {
       unsubscribe();
       close();
+      releaseRoomStore(store);
     };
   }, [code, memberId, token, store]);
   // ?perf=1 のときだけ、計測の表示を読み込む
