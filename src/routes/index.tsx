@@ -6,7 +6,7 @@ import type { JSX, SyntheticEvent } from "react";
 import { Button, Disclosure, DisclosurePanel, Form, Heading, Input, Label, TextField } from "react-aria-components";
 import * as v from "valibot";
 import * as atoms from "../client/tutorial-atoms";
-import { SENT } from "../client/form-action";
+import { keepFields, SENT } from "../client/form-action";
 import { unlockAudio } from "../client/effects/sound";
 import { HOME_CODE_FIELD, RoomCodeParamSchema } from "../client/room-url";
 import type { RoomCode } from "../client/room-url";
@@ -99,7 +99,7 @@ function Home() {
         <ButtonLink to="/new" className="button big glossy red">
           ルームを作成
         </ButtonLink>
-        <Form className="join-code" action={enter}>
+        <Form className="join-code" action={enter} ref={keepFields}>
           <TextField
             className="field"
             name={HOME_CODE_FIELD}

@@ -6,21 +6,13 @@ import { Button, Form, Label, RadioGroup } from "react-aria-components";
 import * as v from "valibot";
 import * as atoms from "../client/device-atoms";
 import { unlockAudio } from "../client/effects/sound";
-import { sendOnce, SENT } from "../client/form-action";
+import { keepFields, sendOnce, SENT } from "../client/form-action";
 import type { JoinRoomResult, Pass, RoomPeek } from "../shared/protocol";
 import { NicknameSchema } from "../shared/rules";
 import { joinRoom } from "../server/rooms.functions";
 import { ButtonLink } from "./ButtonLink";
 import { NicknameField, NoTeamRadio, TeamRadio } from "./MemberFields";
 import { NICKNAME_FIELD, NO_TEAM, TEAM_FIELD, teamIdOf } from "./team";
-
-/** form を空に戻す知らせ（reset）を、欄が受けるより先に止める。 */
-const keepEntry = (event: Event) => event.preventDefault();
-/** form に付けて、空に戻さないようにする（外したら戻す）。 */
-const keepFields = (form: HTMLFormElement | null) => {
-  form?.addEventListener("reset", keepEntry, { capture: true });
-  return () => form?.removeEventListener("reset", keepEntry, { capture: true });
-};
 
 /** 参加できなかった理由ごとの文言。 */
 const JOIN_ERROR: Record<Extract<JoinRoomResult, { error: string }>["error"], string> = {
@@ -119,13 +111,7 @@ function Fields({ code, room, onJoined, onRefresh }: Props) {
   );
   const ready = v.is(NicknameSchema, nickname) && choice !== null;
   return (
-    <Form
-      className="join-form"
-      action={submit}
-      // React は action のあとで form を空に戻すが、断られたら打ったニックネームと選んだチームを残して選び直してもらう
-      // （React Aria の欄は、空に戻す知らせを先に止めれば戻さない）
-      ref={keepFields}
-    >
+    <Form className="join-form" action={submit} ref={keepFields}>
       <NicknameField value={nickname} onChange={setNickname} placeholder="例: たろう" />
       <RadioGroup className="picker" name={TEAM_FIELD} value={choice} onChange={setChosen} isRequired>
         <Label>チームを選ぶ</Label>

@@ -1,10 +1,10 @@
 import { useAtomValue } from "jotai/react";
-import { useEffect, useEffectEvent, useMemo, ViewTransition } from "react";
+import { useEffect, useEffectEvent, ViewTransition } from "react";
 import type { ComponentType, JSX } from "react";
 import { Button } from "react-aria-components";
 import * as atoms from "../client/atoms";
 import { openRoom } from "../client/session";
-import { createRoomStore, RoomStore } from "../client/store";
+import { RoomStore, roomStoreFor } from "../client/room-store";
 import type { Pass } from "../shared/protocol";
 import { Board } from "./Board";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -22,7 +22,7 @@ import { TopBar } from "./TopBar";
 export function Room({ pass, perf, onRefused }: { pass: Pass; perf: boolean; onRefused: () => void }): JSX.Element {
   // ルームの store は参加証ごとに作る（つなぐ前は「つないでいます」を出す）。経路は参加証ごとにこの部品を作り直す（key）
   const { code, memberId, token } = pass;
-  const store = useMemo(() => createRoomStore(memberId), [memberId]);
+  const store = roomStoreFor(pass);
   // 親が描き直しても、つなぎ直さない
   const refused = useEffectEvent(onRefused);
   useEffect(() => {

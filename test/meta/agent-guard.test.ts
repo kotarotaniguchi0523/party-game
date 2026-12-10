@@ -52,6 +52,21 @@ describe("エージェントのフック: コマンド", () => {
     ["git commit -n", "ops/no-skip-hooks"],
     ["git -c x=y commit -nm m", "ops/no-skip-hooks"],
     ["git -C . commit -n -m m", "ops/no-skip-hooks"],
+    ["git commit --no-ver -m x", "ops/no-skip-hooks"],
+    ["git commit --no-veri -m x", "ops/no-skip-hooks"],
+    ["git commit --no-verif -m x", "ops/no-skip-hooks"],
+    ["git push --no-verif", "ops/no-skip-hooks"],
+    ["curl -d '{}' https://api.cloudflare.com/client/v4/accounts", "ops/config-as-code"],
+    ["curl -d'{}' https://api.cloudflare.com/client/v4/accounts", "ops/config-as-code"],
+    ["curl --json '{}' https://api.cloudflare.com/client/v4/accounts", "ops/config-as-code"],
+    ["curl -F script=@worker.js https://api.cloudflare.com/client/v4/accounts", "ops/config-as-code"],
+    ["curl --form script=@worker.js https://api.cloudflare.com/client/v4/accounts", "ops/config-as-code"],
+    ["curl --form-string a=b https://api.cloudflare.com/client/v4/accounts", "ops/config-as-code"],
+    ["curl -T worker.js https://api.cloudflare.com/client/v4/accounts", "ops/config-as-code"],
+    ["curl --upload-file worker.js https://api.cloudflare.com/client/v4/accounts", "ops/config-as-code"],
+    ["curl -sT worker.js https://api.cloudflare.com/client/v4/accounts", "ops/config-as-code"],
+    ["curl -sXPUT https://api.cloudflare.com/client/v4/accounts", "ops/config-as-code"],
+    ["curl --request=DELETE https://api.cloudflare.com/client/v4/accounts", "ops/config-as-code"],
   ] satisfies [string, string][])("%s は止める（%s）", ([command, id]) => {
     // Act
     const verdict = checkBash(command);
@@ -84,6 +99,12 @@ describe("エージェントのフック: コマンド", () => {
     "grep -rn wrangler docs",
     "ls node_modules/.bin/cf",
     "echo cf deploy",
+    "git commit --no-verbose -m x",
+    "git commit --verify -m x",
+    "git commit -m 'note --no-verbose'",
+    "curl -fsSL https://api.cloudflare.com/client/v4/zones",
+    "curl -H 'Authorization: Bearer x' https://api.cloudflare.com/client/v4/accounts",
+    "curl -X GET https://api.cloudflare.com/client/v4/accounts",
   ])("%s は通す", (command) => {
     // Act
     const verdict = checkBash(command);

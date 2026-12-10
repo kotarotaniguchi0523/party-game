@@ -230,8 +230,18 @@ function checkCf(command: string): Verdict {
   return undefined;
 }
 
+/** --no-verify と、Git が受ける略し方（--no-ver から。--no-verbose は除く）。 */
+const NO_VERIFY = /--no-ver(?:i(?:fy?)?)?(?![\w-])/u;
+
+/**
+ * curl で中身を送る書き方。-X/--request の POST、PUT、PATCH、DELETE と、-d/--data*、--json、-F/--form*、-T/--upload-file
+ * （短い旗は -sd のようにまとめても、-d'{}' のように値を続けても読む）。
+ */
+const CURL_SENDS =
+  /(?:^|\s)(?:-[A-Za-z]*X\s*|--request[\s=]*)["']?(?:POST|PUT|PATCH|DELETE)|(?:^|\s)(?:-[A-Za-z]*[dFT]|--data\S*|--json|--form\S*|--upload-file)/u;
+
 function checkHooks(command: string): Verdict {
-  const skip = /--no-verify\b/u.test(command) || /\bcore\.hooksPath\b/u.test(command) || commitSkipsHooks(command);
+  const skip = NO_VERIFY.test(command) || /\bcore\.hooksPath\b/u.test(command) || commitSkipsHooks(command);
   return skip
     ? say(
         "ops/no-skip-hooks",
@@ -285,10 +295,7 @@ export function checkBash(command: string): Verdict {
   const scripts = scriptsRun(command);
   if (scripts.includes("deploy")) return NO_PROD;
   if (scripts.includes("deploy:staging")) return STAGING;
-  if (
-    /api\.cloudflare\.com/u.test(command) &&
-    /(?:-X|--request)\s*["']?(?:POST|PUT|PATCH|DELETE)|\s(?:-d|--data\S*)\s/u.test(command)
-  ) {
+  if (/api\.cloudflare\.com/u.test(command) && CURL_SENDS.test(command)) {
     return say(
       "ops/config-as-code",
       "Cloudflare の API へ書き込もうとした",

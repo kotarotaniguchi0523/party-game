@@ -12,7 +12,7 @@ import { added, readLock, removed } from "./locks.ts";
 import { explain } from "./rule.ts";
 import { describeShape, keyPaths } from "./shape.ts";
 import type { Shape } from "./shape.ts";
-import { colorLiterals, dependencyNames, handWrittenSchemaTypes } from "./sources.ts";
+import { colorLiterals, dependencyNames, handWrittenSchemaTypes, loadedModules } from "./sources.ts";
 
 type Allowed = Record<string, { reason: string; decidedAt: string }>;
 
@@ -238,6 +238,54 @@ describe("端末の知らせ", () => {
         what: `知らせにない項目が鍵に残っている（${gone.join("、")}）`,
         why: "残すと、あとで同じ名前を足したときに、人に確かめずに通ってしまう",
         instead: "鍵から消す（例: test/locks/report-keys.json）",
+      }),
+    ).toEqual([]);
+  });
+});
+
+describe("ルームの状態の置き場", () => {
+  /** ルームの状態（atoms.ts）。ルームの画面とつながりだけが読み、トップのページや端末の store には載せない。 */
+  const ROOM_ATOMS = "src/client/atoms.ts";
+  /** ページの一覧。ここから先は各ページの読み込みで、ルームの画面はそこで読む。 */
+  const ROUTE_TREE = "src/routeTree.gen.ts";
+
+  it.for([
+    "src/client/store.ts",
+    "src/client/dom.ts",
+    "src/client/hooks.ts",
+    "src/client/tutorial-atoms.ts",
+    "src/router.tsx",
+    "src/routes/index.tsx",
+    "src/routes/new.tsx",
+  ])("%s を読み込んでも、ルームの状態（atoms.ts）は読み込まない", (entry) => {
+    // Act
+    const leaked = loadedModules(entry, [ROUTE_TREE]).filter((file) => file === ROOM_ATOMS);
+
+    // Assert
+    expect(
+      leaked,
+      explain({
+        id: "code/room-atoms-split",
+        what: `${entry} を読み込むと ${ROOM_ATOMS} まで読み込まれる`,
+        why: "ルームの状態がトップのページや端末の store に載り、ルームの外で古い局面が読める",
+        instead: "ルームの store は src/client/room-store.ts で作り、端末の側からは atoms.ts を読まない",
+      }),
+    ).toEqual([]);
+  });
+
+  it("ルームのページは、ルームの状態を読み込む（たどり方が読み込みを見落としていない）", () => {
+    // Act
+    const loaded = loadedModules("src/routes/room.$code.tsx", [ROUTE_TREE]);
+    const missed = [ROOM_ATOMS, "src/client/room-store.ts"].filter((file) => !loaded.includes(file));
+
+    // Assert
+    expect(
+      missed,
+      explain({
+        id: "code/room-atoms-split",
+        what: "ルームのページから atoms.ts と room-store.ts までたどれない",
+        why: "たどり方が読み込みを見落とすと、上のテストが何も確かめずに通る",
+        instead: "test/meta/sources.ts の loadedModules が import の書き方を読めているか直す",
       }),
     ).toEqual([]);
   });

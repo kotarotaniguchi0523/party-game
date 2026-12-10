@@ -9,7 +9,7 @@ import { linkRoom } from "../src/client/room-link";
 import type { StageChange } from "../src/client/transition";
 import { CLOSE_REFUSED } from "../src/shared/protocol";
 import type { AdminAction, ServerMessage } from "../src/shared/protocol";
-import { createRoomStore } from "../src/client/store";
+import { createRoomStore } from "../src/client/room-store";
 import { FakeSocket, FakeTimers } from "./fakes";
 import { bettingRoom, lobbyRoom } from "./fixtures";
 

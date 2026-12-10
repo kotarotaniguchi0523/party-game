@@ -13,7 +13,7 @@
  * サーバーから届いたものが決まった形（JSON で、知っている `type`）でなければ、中身は添えずに、わけだけを 1 回知らせて捨てる。
  */
 import * as v from "valibot";
-import { createRoomStore } from "./store";
+import { createRoomStore } from "./room-store";
 import type { Store } from "./store";
 import { CLOSE_REFUSED } from "../shared/protocol";
 import type { ClientMessage, ServerMessage } from "../shared/protocol";

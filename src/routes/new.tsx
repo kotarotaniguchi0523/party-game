@@ -5,6 +5,7 @@ import { useActionState, useId } from "react";
 import { Button, Form } from "react-aria-components";
 import * as v from "valibot";
 import { chosenInForm } from "../client/chosen-settings";
+import { keepFields } from "../client/form-action";
 import { RoomCodeParamSchema } from "../client/room-url";
 import { ButtonLink } from "../components/ButtonLink";
 import * as atoms from "../client/device-atoms";
@@ -40,7 +41,7 @@ function NewRoom() {
   return (
     <main className="page">
       <h1 className="page-title">ゲーム設定</h1>
-      <Form className="page-form" action={create}>
+      <Form className="page-form" action={create} ref={keepFields}>
         <SettingsFields
           value={settings}
           onChange={(change) => setSettings((now) => ({ ...now, ...change }))}

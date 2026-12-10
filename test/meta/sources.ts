@@ -3,7 +3,7 @@
  * （node scripts/print-locks.ts）。
  */
 import { ATOM_FILES } from "../../lint/messages.ts";
-import { readText, repoFiles } from "../../scripts/repo-files.ts";
+import { exists, readText, repoFiles } from "../../scripts/repo-files.ts";
 import { commentsOf } from "./comments.ts";
 
 /** atom を作ってよいファイル（lint/messages.ts）。 */
@@ -226,4 +226,39 @@ export function agentsLines(): string[] {
 /** AGENTS.md の大きさ（UTF-8 のバイト）。 */
 export function agentsBytes(): number {
   return new TextEncoder().encode(readText("AGENTS.md")).length;
+}
+
+/** `from` の相手（相対の指定）を、リポジトリの中のファイルにする（拡張子と index を補う）。 */
+function resolveImport(from: string, specifier: string): string | undefined {
+  const parts = from.split("/").slice(0, -1);
+  for (const part of specifier.split("/")) {
+    if (part === "..") parts.pop();
+    else if (part !== ".") parts.push(part);
+  }
+  const base = parts.join("/");
+  return [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`, `${base}/index.tsx`].find(
+    (file) => /\.tsx?$/u.test(file) && exists(file),
+  );
+}
+
+/**
+ * `entry` を読み込むと、ついでに読み込まれる（実行される）このリポジトリのファイル。型だけの読み込み（import type、export type）と、
+ * あとで読む import() は数えない。`stopAt` のファイルの先はたどらない。
+ */
+export function loadedModules(entry: string, stopAt: readonly string[] = []): string[] {
+  const seen = new Set<string>([entry]);
+  const queue = [entry];
+  for (let file = queue.shift(); file !== undefined; file = queue.shift()) {
+    const imports = stopAt.includes(file)
+      ? []
+      : readText(file).matchAll(/^(?:import|export)\s+(?!type\b)[^;]*?["'](?<specifier>\.{1,2}\/[^"']+)["']/gmu);
+    for (const found of imports) {
+      const target = resolveImport(file, found.groups!.specifier!);
+      if (target !== undefined && !seen.has(target)) {
+        seen.add(target);
+        queue.push(target);
+      }
+    }
+  }
+  return [...seen].toSorted();
 }

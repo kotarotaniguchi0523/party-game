@@ -3,6 +3,7 @@ import { Button, DialogTrigger, Form, Heading, RadioGroup } from "react-aria-com
 import type { JSX } from "react";
 import * as v from "valibot";
 import * as atoms from "../client/atoms";
+import { keepFields } from "../client/form-action";
 import type { Member, Team } from "../shared/protocol";
 import { NicknameSchema } from "../shared/rules";
 import { CenteredDialog } from "./ConfirmDialog";
@@ -182,6 +183,7 @@ function NicknameForm({ close }: { close: () => void }) {
   const ready = v.is(NicknameSchema, nickname) && live;
   return (
     <Form
+      ref={keepFields}
       action={(form) => {
         const typed = v.safeParse(NicknameSchema, form.get(NICKNAME_FIELD));
         if (typed.success && live) update({ nickname: typed.output });
