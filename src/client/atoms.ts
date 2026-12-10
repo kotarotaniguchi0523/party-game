@@ -324,7 +324,7 @@ export const heading = atom((get) => {
 /** そのカードの発光と回数。差は届いたときに1回だけ数え、過ぎた光り方は流し直さない（F29、例外57、58）。 */
 export const cardGlow = atomFamily((wordId: string) =>
   selectAtom(
-    atom((get) => (get(sungMarks) ? cardGlowOf(get(sync)!, wordId, serverClock(get), get(stage)) : null)),
+    atom((get) => (get(sungMarks) ? cardGlowOf(get(sync)!, wordId, serverClock(get), get(stage)!) : null)),
     keptGlow,
   ),
 );
@@ -582,7 +582,7 @@ function receiveSnapshot(get: Getter, set: Setter, message: Extract<ServerMessag
   const watching = watchKey(view);
   const syncStarted = view.sync !== null && !before?.sync;
   if (syncStarted || (watching !== null && watching !== watchKey(before))) set(hostSheetOpen, false);
-  if (view.phase !== "locked" || view.sync === null) set(glowPickingSince, null);
+  if (view.phase !== "locked") set(glowPickingSince, null);
   set(snapshot, view);
   set(clockOffset, message.serverNow - get(clock).read());
   set(connection, "live");

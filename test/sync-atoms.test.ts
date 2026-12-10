@@ -239,8 +239,8 @@ describe("曲をまたいで同じ発光の ID が届く", () => {
       const sync = { offsetMs: 0, durationMs: 30_000, ended: false, glows };
 
       // Act
-      const first = cardGlowOf({ ...sync, startedAt: serverTime(0) }, "a-summer", 1000);
-      const next = cardGlowOf({ ...sync, startedAt: serverTime(60_000) }, "a-summer", 1000);
+      const first = cardGlowOf({ ...sync, startedAt: serverTime(0) }, "a-summer", 1000, "locked");
+      const next = cardGlowOf({ ...sync, startedAt: serverTime(60_000) }, "a-summer", 1000, "locked");
 
       // Assert
       expect(first?.id).not.toBe(next?.id);
@@ -384,6 +384,103 @@ describe("司会者の歌唱中の操作（S5）", () => {
     expect(picking).toBe(true);
     expect(alice.store.get(atoms.stage)).toBe("locked");
     expect(alice.store.get(atoms.glowPicking)).toBe(false);
+  });
+});
+
+describe("手動発光のワード選び（F27）", () => {
+  it("選んでいるあいだだけカードのタップで光らせ、送った返事を待つあいだはタップできない", covers("F27"), () => {
+    // Arrange
+    const { alice } = singingRoom();
+    const before = alice.store.get(atoms.glowTap);
+    alice.store.set(atoms.glowPicking, true);
+    const picking = alice.store.get(atoms.glowTap);
+
+    // Act
+    alice.store.set(atoms.requestAdmin, { kind: "manualGlow", wordId: "a-tears" });
+
+    // Assert
+    expect([before, picking]).toEqual([null, true]);
+    expect(alice.store.get(atoms.adminBusy)).toBe(true);
+    expect(alice.store.get(atoms.glowTap)).toBe(false);
+  });
+
+  it("司会者でない人は、選ぶ状態にできない", covers("F27"), () => {
+    // Arrange
+    const { room, join } = singingRoom();
+    const bob = join(room.bob);
+
+    // Act
+    bob.store.set(atoms.glowPicking, true);
+
+    // Assert
+    expect(bob.store.get(atoms.singing)).toBe(true);
+    expect(bob.store.get(atoms.glowPicking)).toBe(false);
+  });
+
+  it("開示のあとは選べず、やめると選ぶのをやめる", covers("F27"), () => {
+    // Arrange
+    const { alice, network, room } = singingRoom();
+    alice.store.set(atoms.glowPicking, true);
+    const picking = alice.store.get(atoms.glowPicking);
+
+    // Act
+    alice.store.set(atoms.glowPicking, false);
+    const stopped = alice.store.get(atoms.glowPicking);
+    network.go(room.alice, { kind: "reveal" });
+    alice.store.set(atoms.glowPicking, true);
+
+    // Assert
+    expect([picking, stopped]).toEqual([true, false]);
+    expect(alice.store.get(atoms.singing)).toBe(false);
+    expect(alice.store.get(atoms.glowPicking)).toBe(false);
+  });
+
+  it("選んでいるあいだに発光が届いても、選ぶのは続ける", covers("F27"), () => {
+    // Arrange
+    const { alice, pass } = singingRoom();
+    alice.store.set(atoms.glowPicking, true);
+
+    // Act: 「夏」の1回目が届く
+    pass(3000 - GLOW_LEAD_MS);
+
+    // Assert
+    expect(glowOf(alice, "a-summer")).not.toBeNull();
+    expect(alice.store.get(atoms.glowPicking)).toBe(true);
+  });
+});
+
+describe("歌唱のあとのデモ", () => {
+  it("開示のあとにデモを開いたら、練習の盤面には歌われた印を出さない", covers("F26"), () => {
+    // Arrange
+    const { alice, network, room, pass } = singingRoom();
+    pass(12_000);
+    network.go(room.alice, { kind: "reveal" });
+
+    // Act
+    network.go(room.alice, { kind: "demoStart" });
+
+    // Assert
+    expect(alice.store.get(atoms.stage)).toBe("practicing");
+    expect(glowOf(alice, "a-summer")).toBeNull();
+  });
+});
+
+describe("曲の位置の表示（S5）", () => {
+  it("発光が届かないあいだも、時計に合わせて秒を進める", covers("S5"), () => {
+    // Arrange: 1回目の出現（1秒に届く）と2回目（10秒に届く）のあいだを見る
+    const { alice, pass } = singingRoom();
+    const seen: (number | null)[] = [];
+    const stop = alice.store.sub(atoms.songSeconds, () => {
+      seen.push(alice.store.get(atoms.songSeconds));
+    });
+
+    // Act
+    pass(6000);
+    stop();
+
+    // Assert
+    expect(alice.store.get(atoms.songSeconds)).toBe(6);
+    expect(seen).toContain(5);
   });
 });
 

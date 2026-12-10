@@ -147,7 +147,12 @@ export function nextFinale(before: RoomView | null, view: RoomView, shown: boole
 type CardGlow = { id: string; count: number; delayMs: number };
 
 /** そのワードの最後の発光（ID に同期の時刻と局面を足す）、回数、光り始めるまでの差（ミリ秒）。 */
-export function cardGlowOf({ glows, startedAt }: SyncView, wordId: string, now: number, scene = ""): CardGlow | null {
+export function cardGlowOf(
+  { glows, startedAt }: SyncView,
+  wordId: string,
+  now: number,
+  scene: string,
+): CardGlow | null {
   const mine = glows.filter((glow) => glow.wordId === wordId);
   // 届いた順でなく時刻で選ぶ
   const last = mine.toSorted((a, b) => a.at - b.at).at(-1);
