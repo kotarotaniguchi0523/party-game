@@ -48,6 +48,11 @@ async function connect({ code, memberId, token }: Pass, query = "") {
   });
   socket.accept();
   let barriers = 0;
+  /** 次のメッセージが届いたら起こしてもらう。待つのはいつも1つだけ。 */
+  const arrival = async () =>
+    new Promise<void>((resolve) => {
+      wake = resolve;
+    });
   const client = {
     socket,
     closed,
@@ -61,11 +66,7 @@ async function connect({ code, memberId, token }: Pass, query = "") {
       for (;;) {
         const index = inbox.findIndex((message) => message.type === type);
         if (index !== -1) return inbox.splice(index, 1)[0] as Extract<ServerMessage, { type: T }>;
-        // 次のメッセージが届いたら起こしてもらう。待つのはいつも1つだけ
-        // oxlint-disable-next-line no-loop-func
-        await new Promise<void>((resolve) => {
-          wake = resolve;
-        });
+        await arrival();
       }
     },
     /**

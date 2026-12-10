@@ -1,4 +1,4 @@
-import { notFound, redirect } from "@tanstack/react-router";
+import { isNotFound, isRedirect, notFound, redirect } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
 import { createLogger } from "../src/server/log.server";
 import {
@@ -182,23 +182,28 @@ describe("サーバー関数の中の例外（loggingFailures）", () => {
   });
 
   it.for([
-    { name: "見つかりません（notFound）", make: () => notFound() },
-    { name: "移動（redirect）", make: () => redirect({ to: "/" }) },
-  ])("$name は流れの一部なので書かずに投げ直す", async ({ make }) => {
+    // 経路の notFound と redirect は Error でないものを投げて知らせる（Start の約束）。throw: true でそれ自身に投げさせる
+    { name: "見つかりません（notFound）", raise: () => notFound({ throw: true }), is: isNotFound },
+    { name: "移動（redirect）", raise: () => redirect({ to: "/", throw: true }), is: isRedirect },
+  ])("$name は流れの一部なので書かずに投げ直す", async ({ raise, is }) => {
     // Arrange
-    const control = make();
+    let control: unknown;
     let thrown: unknown;
 
     // Act
     const lines = await captureConsole(async () => {
       thrown = await loggingFailures(createLogger("info"), async () => {
-        // 経路の notFound と redirect は Error でないものを投げて知らせる（Start の約束）
-        // oxlint-disable-next-line typescript/only-throw-error
-        throw control;
+        try {
+          raise();
+        } catch (error) {
+          control = error;
+          throw error;
+        }
       }).catch((error: unknown) => error);
     });
 
     // Assert
+    expect(is(control)).toBe(true);
     expect(thrown).toBe(control);
     expect(lines).toEqual([]);
   });

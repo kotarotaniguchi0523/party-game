@@ -8,9 +8,6 @@ export const SITE_TITLE = "歌詞ワード・ベッティング";
 export const Route = createRootRoute({
   head: () => ({
     meta: [
-      // HTML の文字コードの名前。Node のエンコーディング名（utf8）の規則は当てはまらない
-      // oxlint-disable-next-line unicorn/text-encoding-identifier-case
-      { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { name: "theme-color", content: "#0d4a2c" },
       { title: SITE_TITLE },
@@ -29,6 +26,8 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
   return (
     <html lang="ja">
       <head>
+        {/* 文字コードは head のいちばん初め（先頭の 1024 バイトの中）に書く */}
+        <meta charSet="utf-8" />
         <HeadContent />
       </head>
       <body>

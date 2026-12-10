@@ -24,7 +24,6 @@ const fresh = (teamIds: readonly string[]) => ({ coins: coinsFor(teamIds, DEMO_C
 /** 練習の層。本番の機械とは別に持ち、終わったら捨てる。時間制限はない。開示の結果は端末が賭けと練習の曲から出す。 */
 export const demoMachine = createMachine({
   id: "demo",
-  // 保存する形が変わったら上げる。違う版の保存は戻さない。
   // 2: 台帳に取り消しの記録（undone）を足した
   version: "2",
   schemas: {

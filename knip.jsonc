@@ -10,6 +10,12 @@
     "test/worker/entry.ts",
     // 手で流す道具（node scripts/resolve-stack.ts。CI の成果物の source map で、端末の知らせのスタックを元のファイルに戻す）
     "scripts/resolve-stack.ts",
+    // エージェント（Claude Code）のフックが流すスクリプト（.claude/settings.json）
+    "scripts/agent-guard.ts",
+    // Git のフック（.vite-hooks/commit-msg と pre-push）が流す、lint の守りの確かめ
+    "scripts/check-lint-guard.ts",
+    // 鍵（test/locks）に書く今の値を手で出す道具（node scripts/print-locks.ts <名前>）
+    "scripts/print-locks.ts",
   ],
   // Node だけの Vitest の設定（vitest.oracle.config.ts）。抜けの検査（package.json の gaps: oracle-gaps --config）と
   // mutator（mutator.config.json の vitestConfig）が読む。どちらの引数も knip が読めないので、Vitest のプラグインに

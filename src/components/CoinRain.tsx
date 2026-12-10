@@ -4,7 +4,7 @@ import type { WinTier } from "../client/atoms";
 import { centerOf } from "../client/dom";
 import { bindEffect, runEffect } from "../client/effects/runner";
 import { playClink, playCoin, playJingle } from "../client/effects/sound";
-import { useReducedMotion } from "./motion";
+import { useReducedMotion } from "../client/hooks";
 import { formatCoins } from "./team";
 
 /** 段階ごとのジャラジャラの長さ（秒）と、1秒あたりのコインの音の数。噴き出して積もるあいだ鳴らす。 */

@@ -9,6 +9,7 @@
  */
 import { TUTORIAL_SEEN_KEY, TUTORIAL_STEPS } from "../../src/client/tutorial";
 import { expect, test } from "../fixtures";
+import { inOrder } from "../in-order";
 import { tutorialOf } from "../pages/tutorial";
 
 const STEPS = TUTORIAL_STEPS.length;
@@ -84,13 +85,14 @@ test.describe("初めての訪問", () => {
     await tutorial.dialog.waitFor();
 
     // Act: 次へを押すたびに1コマ進み、最後のコマでは「はじめる」に変わる
-    for (let step = 2; step <= STEPS; step++) {
-      // 1回ずつ押して、進んだのを見てから次を押す
-      // oxlint-disable-next-line eslint/no-await-in-loop
-      await tutorial.next.click();
-      // oxlint-disable-next-line eslint/no-await-in-loop
-      await expect(tutorial.count).toHaveText(`${step} / ${STEPS}`);
-    }
+    // 1回ずつ押して、進んだのを見てから次を押す
+    await inOrder(
+      Array.from({ length: STEPS - 1 }, (_, i) => i + 2),
+      async (step) => {
+        await tutorial.next.click();
+        await expect(tutorial.count).toHaveText(`${step} / ${STEPS}`);
+      },
+    );
     await tutorial.start.click();
 
     // Assert

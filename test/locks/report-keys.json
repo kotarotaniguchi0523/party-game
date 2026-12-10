@@ -1,0 +1,18 @@
+[
+  "reports",
+  "reports[].kind",
+  "reports[].message",
+  "reports[].stack",
+  "reports[].path",
+  "reports[].detail",
+  "reports[].detail.code",
+  "reports[].detail.tries",
+  "reports[].detail.ms",
+  "reports[].detail.recovered",
+  "reports[].detail.effect",
+  "reports[].detail.stage",
+  "reports[].detail.phase",
+  "reports[].detail.tag",
+  "reports[].build",
+  "reports[].count"
+]

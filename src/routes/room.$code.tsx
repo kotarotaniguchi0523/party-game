@@ -2,7 +2,7 @@ import { createFileRoute, notFound, useRouter } from "@tanstack/react-router";
 import type { ErrorComponentProps } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { clearPass, loadPass, savePass } from "../client/pass";
-import { useReportedError } from "../client/reporter";
+import { useReportedError } from "../client/hooks";
 import { parseRoomParams, RoomSearchSchema } from "../client/room-url";
 import { HomeLink, JoinForm, Retry, Stop } from "../components/JoinForm";
 import { Room } from "../components/Room";

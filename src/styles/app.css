@@ -430,6 +430,10 @@ button {
   padding: calc(28px + env(safe-area-inset-top)) 18px calc(28px + env(safe-area-inset-bottom));
 }
 
+.page-form {
+  display: contents;
+}
+
 /*
  * 金の額縁に入れた舞台。紫と青の照明の筋、上の角に引いた幕、シャンデリアの下に紋章と題字。
  * 飾り（幕、シャンデリア、金貨の山）は文字の後ろに敷く（isolation の中の z-index: -1）

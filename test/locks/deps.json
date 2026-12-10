@@ -1,0 +1,126 @@
+{
+  "@cloudflare/vite-plugin": {
+    "reason": "既存（このPRの時点）",
+    "decidedAt": "2026-12-10"
+  },
+  "@cloudflare/vitest-plugin": {
+    "reason": "既存（このPRの時点）",
+    "decidedAt": "2026-12-10"
+  },
+  "@mizchi/mutator": {
+    "reason": "既存（このPRの時点）",
+    "decidedAt": "2026-12-10"
+  },
+  "@playwright/test": {
+    "reason": "既存（このPRの時点）",
+    "decidedAt": "2026-12-10"
+  },
+  "@tanstack/eslint-plugin-router": {
+    "reason": "既存（このPRの時点）",
+    "decidedAt": "2026-12-10"
+  },
+  "@tanstack/oracles": {
+    "reason": "既存（このPRの時点）",
+    "decidedAt": "2026-12-10"
+  },
+  "@tanstack/react-router": {
+    "reason": "既存（このPRの時点）",
+    "decidedAt": "2026-12-10"
+  },
+  "@tanstack/react-start": {
+    "reason": "既存（このPRの時点）",
+    "decidedAt": "2026-12-10"
+  },
+  "@types/node": {
+    "reason": "既存（このPRの時点）",
+    "decidedAt": "2026-12-10"
+  },
+  "@types/react": {
+    "reason": "既存（このPRの時点）",
+    "decidedAt": "2026-12-10"
+  },
+  "@types/react-dom": {
+    "reason": "既存（このPRの時点）",
+    "decidedAt": "2026-12-10"
+  },
+  "@vitejs/plugin-react": {
+    "reason": "既存（このPRの時点）",
+    "decidedAt": "2026-12-10"
+  },
+  "@xstate/test": {
+    "reason": "既存（このPRの時点）",
+    "decidedAt": "2026-12-10"
+  },
+  "cf": {
+    "reason": "既存（このPRの時点）",
+    "decidedAt": "2026-12-10"
+  },
+  "fast-check": {
+    "reason": "既存（このPRの時点）",
+    "decidedAt": "2026-12-10"
+  },
+  "jotai": {
+    "reason": "既存（このPRの時点）",
+    "decidedAt": "2026-12-10"
+  },
+  "jotai-family": {
+    "reason": "既存（このPRの時点）",
+    "decidedAt": "2026-12-10"
+  },
+  "knip": {
+    "reason": "既存（このPRの時点）",
+    "decidedAt": "2026-12-10"
+  },
+  "partyserver": {
+    "reason": "既存（このPRの時点）",
+    "decidedAt": "2026-12-10"
+  },
+  "partysocket": {
+    "reason": "既存（このPRの時点）",
+    "decidedAt": "2026-12-10"
+  },
+  "pixi.js": {
+    "reason": "既存（このPRの時点）",
+    "decidedAt": "2026-12-10"
+  },
+  "react": {
+    "reason": "既存（このPRの時点）",
+    "decidedAt": "2026-12-10"
+  },
+  "react-aria-components": {
+    "reason": "既存（このPRの時点）",
+    "decidedAt": "2026-12-10"
+  },
+  "react-doctor": {
+    "reason": "既存（このPRの時点）",
+    "decidedAt": "2026-12-10"
+  },
+  "react-dom": {
+    "reason": "既存（このPRの時点）",
+    "decidedAt": "2026-12-10"
+  },
+  "typescript": {
+    "reason": "既存（このPRの時点）",
+    "decidedAt": "2026-12-10"
+  },
+  "valibot": {
+    "reason": "既存（このPRの時点）",
+    "decidedAt": "2026-12-10"
+  },
+  "vite": {
+    "reason": "既存（このPRの時点）",
+    "decidedAt": "2026-12-10"
+  },
+  "vite-plus": {
+    "reason": "既存（このPRの時点）",
+    "decidedAt": "2026-12-10"
+  },
+  "vitest": {
+    "reason": "既存（このPRの時点）",
+    "decidedAt": "2026-12-10"
+  },
+  "xstate": {
+    "reason": "既存（このPRの時点）",
+    "decidedAt": "2026-12-10"
+  }
+}

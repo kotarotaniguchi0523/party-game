@@ -28,9 +28,6 @@ startTransition(() => {
     {
       onCaughtError: (error) => {
         tell(reactProblem("caught", error));
-        // React の既定と同じく、境界が受けた例外もコンソールに出す（画面は経路の画面になり、開発中に元の例外を読めるように）
-        // oxlint-disable-next-line eslint/no-console
-        console.error(error);
       },
       onUncaughtError: (error) => {
         tell(reactProblem("uncaught", error));

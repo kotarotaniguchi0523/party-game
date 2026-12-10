@@ -57,10 +57,7 @@ export function runEffect(
     report({ kind: "effect", error, detail: { effect: name, stage } });
     end();
   };
-  const failLoad = (error: unknown) => fail("load", error);
-  // 読み込みに失敗したときだけ failLoad を呼ぶ。catch にすると、再生の後片付けで投げたものまで受けてしまう
-  // oxlint-disable-next-line promise/prefer-catch
-  load().then((loaded) => {
+  const begin = (loaded: Scene) => {
     // 用意しているあいだに早送りか片付けがあった
     if (state !== "loading") {
       loaded.destroy();
@@ -78,7 +75,18 @@ export function runEffect(
     } catch (error) {
       fail("play", error);
     }
-  }, failLoad);
+  };
+  // 読み込みの失敗だけを "load" として知らせる（再生で投げたものは begin の中で "play" として受ける）
+  void (async () => {
+    let loaded: Scene;
+    try {
+      loaded = await load();
+    } catch (error) {
+      fail("load", error);
+      return;
+    }
+    begin(loaded);
+  })();
   return {
     get state() {
       return state;

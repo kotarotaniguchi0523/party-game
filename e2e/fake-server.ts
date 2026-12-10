@@ -6,6 +6,7 @@
 import type { Page } from "@playwright/test";
 import type { Dataset } from "../src/shared/dataset";
 import { settleRound } from "../src/shared/payout";
+import { serverTime } from "../src/shared/protocol";
 import type { Bet, Member, Pass, RoomView, ServerMessage, Team } from "../src/shared/protocol";
 
 export const CODE = "1234";
@@ -119,7 +120,7 @@ export function viewOf(teamCount: number, phase: "lobby" | "betting" | "locked" 
   if (phase === "betting") {
     const left = teams.map((team) => ({ ...team, coins: team.coins - stakeOf(bets, team.id) }));
     // 締切は撮り終えるまで来ない先にする（残り時間の表示は撮るときに隠す）
-    return { ...base, ...round, teams: left, bets, deadline: Date.now() + 10 * 60_000 };
+    return { ...base, ...round, teams: left, bets, deadline: serverTime(Date.now() + 10 * 60_000) };
   }
   if (phase === "locked") {
     const left = teams.map((team) => ({ ...team, coins: team.coins - stakeOf(bets, team.id) }));
@@ -162,18 +163,18 @@ export async function serveRoom(page: Page, view: RoomView): Promise<FakeRoom> {
       const sent = JSON.parse(String(message)) as { type?: string };
       if (sent.type === "host.claim" || sent.type === "host.release") {
         current = { ...current, hostId: sent.type === "host.claim" ? PASS.memberId : null };
-        send({ type: "room.snapshot", serverNow: Date.now(), view: current });
+        send({ type: "room.snapshot", serverNow: serverTime(Date.now()), view: current });
       }
     });
     send({ type: "room.data", datasets: [DATASET] });
     // つなぎ直したときも、司会者や送り直した局面を保つ
-    send({ type: "room.snapshot", serverNow: Date.now(), view: current });
+    send({ type: "room.snapshot", serverNow: serverTime(Date.now()), view: current });
     connected.resolve(send);
   });
   return {
     push: async (next: RoomView) => {
       current = next;
-      (await connected.promise)({ type: "room.snapshot", serverNow: Date.now(), view: next });
+      (await connected.promise)({ type: "room.snapshot", serverNow: serverTime(Date.now()), view: next });
     },
   };
 }

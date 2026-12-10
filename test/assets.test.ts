@@ -4,6 +4,9 @@ import { describe, expect, it } from "vite-plus/test";
 import { CHIP_SHAPE, chipHeight, DENOMS } from "../src/client/chip-layout";
 import { COIN_VIEW } from "../src/client/coin-layout";
 
+/** 14 ビットで表せる数の個数。 */
+const BITS_14 = 2 ** 14;
+
 /** WebP の幅と高さ（VP8X、VP8L、VP8 の見出しから）。 */
 function webpSize(file: string) {
   const bytes = readFileSync(file);
@@ -11,13 +14,11 @@ function webpSize(file: string) {
   if (chunk === "VP8X") return { width: 1 + bytes.readUIntLE(24, 3), height: 1 + bytes.readUIntLE(27, 3) };
   if (chunk === "VP8L") {
     const bits = bytes.readUInt32LE(21);
-    // 見出しの幅と高さは 14 ビットずつ詰めてあり、ビット演算で取り出す（WebP の決まり）
-    // oxlint-disable-next-line eslint/no-bitwise
-    return { width: 1 + (bits & 0x3f_ff), height: 1 + ((bits >> 14) & 0x3f_ff) };
+    // 見出しの幅と高さは 14 ビットずつ詰めてある（WebP の決まり）
+    return { width: 1 + (bits % BITS_14), height: 1 + (Math.floor(bits / BITS_14) % BITS_14) };
   }
   // 上の2ビットは拡大の印なので、下の 14 ビットだけを読む
-  // oxlint-disable-next-line eslint/no-bitwise
-  return { width: bytes.readUInt16LE(26) & 0x3f_ff, height: bytes.readUInt16LE(28) & 0x3f_ff };
+  return { width: bytes.readUInt16LE(26) % BITS_14, height: bytes.readUInt16LE(28) % BITS_14 };
 }
 
 /** 斜めのチップの絵は幅 96px。高さは縁の厚みで決まる（chip-layout.ts の CHIP_SHAPE）。 */

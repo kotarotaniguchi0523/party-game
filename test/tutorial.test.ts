@@ -20,7 +20,7 @@ import {
 } from "../src/client/tutorial";
 import type { Playback, PlaybackAction, TutorialProps } from "../src/client/tutorial";
 import type { ComponentType } from "react";
-import { FakeStorage, withLocalStorage } from "./fakes";
+import { FakeHomePage, FakePreloader, FakeStorage, withLocalStorage } from "./fakes";
 
 const LAST = TUTORIAL_STEPS.length - 1;
 const msOf = (step: number) => TUTORIAL_STEPS[step]!.ms;
@@ -872,5 +872,171 @@ describe("遊び方のアニメの部品の読み込み", () => {
     // Assert
     expect(opened).toBe(true);
     expect(replay).toBe(false);
+  });
+});
+
+/** 初めての端末のトップを、`page` のページで開く（動き出して読み始める）。 */
+function openTopOn(page: FakeHomePage): ReturnType<typeof createStore> {
+  const storage = new FakeStorage();
+  const store = createStore();
+  store.set(atoms.homePage, page);
+  withLocalStorage(storage, () =>
+    store.sub(atoms.tutorialSeen, () => {
+      // トップ
+    }),
+  );
+  return store;
+}
+
+describe("動き出す前に触ったトップ", () => {
+  it("部屋番号を打っていたら、初めての端末でも自動で開かない", () => {
+    // Act
+    const store = openTopOn(new FakeHomePage({ field: "04" }));
+
+    // Assert
+    expect(store.get(atoms.tutorialOpen)).toBe(false);
+  });
+
+  it("入力欄などに入力の的があったら、初めての端末でも自動で開かない", () => {
+    // Act
+    const store = openTopOn(new FakeHomePage({ focused: true }));
+
+    // Assert
+    expect(store.get(atoms.tutorialOpen)).toBe(false);
+  });
+
+  it("数字でない字だけを打っていたら、欄を先にそろえて字が消えても自動で開かない", () => {
+    // Arrange
+    const page = new FakeHomePage({ field: "abc" });
+    const store = createStore();
+    store.set(atoms.homePage, page);
+    store.sub(atoms.homeCode, () => {
+      // 部屋番号の欄が、遊び方のアニメより先に読み始める
+    });
+
+    // Act
+    withLocalStorage(new FakeStorage(), () =>
+      store.sub(atoms.tutorialSeen, () => {
+        // トップ
+      }),
+    );
+
+    // Assert
+    expect(page.field).toBe("");
+    expect(store.get(atoms.tutorialOpen)).toBe(false);
+  });
+
+  it("何も打っていなければ、欄が先に読み始めても、初めての端末では自動で開く", () => {
+    // Arrange
+    const store = createStore();
+    store.set(atoms.homePage, new FakeHomePage());
+    store.sub(atoms.homeCode, () => {
+      // 部屋番号の欄が、遊び方のアニメより先に読み始める
+    });
+
+    // Act
+    withLocalStorage(new FakeStorage(), () =>
+      store.sub(atoms.tutorialSeen, () => {
+        // トップ
+      }),
+    );
+
+    // Assert
+    expect(store.get(atoms.tutorialOpen)).toBe(true);
+  });
+
+  it("何も触っていなければ、初めての端末では自動で開く", () => {
+    // Act
+    const store = openTopOn(new FakeHomePage());
+
+    // Assert
+    expect(store.get(atoms.tutorialOpen)).toBe(true);
+  });
+});
+
+describe("トップの部屋番号の欄", () => {
+  it("トップを開く前は空", () => {
+    // Act
+    const code = createStore().get(atoms.homeCode);
+
+    // Assert
+    expect(code).toBe("");
+  });
+
+  it("動き出す前に欄に打った番号を拾い、数字でない文字を落として欄もそろえる", () => {
+    // Arrange
+    const page = new FakeHomePage({ field: "０4a21" });
+    const store = createStore();
+    store.set(atoms.homePage, page);
+
+    // Act
+    store.sub(atoms.homeCode, () => {
+      // トップ
+    });
+
+    // Assert
+    expect(store.get(atoms.homeCode)).toBe("0421");
+    expect(page.field).toBe("0421");
+  });
+
+  it("トップを離れたら空に戻す", () => {
+    // Arrange
+    const page = new FakeHomePage();
+    const store = createStore();
+    store.set(atoms.homePage, page);
+    const leave = store.sub(atoms.homeCode, () => {
+      // トップ
+    });
+    store.set(atoms.homeCode, "0421");
+    page.field = "0421";
+
+    // Act
+    leave();
+
+    // Assert
+    expect(store.get(atoms.homeCode)).toBe("");
+  });
+
+  it("動き出す前に4桁打っていたら、読み始めたときにそのルームを先にのぞく", () => {
+    // Arrange
+    const preloader = new FakePreloader();
+    const store = createStore();
+    store.set(atoms.homePage, new FakeHomePage({ field: "0421" }));
+    store.set(atoms.roomPreloader, preloader);
+
+    // Act
+    store.sub(atoms.homeCode, () => {
+      // トップ
+    });
+
+    // Assert
+    expect(preloader.codes).toEqual(["0421"]);
+  });
+
+  it("4桁そろうたびにそのルームを先にのぞき、同じ番号のままなら のぞき直さない", () => {
+    // Arrange
+    const preloader = new FakePreloader();
+    const store = createStore();
+    store.set(atoms.roomPreloader, preloader);
+
+    // Act
+    for (const input of ["042", "0421", "0421x", "042", "0422"]) store.set(atoms.homeCode, input);
+
+    // Assert
+    expect(preloader.codes).toEqual(["0421", "0422"]);
+  });
+
+  it("4桁そろったら、先にのぞく部屋番号を返す", () => {
+    // Arrange
+    const store = createStore();
+
+    // Act
+    const early = store.set(atoms.homeCode, "042");
+    const full = store.set(atoms.homeCode, "0421");
+
+    // Assert
+    expect(early).toBeNull();
+    expect(full).toBe("0421");
+    expect(store.get(atoms.homeCode)).toBe("0421");
   });
 });

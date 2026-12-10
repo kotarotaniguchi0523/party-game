@@ -1,13 +1,23 @@
 /**
- * トップの遊び方のアニメの atom（開くか、見た印、部品の読み込み）。Jotai の既定の store に置く。
+ * トップの atom（遊び方のアニメを開くか、見た印、部品の読み込みと、部屋番号の欄）。Jotai の既定の store に置く。
  * ルームの atom（atoms.ts）とは分け、トップがルームの atom を読み込まないようにする。アニメの中の再生は
- * tutorial-playback-atoms.ts（アニメを開くたびに作る store）。使う側は `import * as atoms from "…/tutorial-atoms"` で読む。
+ * tutorial-playback-atoms.ts（アニメを開くたびに作る store）。
  */
 import type { ComponentType } from "react";
 import { atom } from "jotai/vanilla";
 import { atomWithLazy, atomWithStorage, unwrap } from "jotai/vanilla/utils";
 import { TUTORIAL_SEEN_KEY, tutorialSeenStorage } from "./tutorial";
 import type { TutorialProps } from "./tutorial";
+import { HOME_CODE_FIELD, typeRoomCode } from "./room-url";
+import type { RoomCode } from "./room-url";
+import { showField, touchedBeforeStart } from "./dom";
+
+/** トップのページ（本物は dom.ts）。 */
+export type HomePage = { touched: () => { typed: string; focused: boolean }; showCode: (code: string) => void };
+export const homePage = atom<HomePage>({
+  touched: () => touchedBeforeStart(HOME_CODE_FIELD),
+  showCode: (code) => showField(HOME_CODE_FIELD, code),
+});
 
 /**
  * 前の読み込みまでに見た（閉じた）印。読むまで（事前生成した HTML と、動き出した最初の描画）は見たことにして、自動で開かない。
@@ -20,8 +30,17 @@ const tutorialStored = atomWithStorage(TUTORIAL_SEEN_KEY, true, tutorialSeenStor
  * 端末で閉じたことはこちらで覚える）。
  */
 const tutorialHeld = atom(false);
+/** tutorialHeld。動き出す前にトップを触っていたら、読み始めたときに触ったことにする。 */
+const tutorialHeldAtStart = atom(
+  (get) => get(tutorialHeld),
+  (get, set) => {
+    const { typed, focused } = get(homePage).touched();
+    if (typed !== "" || focused) set(tutorialHeld, true);
+  },
+);
+tutorialHeldAtStart.onMount = (start) => start();
 /** 見た（閉じた）ことがあるか、この画面では自動で開かないと決めた。 */
-export const tutorialSeen = atom((get) => get(tutorialStored) || get(tutorialHeld));
+export const tutorialSeen = atom((get) => get(tutorialStored) || get(tutorialHeldAtStart));
 /** トップを触った。この画面のあいだは、遊び方のアニメを自動で開かない（印は置かない）。 */
 export const holdTutorial = atom(null, (_get, set) => set(tutorialHeld, true));
 /** 遊び方の「アニメで見る」で開いた（開いたときから音を鳴らす）。トップを離れたら下ろす（戻っても開き直さない）。 */
@@ -91,3 +110,41 @@ export const closeTutorial = atom(null, (_get, set) => {
   set(tutorialHeld, true);
   set(tutorialReplay, false);
 });
+
+/** ルームを先にのぞく。 */
+export const roomPreloader = atom<{ preload: (code: RoomCode) => void } | null>(null);
+/** トップの部屋番号の欄の値（数字だけ、4桁まで）。 */
+const homeCodeValue = atom("");
+/** homeCodeValue。動き出す前に欄に打った番号を、読み始めたときに拾って欄もそろえ、離れたら空に戻す。 */
+const homeCodeShown = atom(
+  (get) => get(homeCodeValue),
+  (get, set, at: "start" | "leave") => {
+    if (at === "leave") {
+      set(homeCodeValue, "");
+      return;
+    }
+    const page = get(homePage);
+    const { typed } = page.touched();
+    if (typed !== "") set(tutorialHeld, true);
+    const { value, preload } = typeRoomCode(get(homeCodeValue), typed);
+    set(homeCodeValue, value);
+    page.showCode(value);
+    if (preload !== null) get(roomPreloader)?.preload(preload);
+  },
+);
+homeCodeShown.onMount = (at) => {
+  at("start");
+  return () => at("leave");
+};
+/**
+ * トップの部屋番号の欄。書くと打った文字を欄の値にし（room-url.ts の typeRoomCode）、4桁そろったらのぞいて番号を返す。
+ */
+export const homeCode = atom(
+  (get) => get(homeCodeShown),
+  (get, set, input: string): RoomCode | null => {
+    const { value, preload } = typeRoomCode(get(homeCodeValue), input);
+    set(homeCodeValue, value);
+    if (preload !== null) get(roomPreloader)?.preload(preload);
+    return preload;
+  },
+);

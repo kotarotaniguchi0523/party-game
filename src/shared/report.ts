@@ -60,12 +60,43 @@ const DetailSchema = v.strictObject({
 });
 export type ReportDetail = v.InferOutput<typeof DetailSchema>;
 
+/**
+ * 知らせに載せる道のり（クエリとハッシュを落としたパス）。reportPath でだけ作れる。
+ * [report/privacy] 道のりでない文字（URL そのもの、location.href）を載せると型が合わない。なぜ: クエリやハッシュに部屋の合言葉や人の名前が入り、
+ * 知らせのログに残る。代わりに: reportPath(url) を通す（例: src/client/report.ts の toReport）。
+ */
+declare const reportPathMark: unique symbol;
+type Marked = string & { readonly [reportPathMark]: true };
+const isPath = (text: string): boolean => text.startsWith("/") && !text.includes("?") && !text.includes("#");
+const ReportPathSchema = v.pipe(
+  v.string(),
+  v.maxLength(PATH_MAX),
+  v.check(isPath),
+  v.transform((path) => path as Marked),
+);
+export type ReportPath = v.InferOutput<typeof ReportPathSchema>;
+
+/** URL ならそのパス。読めなければそのまま。 */
+function withoutOrigin(url: string): string {
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return url;
+  }
+}
+
+/** URL かパスから、オリジン、クエリ、ハッシュを落とした道のりを作る（長すぎれば切る。道のりにならなければ "/"）。 */
+export function reportPath(url: string): ReportPath {
+  const path = withoutOrigin(url).split("?")[0]!.split("#")[0]!.slice(0, PATH_MAX);
+  const parsed = v.safeParse(ReportPathSchema, path);
+  return parsed.success ? parsed.output : v.parse(ReportPathSchema, "/");
+}
+
 const ClientReportSchema = v.strictObject({
   kind: v.picklist(REPORT_KINDS),
   message: v.pipe(v.string(), v.maxLength(MESSAGE_MAX)),
   stack: v.optional(v.pipe(v.string(), v.maxLength(STACK_MAX))),
-  // パスだけ（クエリとハッシュは送らない）
-  path: v.pipe(v.string(), v.maxLength(PATH_MAX), v.regex(/^\/[^?#]*$/u)),
+  path: ReportPathSchema,
   detail: v.optional(DetailSchema),
   // 端末のビルドの ID（ビルドのときに埋める。Worker のバージョンとは別に数える）
   build: v.optional(v.pipe(v.string(), v.maxLength(BUILD_MAX), v.regex(/^[\w.-]+$/u))),
@@ -80,7 +111,7 @@ export const ClientReportsSchema = v.strictObject({
 });
 
 /**
- * 文から、ログに残してはいけないものを消す。URL のクエリとハッシュ（WebSocket の URL には参加証が載る）、`token=` の値、
+ * 文から、ログに残さないものを消す。URL のクエリとハッシュ（WebSocket の URL には参加証が載る）、`token=` の値、
  * UUID の形の文字（参加証とメンバーの ID）。
  */
 export function scrubText(text: string): string {

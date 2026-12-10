@@ -1,10 +1,10 @@
-import { Provider, useAtomValue } from "jotai/react";
-import { useEffect, useEffectEvent, useState, ViewTransition } from "react";
+import { useAtomValue } from "jotai/react";
+import { useEffect, useEffectEvent, ViewTransition } from "react";
 import type { ComponentType, JSX } from "react";
 import { Button } from "react-aria-components";
 import * as atoms from "../client/atoms";
-import { unlockAudio } from "../client/effects/sound";
 import { openRoom } from "../client/session";
+import { releaseRoomStore, retainRoomStore, RoomStore, roomStoreFor } from "../client/room-store";
 import type { Pass } from "../shared/protocol";
 import { Board } from "./Board";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -15,34 +15,29 @@ import { Notice } from "./Notice";
 import { RoundResult } from "./RoundResult";
 import { TopBar } from "./TopBar";
 
-type Store = ReturnType<typeof openRoom>["store"];
-
 /**
  * 参加証でルームにつなぎ、このルーム用の store を配る。断られたら `onRefused` で参加の画面に戻す。
  * `perf` は URL の `?perf=1`（経路の search）で、計測の表示を出す。
  */
 export function Room({ pass, perf, onRefused }: { pass: Pass; perf: boolean; onRefused: () => void }): JSX.Element {
-  const [store, setStore] = useState<Store | null>(null);
+  // ルームの store は参加証ごとに作る（つなぐ前は「つないでいます」を出す）。経路は参加証ごとにこの部品を作り直す（key）
+  const { code, memberId, token } = pass;
+  const store = roomStoreFor(pass);
   // 親が描き直しても、つなぎ直さない
   const refused = useEffectEvent(onRefused);
   useEffect(() => {
-    const room = openRoom(pass);
-    const unsubscribe = room.store.sub(atoms.connection, () => {
-      if (room.store.get(atoms.connection) === "refused") refused();
+    // つなぐ（WebSocket を開く）のは描画の外でしかできない。届いたものは store に入る
+    retainRoomStore(store);
+    const close = openRoom({ code, memberId, token }, store);
+    const unsubscribe = store.sub(atoms.connection, () => {
+      if (store.get(atoms.connection) === "refused") refused();
     });
-    // つなぐ（WebSocket を開く）のは描画の外でしかできない。開いたルームの store を、開いたあとで描画に渡す
-    // oxlint-disable-next-line react/set-state-in-effect
-    setStore(room.store);
-    // 再読み込みで参加ボタンを通らなかった端末も、タップで音を出せるようにする。
-    // 画面のロックやほかのアプリから戻ると音が止まる（iPhone は interrupted）ので、一度きりにせずタップのたびに確かめる。
-    // タッチの pointerdown は「ユーザーの操作」に数えられないので、click で受ける
-    addEventListener("click", unlockAudio);
     return () => {
       unsubscribe();
-      room.close();
-      removeEventListener("click", unlockAudio);
+      close();
+      releaseRoomStore(store);
     };
-  }, [pass]);
+  }, [code, memberId, token, store]);
   // ?perf=1 のときだけ、計測の表示を読み込む
   useEffect(() => {
     if (!perf) return;
@@ -57,11 +52,10 @@ export function Room({ pass, perf, onRefused }: { pass: Pass; perf: boolean; onR
       stop?.();
     };
   }, [perf]);
-  if (!store) return <Connecting />;
   return (
-    <Provider store={store}>
+    <RoomStore store={store}>
       <Game />
-    </Provider>
+    </RoomStore>
   );
 }
 
@@ -87,7 +81,7 @@ const SCREENS: Record<atoms.Screen, ComponentType> = {
   final: FinalResult,
 };
 
-/** 局面から画面を決める（設計の 6.6）。上の帯と知らせはどの画面にも出す。 */
+/** 局面から画面を決める。上の帯と知らせはどの画面にも出す。 */
 function Game() {
   const screen = useAtomValue(atoms.screen);
   const connection = useAtomValue(atoms.connection);

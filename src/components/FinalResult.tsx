@@ -1,5 +1,5 @@
-import { useAtomValue } from "jotai/react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useAtom, useAtomValue } from "jotai/react";
+import { useEffect, useEffectEvent, useRef } from "react";
 import type { JSX } from "react";
 import * as atoms from "../client/atoms";
 import { centerOf } from "../client/dom";
@@ -9,7 +9,7 @@ import { playFanfare } from "../client/effects/sound";
 import { length } from "../client/tokens";
 import { CoinHoard } from "./CoinHoard";
 import { CoinSpill } from "./CoinSpill";
-import { useReducedMotion } from "./motion";
+import { useReducedMotion } from "../client/hooks";
 import { Sparkles, StageDressing } from "./Dressing";
 import { RankingTable } from "./RankingTable";
 import { formatCoins, formatDelta, teamStyle } from "./team";
@@ -27,7 +27,7 @@ export function FinalResult(): JSX.Element {
   const mine = myStanding ?? winners[0];
   const level = mine ? Math.max(1, HOARD_MAX + 1 - mine.rank) : 1;
   // 紙吹雪が終わったら払い出す
-  const [celebrated, setCelebrated] = useState(false);
+  const [celebrated, setCelebrated] = useAtom(atoms.finaleSettled);
   return (
     <>
       <main className="screen final">

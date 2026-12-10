@@ -6,7 +6,7 @@
   "scripts": {
     "prepare": "vp config --no-agent",
     "build": "cf build",
-    "deploy": "cf deploy",
+    "deploy": "node scripts/deploy-guard.ts && cf deploy",
     "build:staging": "vp build --mode staging",
     "deploy:staging": "vp build --mode staging && cf deploy --prebuilt --mode staging",
     "tail": "cf observability tail --worker party-game",
@@ -22,6 +22,8 @@
     "vrt": "playwright test -c e2e/playwright.config.ts e2e/vrt/",
     "render-assets": "node scripts/render-assets.mjs",
     "knip": "knip",
+    "lint-lock": "node scripts/lint-lock.ts",
+    "requirements-note": "node scripts/check-requirements-note.ts",
     "test:mutation": "mutator --since main",
     "test:mutation:all": "mutator",
     "gaps": "oracle-gaps --package . --config vitest.oracle.config.ts --source src/server/room/domain/ledger.ts,src/server/room/domain/room.ts,src/server/room/workflow/events.ts,src/server/room/workflow/room-machine.ts,src/server/room/workflow/demo-machine.ts,src/server/room/workflow/drive.ts,src/server/room/usecase/commands.ts,src/server/room/usecase/view.ts,src/server/room/usecase/saved.ts,src/server/room/service/room-core.ts,src/server/room/service/stored.ts,src/client/chip-layout.ts,src/client/coin-layout.ts,src/client/spill-layout.ts,src/client/tutorial.ts,src/client/tutorial-atoms.ts,src/shared/rules.ts"

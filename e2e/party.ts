@@ -1,4 +1,5 @@
 import type { Browser, BrowserContext } from "@playwright/test";
+import { inOrder } from "./in-order";
 import { Line } from "./line";
 import type { Choice } from "./pages/new-room-page";
 import { Phone } from "./pages/phone";
@@ -31,9 +32,7 @@ export class Party {
   private async createRoom(choices: Choice[] = []): Promise<Host> {
     const host = await this.phone();
     await host.newRoom.open();
-    // 画面の操作は1つずつ順に行う（並べて押すと、どちらが効くか決まらない）
-    // oxlint-disable-next-line eslint/no-await-in-loop
-    for (const choice of choices) await host.newRoom.choose(choice);
+    await inOrder(choices, async (choice) => host.newRoom.choose(choice));
     const code = await host.newRoom.createRoom();
     return { code, host };
   }

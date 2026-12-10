@@ -1,10 +1,10 @@
 /**
- * ゲーム設定の札のうち、選ばれている札を読む（src/components/chosen-settings.ts）。動き出す前に押した札を、/new が動き出したときに拾う。
+ * ゲーム設定の札のうち、選ばれている札を読む（src/client/chosen-settings.ts）。動き出す前に押した札を、/new が動き出したときに拾う。
  * ページの代わりに、選ばれている札（name と値）だけを持つ偽物を渡す。
  */
 import { describe, expect, it } from "vite-plus/test";
-import { chosenIn } from "../src/components/chosen-settings";
-import type { Root } from "../src/components/chosen-settings";
+import { chosenIn, chosenInForm } from "../src/client/chosen-settings";
+import type { Root } from "../src/client/chosen-settings";
 import { DEFAULT_SETTINGS } from "../src/shared/rules";
 import type { Settings } from "../src/shared/rules";
 
@@ -64,5 +64,33 @@ describe("動き出す前に押した設定の札", () => {
 
     // Assert
     expect(settings).toEqual({ ...DEFAULT_SETTINGS, ...change });
+  });
+});
+
+describe("ルームを作るときに送った設定のフォーム", () => {
+  it("フォームで選ばれている札で作る（動き出す前に押した札を拾いそこねても）", () => {
+    // Arrange
+    const form = new FormData();
+    form.set("initialCoins", "1500");
+    form.set("songCount", "5");
+
+    // Act
+    const settings = chosenInForm(form, DEFAULT_SETTINGS);
+
+    // Assert
+    expect(settings).toEqual({ ...DEFAULT_SETTINGS, initialCoins: 1500, songCount: 5 });
+  });
+
+  it("その項目で選べない値と、文字でない値は使わない", () => {
+    // Arrange
+    const form = new FormData();
+    form.set("songCount", "1000");
+    form.set("betSeconds", new Blob(["30"]));
+
+    // Act
+    const settings = chosenInForm(form, DEFAULT_SETTINGS);
+
+    // Assert
+    expect(settings).toBe(DEFAULT_SETTINGS);
   });
 });

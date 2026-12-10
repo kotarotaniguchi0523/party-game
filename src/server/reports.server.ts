@@ -21,11 +21,12 @@ import {
   fingerprintOf,
   MESSAGE_MAX,
   normalizeMessage,
+  reportPath,
   routeOf,
   scrubText,
   stackFiles,
 } from "../shared/report";
-import type { ClientReport } from "../shared/report";
+import type { ClientReport, ReportPath } from "../shared/report";
 import { declaresWithin, decorate, isSameOrigin } from "./common.server";
 import { makeLog, requestIdOf } from "./log.server";
 import type { Log } from "./log.server";
@@ -99,7 +100,8 @@ type Line = {
   fingerprint: string;
   severity: Severity;
   message: string;
-  fields: Record<string, unknown>;
+  /** 道のり（path）は reportPath で作ったものだけ（[report/privacy]）。 */
+  fields: { path?: ReportPath | "" } & Record<string, unknown>;
   issue: Issue;
   telemetry: Telemetry;
 };
@@ -300,9 +302,10 @@ function browserLines({ type, url, body }: BrowserReport, userAgent: string): Li
   ];
 }
 
-function pathOf(url: string): string {
+/** ページの道のり。URL として読めなければ空（道のりがない）。 */
+function pathOf(url: string): ReportPath | "" {
   try {
-    return new URL(url).pathname.slice(0, 200);
+    return reportPath(new URL(url).pathname);
   } catch {
     return "";
   }

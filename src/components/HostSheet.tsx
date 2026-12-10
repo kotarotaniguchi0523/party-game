@@ -1,5 +1,4 @@
 import { useAtom, useAtomValue, useSetAtom } from "jotai/react";
-import { useState } from "react";
 import type { JSX, ReactNode } from "react";
 import {
   Button,
@@ -17,12 +16,12 @@ import type { Dataset } from "../shared/dataset";
 import type { AdminAction } from "../shared/protocol";
 import { MAX_TEAMS, MIN_TEAMS, songsLeft } from "../shared/rules";
 import { SettingsFields } from "./SettingsFields";
-import { useOffline } from "./offline";
+import { useOfflineReason } from "../client/hooks";
 import { OfflineReason, SoftButton } from "./SoftButton";
 
 /**
  * S5 司会者モード。盤面とは色を変えた、下から出るシート。チップの列と離して上の帯のボタンから開く。
- * いまの局面で使える操作だけを出す（設計の 6.6）。
+ * いまの局面で使える操作だけを出す。
  */
 export function HostSheet(): JSX.Element {
   // みんなが盤面や結果を見る局面（受付中、結果、デモ）に進んだら閉じる（atoms.hostSheetOpen）
@@ -148,7 +147,8 @@ function PracticeActions({ revealed }: { revealed: boolean }) {
 function LobbyActions() {
   const settings = useAtomValue(atoms.settings)!;
   const request = useSetAtom(atoms.requestAdmin);
-  const { live, offlineReason } = useOffline();
+  const live = useAtomValue(atoms.live);
+  const offlineReason = useOfflineReason(live);
   return (
     <div className="actions">
       {/* 返事待ちのあいだに選んでも requestAdmin が捨てる。つながっていないあいだも、無効にすると選んだ項目からフォーカスが
@@ -273,7 +273,8 @@ function ArtistPicker() {
   const artistId = useAtomValue(atoms.artistId) ?? null;
   const datasets = useAtomValue(atoms.data);
   const request = useSetAtom(atoms.requestAdmin);
-  const { live, offlineReason } = useOffline();
+  const live = useAtomValue(atoms.live);
+  const offlineReason = useOfflineReason(live);
   // 設定と同じく、返事待ちのあいだもつながっていないあいだも無効にしない（選んだ歌手からフォーカスが外れる）
   return (
     <RadioGroup
@@ -304,7 +305,9 @@ function SongPicker({ kind, label }: { kind: "showTitle" | "nextSong"; label: st
 function Songs({ dataset, kind, label }: { dataset: Dataset; kind: "showTitle" | "nextSong"; label: string }) {
   const { songs } = dataset;
   const playedSongIds = useAtomValue(atoms.playedSongIds)!;
-  const [songId, setSongId] = useState<string | null>(null);
+  const [pick, setPick] = useAtom(atoms.songPick(kind));
+  // 歌手を変えたら、選びかけの曲は捨てる（曲の ID は歌手ごとに付いている）
+  const songId = pick?.artistId === dataset.artist.id ? pick.songId : null;
   const played = new Set(playedSongIds);
   if (songs.every((song) => played.has(song.id))) {
     return <p className="sheet-note">この歌手の曲はすべて流しました。歌手を変えるか、終了してください。</p>;
@@ -313,7 +316,11 @@ function Songs({ dataset, kind, label }: { dataset: Dataset; kind: "showTitle" |
   const noSong = songId === null || played.has(songId);
   return (
     <>
-      <RadioGroup className="picker songs" value={songId} onChange={setSongId}>
+      <RadioGroup
+        className="picker songs"
+        value={songId}
+        onChange={(chosen) => setPick({ artistId: dataset.artist.id, songId: chosen })}
+      >
         <Label>曲を選ぶ（{dataset.artist.name}）</Label>
         {songs.map((song) => (
           <Radio key={song.id} value={song.id} className="pick" isDisabled={played.has(song.id)}>

@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId } from "react";
 import type { JSX, ReactNode } from "react";
 import { useAtomValue, useSetAtom } from "jotai/react";
 import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
@@ -60,9 +60,8 @@ export function ConfirmAlert({ isOpen, title, description, confirm, onConfirm, o
       <Heading slot="title">{title}</Heading>
       <p id={describedBy}>{description}</p>
       <div className="confirm-buttons">
-        {/* 取り消せない操作の確認なので、開いたら安全な「やめる」にフォーカスを置く（Enter で実行させない）。そのため autofocus を使う */}
-        {/* oxlint-disable-next-line jsx-a11y/no-autofocus */}
-        <Button className="button plain" autoFocus onPress={() => onCancel()}>
+        {/* 開くとフォーカスはダイアログそのものに移る（React Aria）。実行のボタンには乗らないので、Enter では実行しない */}
+        <Button className="button plain" onPress={() => onCancel()}>
           やめる
         </Button>
         <SoftButton className="button primary" offline={!live} onPress={onConfirm}>
@@ -78,9 +77,8 @@ export function ConfirmDialog(): JSX.Element {
   const action = useAtomValue(atoms.confirm);
   const cancel = useSetAtom(atoms.cancelAdmin);
   const admin = useSetAtom(atoms.admin);
-  // 閉じる動きのあいだも、聞いていた操作の問いと説明を出したままにする（取り消せない操作が、取り消せる説明に変わらない）
-  const [shown, setShown] = useState(action);
-  if (action !== null && action !== shown) setShown(action);
+  // 閉じる動きのあいだも、聞いていた操作の問いと説明を出したままにする
+  const shown = useAtomValue(atoms.confirmShown);
   return (
     <ConfirmAlert
       isOpen={action !== null}

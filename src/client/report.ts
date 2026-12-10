@@ -16,8 +16,17 @@
  * - ここは投げない。送れなくても、もう一度は送らず、自分の失敗も知らせない（知らせが知らせを呼ばない）。
  */
 import { isNotFound, isRedirect } from "@tanstack/react-router";
-import { CLIENT_BATCH_MAX, COUNT_MAX, fingerprintOf, MESSAGE_MAX, scrubText, STACK_MAX } from "../shared/report";
+import {
+  CLIENT_BATCH_MAX,
+  COUNT_MAX,
+  fingerprintOf,
+  MESSAGE_MAX,
+  reportPath,
+  scrubText,
+  STACK_MAX,
+} from "../shared/report";
 import type { ClientReport, ReportDetail, ReportKind } from "../shared/report";
+import { textOf } from "../shared/text";
 
 /** 1 つの画面で送る知らせ（違う指紋）の数の上限。オフラインのあいだにためた分も、1 回で送れる数に収まる。 */
 export const PAGE_REPORT_MAX = CLIENT_BATCH_MAX;
@@ -125,7 +134,7 @@ function urgent({ kind, detail }: ClientReport): boolean {
  * React の口（hydrateRoot の onCaughtError、onUncaughtError、onRecoverableError）で受けた例外の知らせ。
  * このアプリのエラーの境界は TanStack Router の経路の境界だけなので、境界が受けた（caught）例外は、経路の「うまく表示できません
  * でした」の画面になったもの（`route`）として知らせる。React は境界の描き直しを確定するところで onCaughtError を呼び、そのあとで
- * 経路の画面の effect（reporter.ts の useReportedError）が走るので、ここで `route` にしないと、画面が続けられない知らせに数えられない。
+ * 経路の画面の effect（hooks.ts の useReportedError）が走るので、ここで `route` にしないと、画面が続けられない知らせに数えられない。
  * 経路の「見つかりません」と移動（notFound、redirect）は、投げて境界に渡すだけの決まりの形なので知らせない（null）。
  */
 export function reactProblem(phase: "caught" | "uncaught" | "recoverable", error: unknown): Problem | null {
@@ -220,7 +229,7 @@ function toReport({ kind, error, detail }: Problem, where: string, build: string
     kind,
     message: scrubText(message).slice(0, MESSAGE_MAX) || "(no message)",
     stack: stack ? scrubText(stack).slice(0, STACK_MAX) : undefined,
-    path: where.split(/[?#]/u)[0]!.slice(0, 200) || "/",
+    path: reportPath(where),
     detail,
     build,
   };
@@ -232,15 +241,5 @@ function describe(error: unknown): { message: string; stack: string | undefined 
     const { message, stack } = error as { message: unknown; stack?: unknown };
     return { message: String(message), stack: typeof stack === "string" ? stack : undefined };
   }
-  return { message: typeof error === "string" ? error : safeString(error), stack: undefined };
-}
-
-function safeString(value: unknown): string {
-  try {
-    // JSON.stringify は undefined、関数、Symbol に undefined を返す（lib の型は string しか返さないとしている）
-    // oxlint-disable-next-line typescript/no-unnecessary-condition
-    return JSON.stringify(value) ?? String(value);
-  } catch {
-    return String(value);
-  }
+  return { message: typeof error === "string" ? error : textOf(error), stack: undefined };
 }

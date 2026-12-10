@@ -37,5 +37,4 @@ vp run tail                     # 本番のログをリアルタイムで見る
 
 - [docs/requirements.md](docs/requirements.md): 何を作るか（ルール、画面、例外）。外の文書の写し。
 - [docs/screens.md](docs/screens.md): 画面ごとの構成と移り変わり（CI で撮った絵つき）。
-- [docs/agent-text-audit.md](docs/agent-text-audit.md): 文書と Skill を減らしたときの棚卸しと、切除実験の結果。
 - [AGENTS.md](AGENTS.md): エージェント向けの、機械では確かめられない決まり。

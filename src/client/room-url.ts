@@ -16,6 +16,9 @@ export function parseRoomParams({ code }: { code: string }): { code: RoomCode } 
   return { code: room.output };
 }
 
+/** トップの部屋番号の欄の名前（form の name）。 */
+export const HOME_CODE_FIELD = "code";
+
 /**
  * トップの部屋番号の欄に `input` を打ったときの、欄の値（全角の数字は半角にし、数字でない文字は捨て、4桁で切る）と、
  * 先にのぞいておくルームの部屋番号。のぞくのは、欄の値がいま（`current`）から変わって4桁がそろったときだけ
@@ -32,7 +35,11 @@ export function typeRoomCode(current: string, input: string): { value: string; p
  * ほかの値や形の崩れた値は、なかったものとして捨てる（経路をエラーにしない）。
  */
 export const RoomSearchSchema = v.object({
-  // 読めない値は「なし」に置き換える。valibot の fallback は置き換える値を引数で受けるので、undefined を渡す
-  // oxlint-disable-next-line unicorn/no-useless-undefined
-  perf: v.fallback(v.optional(v.literal(1)), undefined),
+  // 1 のときだけ 1。読めない値は「なし」にする
+  perf: v.optional(
+    v.pipe(
+      v.unknown(),
+      v.transform((value) => (value === 1 ? 1 : undefined)),
+    ),
+  ),
 });

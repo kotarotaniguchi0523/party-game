@@ -3,6 +3,7 @@
  */
 import { datasetOf, songOf, withoutAnswers } from "../../../shared/dataset";
 import type { Dataset } from "../../../shared/dataset";
+import { serverTime } from "../../../shared/protocol";
 import type { Phase, RoomPeek, RoomView, ServerMessage } from "../../../shared/protocol";
 import { GRACE_MS } from "../../../shared/rules";
 import { finalStats } from "../domain/room";
@@ -26,7 +27,7 @@ export function viewOf(state: RoomState, datasets: readonly Dataset[]): RoomView
     songId: context.songId,
     played: context.rounds.length,
     playedSongIds: context.rounds.filter((r) => r.artistId === context.artistId).map((r) => r.songId),
-    deadline: context.deadline,
+    deadline: context.deadline === null ? null : serverTime(context.deadline),
     bets: context.bets,
     answers: room.matches("revealed") ? songOf(datasetOf(datasets, context.artistId), context.songId)!.answers : null,
     final: phase === "finished" || phase === "closed" ? finalStats(context.rounds) : null,
@@ -48,7 +49,7 @@ export function peekOf(state: RoomState): RoomPeek {
 export const snapshotOf = (
   state: RoomState,
   { datasets, now }: { datasets: readonly Dataset[]; now: number },
-): ServerMessage => ({ type: "room.snapshot", serverNow: now, view: viewOf(state, datasets) });
+): ServerMessage => ({ type: "room.snapshot", serverNow: serverTime(now), view: viewOf(state, datasets) });
 
 /** 端末に渡すデータセット。答えは開示のときに局面（`answers`）で渡す。 */
 export const dataOf = (datasets: readonly Dataset[]): ServerMessage => ({

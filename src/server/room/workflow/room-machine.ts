@@ -56,7 +56,7 @@ const unknownTeam = (context: RoomContext, teamId: string | null) =>
 /** 参加を断る理由。人数の上限（`full`）と、ないチーム（`invalid`）。 */
 const joinRejections = { ...betRejections, full: types<undefined>() };
 
-/** ルームの局面の機械。時計は `betStart` と `deadline` のイベントで受け取り、自分では読まない。 */
+/** ルームの局面の機械。時計は `betStart` と `deadline` のイベントで受け取る。 */
 export function createRoomMachine(datasets: readonly Dataset[]) {
   /** いまの曲。曲名を出してから開示まではある。 */
   const current = (context: RoomContext & InRound) => {
@@ -129,7 +129,7 @@ export function createRoomMachine(datasets: readonly Dataset[]) {
     },
   }).createMachine({
     id: "room",
-    // 保存する形が変わったら上げる。違う版の保存は戻さない（ルームは長く残らないので移し替えない）。
+    // 違う版の保存は戻さない（ルームは長く残らないので移し替えない）。
     // 2: 開示した曲の記録の最高配当を、同点のチームをみな持つ一覧（bestHits）にし、台帳に取り消しの記録（undone）を足した
     version: "2",
     // コインは開始のときに配る

@@ -1,5 +1,5 @@
-import { useAtomValue } from "jotai/react";
-import { useState, ViewTransition } from "react";
+import { useAtom, useAtomValue } from "jotai/react";
+import { ViewTransition } from "react";
 import type { CSSProperties, JSX } from "react";
 import * as atoms from "../client/atoms";
 import { CardGrid } from "./Board";
@@ -27,9 +27,8 @@ export function RoundResult(): JSX.Element {
   const fanfare = useAtomValue(atoms.fanfare);
   const myColor = useAtomValue(atoms.myColor);
   const level = HOARD[win?.tier ?? "none"];
-  // コインの雨が終わったら払い出す。結果の画面のまま次の曲の開示を受けたら（つなぎ直したとき）、その曲の雨をまた待つので、
-  // 雨が終わった曲を覚え、雨と受け皿は曲ごとに作り直す
-  const [rained, setRained] = useState<number | null>(null);
+  // コインの雨が終わったら払い出す。雨と受け皿は曲ごとに作り直す
+  const [rained, setRained] = useAtom(atoms.rainedRound);
   return (
     <>
       <main className="screen result">

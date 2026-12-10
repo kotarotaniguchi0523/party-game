@@ -73,9 +73,9 @@ export const team = (index: number): { id: string; name: string } => ({
 export function uniqueName(members: readonly Member[], teamId: string | null, nickname: string): string {
   const taken = new Set(members.filter((member) => member.teamId === teamId).map((member) => member.nickname));
   let name = nickname;
-  // 文字（コードポイント）ごとに分けることを Array.from ではっきり書く（文字列の ... は no-misused-spread が止める）
-  // oxlint-disable-next-line unicorn/prefer-spread
-  const chars = Array.from(nickname);
+  // 文字（コードポイント）ごとに分ける（文字列の for...of はコードポイントごとに回る）
+  const chars: string[] = [];
+  for (const char of nickname) chars.push(char);
   for (let n = 2; taken.has(name); n++) {
     // 番号を付けても文字数の上限（UTF-16 の単位で数える）に収まるよう、元の名前の後ろを削る。
     // 絵文字を途中で割らないよう、1文字（コードポイント）ずつ削る

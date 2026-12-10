@@ -11,13 +11,15 @@
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "isolatedModules": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "paths": { "virtual:datasets": ["./src/virtual-datasets.ts"] }
   },
   "include": [
     "src",
     "test",
     "e2e",
     "scripts",
+    "lint",
     "vite.config.ts",
     "vitest.config.ts",
     "cloudflare.config.ts",

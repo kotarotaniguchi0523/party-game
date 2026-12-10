@@ -72,6 +72,16 @@ export type Stage = Phase | DemoView["phase"];
 export const isDemoStage = (stage: Stage): stage is DemoView["phase"] =>
   stage === "practicing" || stage === "practiceRevealed";
 
+declare const SERVER_TIME: unique symbol;
+/**
+ * サーバーの時計の時刻（ミリ秒）。端末の時計（Date.now）の値は入らない。
+ * [time/server-time] 端末の時刻を入れると型が合わない。なぜ: 端末の時計はずれていて、締め切りを端末の時計で決めると人によって締め切りが変わる。
+ * 代わりに: サーバーでは serverTime(now) で作り、端末では atoms.serverNow(offset) で読む（例: src/client/atoms.ts）。
+ */
+export type ServerTime = number & { readonly [SERVER_TIME]: true };
+/** サーバーの時計で読んだ時刻を ServerTime にする（サーバーの時計を受け取る側だけが呼ぶ）。 */
+export const serverTime = (ms: number): ServerTime => ms as ServerTime;
+
 export type RoomView = {
   code: string;
   /** 局面か歌手が変わるたびに1つ上がる。司会者の操作の二重押しを防ぐ。 */
@@ -88,7 +98,7 @@ export type RoomView = {
   /** 開示まで済んだ曲。もう選べない。 */
   playedSongIds: string[];
   /** 締切時刻（サーバーの時計、ミリ秒）。betting のときだけ。 */
-  deadline: number | null;
+  deadline: ServerTime | null;
   /** いまの曲に置かれたチップ（betting、locked、revealed）。 */
   bets: Bet[];
   /** いまの曲の正解ワードの ID。revealed のときだけ（端末のデータセットには答えがない）。 */
@@ -113,7 +123,7 @@ export type AdminRejectReason = "stale" | "invalid" | "notHost";
 export type ServerMessage =
   /** ルームが使うデータセット（答えは抜いてある）。つないだときに、最初の局面より先に送る。 */
   | { type: "room.data"; datasets: Dataset[] }
-  | { type: "room.snapshot"; serverNow: number; view: RoomView }
+  | { type: "room.snapshot"; serverNow: ServerTime; view: RoomView }
   | { type: "bet.applied"; op: BetOp; teamId: string; coins: number; demo: boolean }
   | { type: "bet.rejected"; opId: string; reason: BetRejectReason }
   /** 司会者の操作を受け付けた。結果は全員への局面で届くので、送った人にだけ「待たなくてよい」と知らせる。 */

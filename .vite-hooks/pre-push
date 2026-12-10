@@ -1,7 +1,7 @@
 # プッシュの前に、テストと、送る範囲の差分の壊し方（mutator）を流す。
 # Git は送る枝ごとに「手元の名前 手元のコミット リモートの名前 リモートのコミット」を標準入力に渡す
 base=""
-while read -r _ref local_sha _remote remote_sha; do
+while read -r _ref local_sha remote_ref remote_sha; do
   case "$local_sha" in
     # 枝を消すだけのプッシュは見ない
     *[!0]*) ;;
@@ -17,6 +17,11 @@ done
 # リモートの先頭が手元にない（取ってきていない）ときも main から見る
 git cat-file -e "$base^{commit}" 2>/dev/null || base=main
 
+# エージェントのコミットが lint の鍵や外してよい行を変えていたら止める
+node scripts/check-lint-guard.ts push "$base"
+# 要件（docs/requirements.md）を変えたら、冒頭の注記に決めた日と人の行がいる
+node scripts/check-requirements-note.ts "$base"
+
 # コードもテストも変えていないプッシュ（文書だけ）では流さない
 if ! git diff --name-only "$base" HEAD | grep -Eq '\.([cm]?[jt]s|tsx)$|^(src|test)/|^package\.json$|^pnpm-lock\.yaml$|^mutator\.'; then
   exit 0
@@ -26,3 +31,14 @@ fi
 vp test
 # コミットのときに時間切れで残った分も、ここで流す
 mutator --since "$base" --time-budget 240 --fail-on-survived
+
+# 法則の抜け（oracle-gaps、package.json の gaps）。送る範囲で変えたコードの書き換えのうち、どの法則（test/oracles）も
+# 気づかないものが1つでもあれば止める（oracle-gaps は抜けがあっても 0 で終わるので、最後の行の数を見る）
+if git diff --name-only "$base" HEAD | grep -q '^src/'; then
+  gaps_log=$(mktemp)
+  pnpm --silent gaps --seed 1 --diff-base "$base" | tee "$gaps_log"
+  if ! grep -Eq '^oracle-gaps: done completed, 0 gaps' "$gaps_log"; then
+    echo "[test/gaps] 法則の抜けがある（上の gap の行）。なぜ: どの法則も気づかない書き換えは、壊れても誰も気づかない。代わりに: 抜けを断る法則を test/oracles に足す（例: test/oracles/tutorial.oracle.test.ts）。足せないなら、キーと証拠を添えて人に知らせる"
+    exit 1
+  fi
+fi

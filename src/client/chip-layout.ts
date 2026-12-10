@@ -156,15 +156,42 @@ function colourUp(stack: Stacked[]): boolean {
   return false;
 }
 
-/** 文字列から決まる 0〜1 の数を2つ（FNV-1a）。 */
+const TWO_16 = 2 ** 16;
+const TWO_32 = 2 ** 32;
+
+/** 符号なしの 32 ビットにする。 */
+const unsigned = (value: number): number => ((value % TWO_32) + TWO_32) % TWO_32;
+
+/** 1バイトどうしの排他的論理和。 */
+function xorByte(left: number, right: number): number {
+  let out = 0;
+  for (let bit = 1; bit <= 128; bit *= 2) {
+    if (Math.floor(left / bit) % 2 !== Math.floor(right / bit) % 2) out += bit;
+  }
+  return out;
+}
+
+/** xorByte の表（桁ごとに比べると遅い）。 */
+const XOR_BYTES = Uint8Array.from({ length: 256 * 256 }, (_, i) => xorByte(Math.floor(i / 256), i % 256));
+
+/** 32 ビットと UTF-16 の単位の排他的論理和。 */
+function xorUnit(hash: number, unit: number): number {
+  const low = hash % TWO_16;
+  const mixed =
+    XOR_BYTES[(low % 256) * 256 + (unit % 256)]! +
+    256 * XOR_BYTES[Math.floor(low / 256) * 256 + Math.floor(unit / 256)]!;
+  return hash - low + mixed;
+}
+
+/** UTF-16 の単位の並び。 */
+const utf16Units = (text: string): number[] =>
+  Array.from({ length: text.length }, (_, i) => text.charAt(i).codePointAt(0)!);
+
+/** 文字列から決まる 0〜1 の数を2つ（FNV-1a）。UTF-16 の単位で混ぜる（code point だと置き場所が変わる）。 */
 export function noise(text: string): [number, number] {
   let hash = 0x81_1c_9d_c5;
-  // UTF-16 の単位ごとに混ぜる。codePointAt だとサロゲートペアを2回数え、置き場所が今と変わる
-  // FNV-1a は 32 ビットの整数の排他的論理和で混ぜ、下と上の 16 ビットを取り出す（ビット演算が式そのもの）
-  // oxlint-disable-next-line unicorn/prefer-code-point, eslint/no-bitwise
-  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01_00_01_93);
-  // oxlint-disable-next-line eslint/no-bitwise
-  return [(hash & 0xff_ff) / 0xff_ff, (hash >>> 16) / 0xff_ff];
+  for (const unit of utf16Units(text)) hash = unsigned(Math.imul(xorUnit(hash, unit), 0x01_00_01_93));
+  return [(hash % TWO_16) / 0xff_ff, Math.floor(hash / TWO_16) / 0xff_ff];
 }
 
 /** 置き場所を小数3桁に丸める（同じ入力で同じ数にし、styles に渡す文字を短くする）。 */

@@ -1,18 +1,18 @@
-import { useAtomValue, useSetAtom } from "jotai/react";
+import { useAtom, useAtomValue, useSetAtom } from "jotai/react";
 import { Button, DialogTrigger, Form, Heading, RadioGroup } from "react-aria-components";
-import { useState } from "react";
 import type { JSX } from "react";
 import * as v from "valibot";
 import * as atoms from "../client/atoms";
+import { keepFields } from "../client/form-action";
 import type { Member, Team } from "../shared/protocol";
 import { NicknameSchema } from "../shared/rules";
 import { CenteredDialog } from "./ConfirmDialog";
 import { Hoard } from "./Dressing";
 import { LOBBY_HOARD } from "./hoards";
 import { NicknameField, NoTeamRadio, TeamRadio } from "./MemberFields";
-import { useOffline } from "./offline";
+import { useOfflineReason } from "../client/hooks";
 import { OfflineReason } from "./SoftButton";
-import { choiceOf, formatCoins, teamIdOf } from "./team";
+import { choiceOf, formatCoins, NICKNAME_FIELD, teamIdOf } from "./team";
 
 /** S3 ロビー。部屋番号、チームとメンバー、いまの設定。チームとニックネームはここでだけ変えられる。 */
 export function Lobby(): JSX.Element {
@@ -126,7 +126,8 @@ function ChangeTeam() {
   const teams = useAtomValue(atoms.roomTeams)!;
   const me = useAtomValue(atoms.me);
   const update = useSetAtom(atoms.updateMember);
-  const { live, offlineReason } = useOffline();
+  const live = useAtomValue(atoms.live);
+  const offlineReason = useOfflineReason(live);
   return (
     <DialogTrigger>
       <Button className="button plain" isDisabled={!live}>
@@ -176,23 +177,21 @@ function ChangeNickname() {
 }
 
 function NicknameForm({ close }: { close: () => void }) {
-  const me = useAtomValue(atoms.me);
   const update = useSetAtom(atoms.updateMember);
-  const [nickname, setNickname] = useState(me?.nickname ?? "");
+  const [nickname, setNickname] = useAtom(atoms.nicknameDraft);
   const live = useAtomValue(atoms.live);
   const ready = v.is(NicknameSchema, nickname) && live;
   return (
     <Form
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (ready) update({ nickname });
+      ref={keepFields}
+      action={(form) => {
+        const typed = v.safeParse(NicknameSchema, form.get(NICKNAME_FIELD));
+        if (typed.success && live) update({ nickname: typed.output });
         close();
       }}
     >
       <Heading slot="title">ニックネーム変更</Heading>
-      {/* 開いたダイアログの入力欄へフォーカスを移す（ダイアログを開いたのは本人の操作） */}
-      {/* oxlint-disable-next-line jsx-a11y/no-autofocus */}
-      <NicknameField value={nickname} onChange={setNickname} autoFocus />
+      <NicknameField value={nickname} onChange={setNickname} />
       <div className="confirm-buttons">
         <Button className="button plain" slot="close">
           やめる

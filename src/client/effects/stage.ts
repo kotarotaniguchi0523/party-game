@@ -36,9 +36,8 @@ export async function openStage(host: HTMLElement, urls: readonly string[]): Pro
   const textures = await Promise.all(urls.map(async (url) => Assets.load<Texture>(url)));
   const app = new Application();
   await app.init({
-    // PixiJS は Window を受ける（globalThis の型は Window にならない）
-    // oxlint-disable-next-line unicorn/prefer-global-this
-    resizeTo: window,
+    // host は画面いっぱいに固定した層（.coin-layer）なので、その大きさに合わせる
+    resizeTo: host,
     backgroundAlpha: 0,
     antialias: false,
     autoDensity: true,

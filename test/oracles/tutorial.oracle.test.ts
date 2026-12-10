@@ -49,7 +49,7 @@ import { createStore } from "jotai/vanilla";
 import type { Store } from "jotai/vanilla";
 import type { Playback, PlaybackAction, TutorialStep } from "../../src/client/tutorial";
 import type * as tutorialAtoms from "../../src/client/tutorial-atoms";
-import { FakeStorage, withLocalStorage } from "../fakes";
+import { fakeHomeDocument, FakeStorage, withLocalStorage } from "../fakes";
 
 /** コマの並びと長さ（tutorial.ts の TUTORIAL_STEPS の決めごと。作り物の動き（tutorial.css の --at）が終わって一息つける長さ）。 */
 const STEPS: readonly TutorialStep[] = [
@@ -825,6 +825,345 @@ oracleProperty(
             each.checkpoint === "seen"
               ? { ...each, value: { ...(each.value as SeenExpected), stored: true, seen: true } }
               : each,
+          ),
+      },
+    ],
+  }),
+);
+
+// ==== トップの部屋番号の欄 ====
+
+// ---- Arrange: 欄への操作の並び ----
+
+type CodeMove =
+  | { type: "type"; input: string }
+  | { type: "leave" }
+  /** トップに戻る。`typed` と `focused` は、読み始める前の欄の文字と、main の中に焦点があるか */
+  | { type: "enter"; typed: string; focused: boolean };
+type CodeHistory = { typed: string; focused: boolean; preloader: boolean; moves: CodeMove[] };
+
+const keyArb = fc.constantFrom(
+  "0",
+  "1",
+  "2",
+  "3",
+  "4",
+  "5",
+  "6",
+  "7",
+  "8",
+  "9",
+  "１",
+  "２",
+  "３",
+  "５",
+  "７",
+  "a",
+  "-",
+  " ",
+);
+const inputArb = fc.string({ unit: keyArb, maxLength: 6 });
+const codeMoveArb: fc.Arbitrary<CodeMove> = fc.oneof(
+  fc.record({ type: fc.constant("type" as const), input: inputArb }),
+  fc.record({ type: fc.constant("leave" as const) }),
+  fc.record({ type: fc.constant("enter" as const), typed: inputArb, focused: fc.boolean() }),
+);
+const codeArb = fc.record({
+  typed: inputArb,
+  focused: fc.boolean(),
+  preloader: fc.boolean(),
+  moves: fc.array(codeMoveArb, { maxLength: 12 }),
+});
+const codeWith =
+  (fields: Partial<CodeHistory>, ...moves: CodeMove[]) =>
+  (base: CodeHistory): CodeHistory => ({ ...base, ...fields, moves: [...moves, ...base.moves].slice(0, 12) });
+
+const codeConstructed = [
+  {
+    name: "4桁でのぞく",
+    enters: ["のぞく"],
+    build: codeWith(
+      { typed: "", focused: false, preloader: true },
+      { type: "type", input: "12" },
+      { type: "type", input: "1234" },
+      { type: "type", input: "1234a" },
+      { type: "type", input: "１２３５" },
+    ),
+  },
+  {
+    name: "読む前に打った",
+    enters: ["読む前に打った", "のぞく"],
+    build: codeWith({ typed: "4５6７", focused: false, preloader: true }, { type: "type", input: "4567" }),
+  },
+  {
+    name: "数字のない文字を打ってあった",
+    enters: ["読む前に打った"],
+    build: codeWith({ typed: "a-", focused: false, preloader: false }),
+  },
+  {
+    name: "離れて打って戻る",
+    enters: ["離れて戻る", "読む前に打った", "のぞく"],
+    build: codeWith(
+      { typed: "", focused: false, preloader: true },
+      { type: "leave" },
+      { type: "type", input: "1234" },
+      { type: "enter", typed: "1234", focused: false },
+    ),
+  },
+  {
+    name: "欄にいただけ",
+    enters: ["欄にいただけ"],
+    build: codeWith({ typed: "", focused: true, preloader: false }),
+  },
+  {
+    name: "離れて戻る",
+    enters: ["離れて戻る", "読む前に打った"],
+    build: codeWith(
+      { typed: "", focused: false, preloader: true },
+      { type: "type", input: "98" },
+      { type: "leave" },
+      { type: "enter", typed: "98", focused: false },
+    ),
+  },
+];
+
+// ---- モデル ----
+
+type CodeExpected = {
+  value: string;
+  held: boolean | null;
+  shown: string[];
+  preloads: string[];
+  returned?: string | null;
+};
+
+/** 欄の値（数字だけ、全角は半角に、4桁まで）と、のぞく番号（値が変わって4桁そろったときだけ）。 */
+function typeCode(current: string, input: string): { value: string; preload: string | null } {
+  const value = input.normalize("NFKC").replaceAll(/\D/gu, "").slice(0, 4);
+  return { value, preload: value !== current && /^\d{4}$/u.test(value) ? value : null };
+}
+
+function codeModel({ typed, focused, preloader, moves }: CodeHistory): CodeExpected[] {
+  let value = "";
+  let held = false;
+  let mounted = false;
+  let shown: string[] = [];
+  let preloads: string[] = [];
+  const preload = (code: string | null) => {
+    if (code !== null && preloader) preloads.push(code);
+  };
+  const enter = (before: string, inMain: boolean) => {
+    mounted = true;
+    if (before !== "" || inMain) held = true;
+    const typedNow = typeCode(value, before);
+    ({ value } = typedNow);
+    shown.push(value);
+    preload(typedNow.preload);
+  };
+  const record = (extra: Partial<CodeExpected> = {}): CodeExpected => {
+    const out = { value, held: mounted ? held : null, shown, preloads, ...extra };
+    shown = [];
+    preloads = [];
+    return out;
+  };
+  enter(typed, focused);
+  return [
+    record(),
+    ...moves.map((each) => {
+      if (each.type === "enter") {
+        if (!mounted) enter(each.typed, each.focused);
+        return record();
+      }
+      if (each.type === "leave") {
+        if (mounted) value = "";
+        mounted = false;
+        return record();
+      }
+      const typedNow = typeCode(value, each.input);
+      ({ value } = typedNow);
+      preload(typedNow.preload);
+      return record({ returned: typedNow.preload });
+    }),
+  ];
+}
+
+// ---- Act: 本物の atom（atoms.homeCode、tutorialSeen）を、偽のページとのぞく相手で動かす ----
+
+/** 購読して atom を mount させるだけ。知らせは見ない（見るのは store.get の値）。 */
+const keepMounted = (): undefined => undefined;
+
+async function codeDriver(history: CodeHistory, observe: (checkpoint: string, value: unknown) => void) {
+  const { HOME_CODE_FIELD } = await import("../../src/client/room-url");
+  const atoms = await import("../../src/client/tutorial-atoms");
+  const blank = createStore();
+  const page = blank.get(atoms.homePage);
+  const filled = fakeHomeDocument(HOME_CODE_FIELD, { typed: "12", focused: true });
+  const away = fakeHomeDocument(HOME_CODE_FIELD, { typed: "", focused: false });
+  const written = fakeHomeDocument(HOME_CODE_FIELD, { typed: "", focused: false });
+  written.act(() => page.showCode("34"));
+  observe("defaults", {
+    field: HOME_CODE_FIELD,
+    value: blank.get(atoms.homeCode),
+    preloader: blank.get(atoms.roomPreloader),
+    filled: filled.act(() => page.touched()),
+    away: away.act(() => page.touched()),
+    shown: written.input.value,
+  });
+
+  const store = createStore();
+  const calls = { shown: [] as string[], preloads: [] as string[] };
+  let touched = { typed: history.typed, focused: history.focused };
+  // 本物のページと同じく、書き直した値は欄に残り、あとから読む touched() にも見える
+  store.set(atoms.homePage, {
+    touched: () => touched,
+    showCode: (code) => {
+      calls.shown.push(code);
+      touched = { ...touched, typed: code };
+    },
+  });
+  if (history.preloader) {
+    store.set(atoms.roomPreloader, {
+      preload: (code) => {
+        calls.preloads.push(code);
+      },
+    });
+  }
+  const storage = new FakeStorage();
+  let stops: (() => void)[] = [];
+  const enter = () => {
+    // トップ（src/routes/index.tsx）と同じく、欄を先に読み、遊び方のアニメをあとで読む
+    stops = withLocalStorage(storage, () => [
+      store.sub(atoms.homeCode, keepMounted),
+      store.sub(atoms.tutorialSeen, keepMounted),
+    ]);
+  };
+  const record = (extra: object = {}) =>
+    observe("code", {
+      value: store.get(atoms.homeCode),
+      held: stops.length > 0 ? withLocalStorage(storage, () => store.get(atoms.tutorialSeen)) : null,
+      shown: calls.shown.splice(0),
+      preloads: calls.preloads.splice(0),
+      ...extra,
+    });
+  enter();
+  record();
+  for (const each of history.moves) {
+    switch (each.type) {
+      case "enter":
+        if (stops.length === 0) {
+          touched = { typed: each.typed, focused: each.focused };
+          enter();
+        }
+        record();
+        break;
+      case "leave":
+        for (const stop of stops) stop();
+        stops = [];
+        record();
+        break;
+      case "type":
+        record({ returned: store.set(atoms.homeCode, each.input) });
+        break;
+    }
+  }
+}
+
+oracleProperty(
+  guarded({
+    id: "tutorial: トップの部屋番号の欄",
+    law: {
+      statement:
+        "欄の値は、打った文字を数字だけ（全角は半角に）4桁までにしたもの。値が変わって4桁そろったときだけ、のぞく相手（あれば）にその番号でのぞかせ、書いた結果としてその番号を返す（ほかは null）。トップが読み始めたときは、それまでに欄に打ってあった文字を同じように拾ってページの欄に書き直し、打ってあるか main の中に焦点があれば、この画面では遊び方のアニメを自動で開かない。離れると欄の値は空に戻る。読み始める前の値は空で、のぞく相手は null。本物のページは、main と、名前が code の欄を読み書きする。",
+      authority:
+        "src/client/tutorial-atoms.ts の homeCode と tutorialSeen、src/client/room-url.ts の typeRoomCode と HOME_CODE_FIELD、src/client/dom.ts の touchedBeforeStart と showField",
+      limits:
+        "ページは偽物（読み始める前の欄と焦点、書き直した値を覚えるだけ）。のぞいたあとのルームの読み込みは判定しない。",
+    },
+    owns: ["src/client/tutorial-atoms.ts"],
+    work: WORK,
+    histories: {
+      arbitrary: codeArb,
+      runs: 100,
+      fixedSeeds: [20_261_210],
+      constructed: codeConstructed,
+      states: ["のぞく", "読む前に打った", "欄にいただけ", "離れて戻る"],
+    },
+    model: codeModel,
+    driver: codeDriver,
+    reached: (history, trace) => {
+      const observed = trace.filter((each) => each.checkpoint === "code").map((each) => each.value as CodeExpected);
+      const reached = new Set<string>();
+      if (observed.some((obs) => obs.preloads.length > 0)) reached.add("のぞく");
+      const enters = [
+        { typed: history.typed, focused: history.focused, after: false },
+        ...history.moves.flatMap((each, i) =>
+          each.type === "enter" && history.moves.slice(0, i).some((earlier) => earlier.type === "leave")
+            ? [{ typed: each.typed, focused: each.focused, after: true }]
+            : [],
+        ),
+      ];
+      for (const each of enters) {
+        if (each.typed !== "") reached.add("読む前に打った");
+        if (each.typed === "" && each.focused) reached.add("欄にいただけ");
+        if (each.after) reached.add("離れて戻る");
+      }
+      return [...reached];
+    },
+    check: (history, trace, expected) => {
+      const defaults = trace.find((each) => each.checkpoint === "defaults")!.value;
+      const verdict = differs("defaults", "読み始める前と本物のページ", defaults, {
+        field: "code",
+        value: "",
+        preloader: null,
+        filled: { typed: "12", focused: true },
+        away: { typed: "", focused: false },
+        shown: "34",
+      });
+      if (verdict) return verdict;
+      const observed = trace.filter((each) => each.checkpoint === "code").map((each) => each.value);
+      for (const [i, obs] of observed.entries()) {
+        const found = differs(
+          "code",
+          "部屋番号の欄",
+          obs,
+          expected[i],
+          `${i} 歩目（${i === 0 ? "読み始め" : JSON.stringify(history.moves[i - 1])}）で違う`,
+        );
+        if (found) return found;
+      }
+      return pass;
+    },
+    calibrations: [
+      {
+        name: "同じ4桁を打ち直してものぞく",
+        law: "部屋番号の欄",
+        history: { constructed: "4桁でのぞく" },
+        corrupt: (trace) => {
+          let i = -1;
+          return trace.map((each) => {
+            if (each.checkpoint !== "code") return each;
+            i += 1;
+            const value = each.value as CodeExpected;
+            return i === 3 ? { ...each, value: { ...value, preloads: ["1234"], returned: "1234" } } : each;
+          });
+        },
+      },
+      {
+        name: "欄にいただけでは止めない",
+        law: "部屋番号の欄",
+        history: { constructed: "欄にいただけ" },
+        corrupt: (trace) =>
+          trace.map((each) =>
+            each.checkpoint === "code" ? { ...each, value: { ...(each.value as CodeExpected), held: false } } : each,
+          ),
+      },
+      {
+        name: "本物のページが欄を書き直さない",
+        law: "読み始める前と本物のページ",
+        history: { constructed: "欄にいただけ" },
+        corrupt: (trace) =>
+          trace.map((each) =>
+            each.checkpoint === "defaults" ? { ...each, value: { ...(each.value as object), shown: "" } } : each,
           ),
       },
     ],

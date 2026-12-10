@@ -130,6 +130,21 @@ function withGlobals<T>(values: Record<string, unknown>, act: () => T): T {
  */
 export const withLocalStorage = <T>(storage: Storage, act: () => T): T => withGlobals({ localStorage: storage }, act);
 
+/** トップのページ（document）の偽物。`main` の中に名前が `field` の欄が1つあり、`focused` なら焦点はその欄、でなければ main。 */
+export function fakeHomeDocument(
+  field: string,
+  { typed, focused }: { typed: string; focused: boolean },
+): { input: { value: string }; act: <T>(act: () => T) => T } {
+  const input = { value: typed };
+  const main = { contains: (element: unknown) => element === input || element === main };
+  const document = {
+    activeElement: focused ? input : main,
+    querySelector: (selector: string) =>
+      selector === "main" ? main : selector === `input[name="${field}"]` ? input : null,
+  };
+  return { input, act: <T>(act: () => T): T => withGlobals({ document }, act) };
+}
+
 /** 端末の「動きを減らす」の偽物（fakeMedia）。 */
 export type FakeMedia = {
   /** matchMedia が返す条件の偽物。 */
@@ -784,26 +799,30 @@ export class FakeLog {
 }
 
 /**
- * 端末の時計とくり返しのタイマーの偽物（atoms.ts の `atoms.clock`。本番は Date.now と setInterval）。
- * `read` は `now` を返す。`repeat(ms, tick)` は `advance` で時間が `ms` 進むたびに `tick` を呼び、返す関数で止める（clearInterval）。
+ * 端末の時計とタイマーの偽物（atoms.ts の `atoms.clock`、tutorial-playback-atoms.ts の `device`。本番は Date.now か performance.now と、setInterval と setTimeout）。
+ * `read` は `now` を返す。`repeat(ms, tick)` は `advance` で時間が `ms` 進むたびに `tick` を呼び、`wait(ms, run)` は一度だけ呼ぶ。返す関数で止める（clearInterval、clearTimeout）。
  */
 export class FakeTicker {
   now: number;
-  private repeating: { ms: number; next: number; tick: () => void }[] = [];
+  private repeating: { ms: number; next: number; tick: () => void; once: boolean }[] = [];
   constructor(start = START) {
     this.now = start;
   }
 
   readonly read = (): number => this.now;
-  readonly repeat = (ms: number, tick: () => void): (() => void) => {
-    const entry = { ms, next: this.now + ms, tick };
+  readonly repeat = (ms: number, tick: () => void): (() => void) => this.add(ms, tick, false);
+  /** `ms` 待って一度だけ `run` を呼ぶ（本番の setTimeout と同じ形）。止める関数を返す。 */
+  readonly wait = (ms: number, run: () => void): (() => void) => this.add(ms, run, true);
+
+  private add(ms: number, tick: () => void, once: boolean): () => void {
+    const entry = { ms, next: this.now + ms, tick, once };
     this.repeating.push(entry);
     return () => {
       this.repeating = this.repeating.filter((each) => each !== entry);
     };
-  };
+  }
 
-  /** 動いている（止めていない）くり返しの数。 */
+  /** 動いている（止めていない）くり返しと、まだ来ていない待ちの数。 */
   get running(): number {
     return this.repeating.length;
   }
@@ -815,9 +834,64 @@ export class FakeTicker {
       const [due] = this.repeating.filter((each) => each.next <= end).toSorted((a, b) => a.next - b.next);
       if (!due) break;
       this.now = due.next;
+      if (due.once) this.repeating = this.repeating.filter((each) => each !== due);
       due.next += due.ms;
       due.tick();
     }
     this.now = end;
   }
+}
+
+/**
+ * トップのページの偽物（tutorial-atoms.ts の `homePage`。本物は dom.ts で、事前生成した HTML の入力欄と入力の的を読む）。
+ * `field` は部屋番号の欄の文字、`focused` は <main> の中の部品に入力の的があるか。`showCode` は欄の文字を書き直す。
+ */
+export class FakeHomePage {
+  field: string;
+  focused: boolean;
+  constructor({ field = "", focused = false }: { field?: string; focused?: boolean } = {}) {
+    this.field = field;
+    this.focused = focused;
+  }
+  readonly touched = (): { typed: string; focused: boolean } => ({ typed: this.field, focused: this.focused });
+  readonly showCode = (code: string): void => {
+    this.field = code;
+  };
+}
+
+/**
+ * 偽の git（scripts/check-requirements-note.ts の Git）。ref ごとに1つのファイルの中身を持つ（ない ref は投げる。中身が
+ * undefined ならその ref にファイルがない）。`base...HEAD` の差は、base を共通の祖先とみなして中身を比べる。
+ */
+export class FakeGit {
+  readonly refs: Map<string, string | undefined>;
+  constructor(refs: Record<string, string | undefined>) {
+    this.refs = new Map(Object.entries(refs));
+  }
+  private at(ref: string): string | undefined {
+    if (!this.refs.has(ref)) throw new Error(`fatal: bad revision '${ref}'`);
+    return this.refs.get(ref);
+  }
+  readonly run = (...args: string[]): string => {
+    const [command = "", ...rest] = args;
+    if (command === "diff") {
+      const [base = "", head = ""] = (rest.find((arg) => arg.includes("...")) ?? "").split("...");
+      return this.at(base) === this.at(head) ? "" : `${rest.at(-1) ?? ""}\n`;
+    }
+    if (command === "ls-tree") return this.at(rest[1] ?? "") === undefined ? "" : `${rest.at(-1) ?? ""}\n`;
+    if (command === "show") {
+      const text = this.at((rest[0] ?? "").split(":")[0] ?? "");
+      if (text === undefined) throw new Error("fatal: path does not exist");
+      return text;
+    }
+    throw new Error(`偽の git が知らないコマンド: ${command}`);
+  };
+}
+
+/** 先にのぞくルームの偽物（tutorial-atoms.ts の roomPreloader）。のぞいた部屋番号を順に覚える。 */
+export class FakePreloader {
+  readonly codes: string[] = [];
+  readonly preload = (code: string): void => {
+    this.codes.push(code);
+  };
 }
