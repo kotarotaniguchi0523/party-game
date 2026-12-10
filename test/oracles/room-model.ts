@@ -922,21 +922,7 @@ export const OPENING = [
 /** 受付中に、1人目が 夏（当たり）に 50、2人目が 涙（外れ）に 100 を置く（2つの操作）。 */
 export const BETS = [intent("place", 0, 0, 1), intent("place", 1, 1, 2)];
 
-const intentArb = (kinds: readonly string[]) =>
-  fc.record({
-    kind: fc.constantFrom(...kinds),
-    a: fc.nat({ max: 20 }),
-    b: fc.nat({ max: 20 }),
-    c: fc.nat({ max: 20 }),
-    d: fc.boolean(),
-  });
-export const historyArb = (kinds: readonly string[], maxLength: number): fc.Arbitrary<History> =>
-  fc.record({
-    settings: fc.nat({ max: SETTINGS.length - 1 }),
-    intents: fc.array(intentArb(kinds), { maxLength, size: "max" }),
-  });
-
-const ADMIN_KINDS: AdminAction["kind"][] = [
+export const ADMIN_KINDS: AdminAction["kind"][] = [
   "updateSettings",
   "addTeam",
   "startGame",
@@ -963,6 +949,21 @@ const ADMIN_KINDS: AdminAction["kind"][] = [
   "manualGlow",
   "syncEnd",
 ];
+const intentArb = (kinds: readonly string[]) =>
+  fc.record({
+    kind: fc.constantFrom(...kinds),
+    a: fc.nat({ max: 20 }),
+    // 司会者の操作の種類は b と c で選ぶので、最後の種類まで届くようにする
+    b: fc.nat({ max: ADMIN_KINDS.length - 1 }),
+    c: fc.nat({ max: ADMIN_KINDS.length - 1 }),
+    d: fc.boolean(),
+  });
+export const historyArb = (kinds: readonly string[], maxLength: number): fc.Arbitrary<History> =>
+  fc.record({
+    settings: fc.nat({ max: SETTINGS.length - 1 }),
+    intents: fc.array(intentArb(kinds), { maxLength, size: "max" }),
+  });
+
 const ARTISTS = [...DATASETS.map((dataset) => dataset.artist.id), "nope"];
 const pick = <T>(list: readonly T[], n: number): T => list[n % list.length]!;
 

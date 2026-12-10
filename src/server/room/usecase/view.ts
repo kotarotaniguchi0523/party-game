@@ -48,7 +48,7 @@ export function viewOf(state: RoomState, datasets: readonly Dataset[]): RoomView
     final: phase === "finished" || phase === "closed" ? finalStats(context.rounds) : null,
     demo: demo && { phase: demo.value, coins: demo.context.coins, bets: demo.context.bets },
     hostId: state.host,
-    sync: context.sync && syncView(context.sync, song?.timeline?.durationMs ?? null, phase),
+    sync: context.sync && syncView(context.sync, song!.timeline?.durationMs ?? null, phase),
   };
 }
 
@@ -78,5 +78,5 @@ export function alarmAtOf(state: RoomState, datasets: readonly Dataset[]): numbe
   const { room } = state;
   if (room.matches("betting")) return room.context.deadline + GRACE_MS;
   const { sync } = room.context;
-  return room.matches("locked") && sync !== null ? nextAlarm(sync, songIn(state, datasets)?.timeline) : null;
+  return room.matches("locked") && sync !== null ? nextAlarm(sync, songIn(state, datasets)!.timeline) : null;
 }
