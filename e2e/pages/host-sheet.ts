@@ -52,8 +52,8 @@ export class HostSheet {
     await this.songs.waitFor();
   }
 
-  /** まだ流していない曲のうち最初の1曲を選び、`action`（「曲名を表示」か「次の曲へ」）を押す。 */
-  async playNextSong(action: "曲名を表示" | "次の曲へ"): Promise<void> {
+  /** まだ流していない曲のうち最初の1曲を選び、`action`（「盤面を出す」か「次の曲へ」）を押す。 */
+  async playNextSong(action: "盤面を出す" | "次の曲へ"): Promise<void> {
     await this.open();
     await this.songs.getByRole("radio", { disabled: false }).first().check({ force: true });
     await this.press(action);

@@ -239,6 +239,45 @@ const noLoadingFlag = rule("待ちの印を自分で持たない", (context) => 
   },
 }));
 
+/** 曲名を読んでよい画面: 司会者だけが見るシート、開示のあとの結果、遊び方のアニメ（締め切りのあとのコマ）。 */
+const TITLE_SCREENS = new Set([
+  "src/components/HostSheet.tsx",
+  "src/components/RoundResult.tsx",
+  "src/components/TutorialScenes.tsx",
+]);
+// for (const { title } of …) の init は null
+const isSong = (node: Node | null | undefined) =>
+  Boolean(node) && /song/iu.test(nameOf(node) ?? nameOf((node as { property?: unknown }).property) ?? "");
+
+/** `{ title } = …` のように、分けて取り出す形で曲名を取る。 */
+const takesTitle = (pattern: Node) =>
+  pattern.type === "ObjectPattern" &&
+  (pattern.properties as { key?: unknown }[]).some((each) => nameOf(each.key) === "title");
+
+const songTitle = rule("曲名は締め切るまで出さない", (context) => {
+  const report = (node: Node) => {
+    if (TITLE_SCREENS.has(relative(context))) return;
+    context.report({
+      node,
+      message: say(
+        "game/song-title",
+        `${relative(context)} で曲名を直に読んだ`,
+        "曲名は締め切るまで参加者に出さない（12/10 盤面指示書の流れ）。直に読むと BET 中にも出てしまう",
+        "見出しは atoms.heading を読む（局面に合わせて曲名を伏せる）。司会者だけが見るなら src/components/HostSheet.tsx に置く",
+      ),
+    });
+  };
+  return {
+    MemberExpression(node: Node) {
+      if (nameOf(node.property) === "title" && isSong(node.object as Node)) report(node);
+    },
+    // const { title } = song
+    VariableDeclarator(node: Node) {
+      if (takesTitle(node.id as Node) && isSong(node.init as Node)) report(node);
+    },
+  };
+});
+
 /** Cloudflare と PartyServer が class を求める土台（Durable Object と Worker の入口）。 */
 const PLATFORM_BASES = new Set(["Server", "DurableObject", "WorkerEntrypoint"]);
 const onPlatform = (node: Node) => PLATFORM_BASES.has(nameOf(node.superClass) ?? "");
@@ -328,6 +367,7 @@ const plugin = {
     "no-class": noClass,
     "no-loading-flag": noLoadingFlag,
     "no-disable": noDisable,
+    "song-title": songTitle,
     "disable-pending": disablePending,
   },
 };

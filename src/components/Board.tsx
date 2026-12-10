@@ -1,15 +1,20 @@
 import { useAtomValue } from "jotai/react";
 import { ViewTransition } from "react";
-import type { JSX } from "react";
+import type { CSSProperties, JSX } from "react";
 import * as atoms from "../client/atoms";
 import type { Stage } from "../shared/protocol";
+import { GLOW_MS } from "../shared/rules";
 import { ChipTray } from "./ChipTray";
 import { MemberButtons } from "./Lobby";
 import { CoinRain } from "./CoinRain";
 import { Hoard } from "./Dressing";
 import { FOOT_HOARD } from "./hoards";
 import { RankingTable } from "./RankingTable";
+import { SingControls } from "./SingControls";
 import { WordCard } from "./WordCard";
+
+/** 歌唱中の光り方の長さ（styles の .card-glow）。 */
+const GLOW_STYLE = { "--dur-glow": `${GLOW_MS}ms` } as CSSProperties;
 
 /** 見出しの下に添える一言。 */
 const NOTE: Partial<Record<Stage, string>> = {
@@ -19,7 +24,7 @@ const NOTE: Partial<Record<Stage, string>> = {
 };
 
 /**
- * S4 盤面。曲を待つ、曲名を表示、BET受付中、BET受付終了、デモで見た目だけが変わる。
+ * S4 盤面。曲を待つ、盤面を出した、BET受付中、BET受付終了、デモで見た目だけが変わる。
  * 見るものは上、押すもの（チップ）は下に置く。
  */
 export function Board(): JSX.Element {
@@ -29,20 +34,18 @@ export function Board(): JSX.Element {
   const table = useAtomValue(atoms.table);
   const result = useAtomValue(atoms.result);
   const canBet = useAtomValue(atoms.canBet);
-  const canUndo = useAtomValue(atoms.canUndo);
   const timeUp = useAtomValue(atoms.timeUp);
+  const singing = useAtomValue(atoms.singing);
 
   if (stage === "waiting") return <Waiting artist={table.dataset?.artist.name} />;
 
-  // 0秒になったら、サーバーが締める（猶予のあと）のを待たずに受付終了を見せる
-  const locked = stage === "locked" || (stage === "betting" && timeUp);
+  // 0秒になったら、サーバーが締める（猶予のあと）のを待たずに受付終了を見せる。歌唱中は暗くしない
+  const locked = (stage === "locked" && !singing) || (stage === "betting" && timeUp);
   const live = canBet && !timeUp;
   return (
     <>
       <main className="screen board" data-locked={locked || undefined} data-demo={table.demo || undefined}>
-        <SongHeading demo={table.demo} title={table.song?.title} artist={table.dataset?.artist.name}>
-          {NOTE[stage]}
-        </SongHeading>
+        <SongHeading note={singing ? "カラオケ歌唱中" : NOTE[stage]} />
         {phase === "lobby" && (
           <div className="member-row">
             <MemberButtons />
@@ -52,38 +55,43 @@ export function Board(): JSX.Element {
         {/* 足もとの飾りはカードより先に描き、カードの後ろに敷く */}
         <BoardFoot />
         <CardGrid live={live} />
-        {locked && (
-          <div className="closed-banner" role="status">
-            <strong>BET受付終了</strong>
-            <span>{table.song?.title}</span>
-            <span>{table.dataset?.artist.name}</span>
-          </div>
-        )}
+        {locked && <ClosedBanner />}
       </main>
-      <ChipTray undoable={canUndo && !timeUp} />
+      <BoardTray />
     </>
   );
 }
 
-function SongHeading({
-  demo,
-  title,
-  artist,
-  children,
-}: {
-  demo: boolean;
-  title?: string;
-  artist?: string;
-  children: string | undefined;
-}) {
+function BoardTray() {
+  const canUndo = useAtomValue(atoms.canUndo);
+  const timeUp = useAtomValue(atoms.timeUp);
+  const singing = useAtomValue(atoms.singing);
+  const hostMode = useAtomValue(atoms.hostMode);
+  return singing && hostMode ? <SingControls /> : <ChipTray undoable={canUndo && !timeUp} />;
+}
+
+function SongHeading({ note }: { note: string | undefined }) {
+  const { demo } = useAtomValue(atoms.table);
+  const { title, sub } = useAtomValue(atoms.heading);
   return (
     <header className="song">
       <ViewTransition name="song-title">
         <h1 className="song-title">{title}</h1>
       </ViewTransition>
-      {!demo && <p className="song-artist">{artist}</p>}
-      {children && <p className="song-note">{children}</p>}
+      {!demo && <p className="song-artist">{sub}</p>}
+      {note && <p className="song-note">{note}</p>}
     </header>
+  );
+}
+
+function ClosedBanner() {
+  const { title, sub, hidden } = useAtomValue(atoms.heading);
+  return (
+    <div className="closed-banner" role="status">
+      <strong>BET受付終了</strong>
+      <span>{title}</span>
+      {!hidden && <span>{sub}</span>}
+    </div>
   );
 }
 
@@ -92,7 +100,7 @@ export function CardGrid({ live }: { live: boolean }): JSX.Element {
   // 受付中、受付終了、結果で同じ盤面を見せる。画面が変わっても盤面は名前でつなぎ、入れ替えずに位置を移す
   return (
     <ViewTransition name="board">
-      <div className="grid">
+      <div className="grid" style={GLOW_STYLE}>
         {board.map((word) => (
           <WordCard key={word.id} word={word} live={live} />
         ))}

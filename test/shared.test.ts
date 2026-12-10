@@ -328,7 +328,7 @@ describe("端末から届くメッセージの形（ClientMessageSchema）", () 
     { kind: "abort" },
     { kind: "reveal" },
     { kind: "undo" },
-    { kind: "nextSong", songId: real!.songs[1]!.id },
+    { kind: "nextSong", songId: artistA.songs[1]!.id },
     { kind: "final" },
     { kind: "end" },
     { kind: "playAgain" },
@@ -337,6 +337,14 @@ describe("端末から届くメッセージの形（ClientMessageSchema）", () 
     { kind: "demoReveal" },
     { kind: "demoRetry" },
     { kind: "demoEnd" },
+    { kind: "syncStart" },
+    { kind: "syncAdjust", deltaMs: -5000 },
+    { kind: "syncAdjust", deltaMs: -1000 },
+    { kind: "syncAdjust", deltaMs: 1000 },
+    { kind: "syncAdjust", deltaMs: 5000 },
+    { kind: "syncReset" },
+    { kind: "manualGlow", wordId: real!.words[0]!.id },
+    { kind: "syncEnd" },
   ])("司会者の操作は、版番号を付ければそのまま通る: $kind", (action) => {
     // Arrange
     const message = { type: "admin", expectedVersion: 3, action };
@@ -353,6 +361,9 @@ describe("端末から届くメッセージの形（ClientMessageSchema）", () 
     { name: "曲名を出すのに曲がない", action: { kind: "showTitle" } },
     { name: "次の曲に曲がない", action: { kind: "nextSong" } },
     { name: "設定の選択肢にない曲数", action: { kind: "updateSettings", settings: { songCount: 7 } } },
+    { name: "±1秒・±5秒でない補正（F25）", action: { kind: "syncAdjust", deltaMs: 2000 } },
+    { name: "幅のない補正", action: { kind: "syncAdjust" } },
+    { name: "ワードのない手動発光", action: { kind: "manualGlow" } },
     { name: "知らない操作", action: { kind: "openDoor" } },
     { name: "空の操作名", action: { kind: "" } },
   ])("司会者の操作で、要る項目がないもの、選択肢にない値、知らない操作は断る: $name", ({ action }) => {

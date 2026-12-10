@@ -41,6 +41,7 @@ export const overrides: NonNullable<NonNullable<ViteUserConfig["lint"]>["overrid
       "eslint/no-restricted-globals": ["error", ...CONFUSING_GLOBALS, ...DIRECT_IO],
       "party/async-in-transition": "error",
       "party/form-action": "error",
+      "party/song-title": "error",
     },
   },
   {

@@ -8,6 +8,7 @@ import type { Dataset, Song } from "../../../shared/dataset";
 import { BestHitSchema, MemberSchema, TeamSchema } from "../../../shared/protocol";
 import type { BestHit, FinalStats, Member, Phase, RoundResult } from "../../../shared/protocol";
 import { NICKNAME_MAX, RoomCodeSchema, SettingsSchema } from "../../../shared/rules";
+import { SyncSchema } from "./karaoke";
 import { keepsLedgerRules, LedgerEntries } from "./ledger";
 import type { Ledger } from "./ledger";
 
@@ -59,6 +60,8 @@ export const RoomContextSchema = v.pipe(
     beforeTitle: Coins,
     /** 結果発表のあいだだけ（typestate で絞る）。 */
     beforeReveal: v.nullable(BeforeRevealSchema),
+    /** 足す前の保存にはない。 */
+    sync: v.optional(v.nullable(SyncSchema), null),
   }),
   v.check((context) => keepsRoomRules(context)),
 );

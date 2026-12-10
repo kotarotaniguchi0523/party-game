@@ -34,7 +34,7 @@ test("ルームを作り、2人が部屋番号で参加して、1曲を賭けて
   });
 
   await test.step("BET受付中にはなこが置いたチップが、司会者の盤面のカードにも積まれる", async () => {
-    // Arrange: 司会者がゲームを始め、歌手と曲を選んで曲名を出し、BETスタートを押した
+    // Arrange: 司会者がゲームを始め、歌手と曲を選んで盤面を出し、BETスタートを押した
     await startBetting(host, hanako);
 
     // Act
@@ -68,8 +68,8 @@ test("ルームを作り、2人が部屋番号で参加して、1曲を賭けて
     await expect(hanako.room.beforeBet).toBeVisible();
   });
 
-  await test.step("司会者が曲名を取り消してゲームを終了すると、はなこに最終結果が出る", async () => {
-    // Arrange: 曲名を取り消して、曲を待つ局面に戻す
+  await test.step("司会者が盤面を取り消してゲームを終了すると、はなこに最終結果が出る", async () => {
+    // Arrange: 盤面を取り消して、曲を待つ局面に戻す
     await host.host.press("取り消し（曲を選ぶ前に戻す）");
     await hanako.room.waiting.waitFor();
 

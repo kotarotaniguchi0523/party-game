@@ -21,6 +21,7 @@ import * as atoms from "./atoms";
 import type { Problem } from "./report";
 import { stageChange } from "./transition";
 import type { StageChange } from "./transition";
+import { stageOf } from "./view-update";
 
 /** これより長く裏に回っていたら、戻ったときにつなぎ直す。 */
 const SLEEP_MS = 5000;
@@ -154,7 +155,7 @@ export function linkRoom(
         } else {
           // 局面が変わったときだけ、画面の切り替えにする
           const change =
-            message.type === "room.snapshot" ? stageChange(store.get(atoms.stage), atoms.stageOf(message.view)) : null;
+            message.type === "room.snapshot" ? stageChange(store.get(atoms.stage), stageOf(message.view)) : null;
           show(change, () => store.set(atoms.receive, message));
         }
       }

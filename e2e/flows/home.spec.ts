@@ -47,7 +47,7 @@ test("動き出す前に設定の札を押しても、動き出したら押し�
   await expect(page.getByRole("radio", { name: chosen.option })).toBeChecked();
   release();
 
-  // Assert: 押した札が塗られ、初めの札（10曲）は塗られない
+  // Assert: 押した札が塗られ、初めの札（3曲）は塗られない
   await expect(phone.newRoom.segment(chosen)).toHaveAttribute("data-selected", "true");
-  await expect(phone.newRoom.segment({ label: "曲数", option: "10曲" })).not.toHaveAttribute("data-selected");
+  await expect(phone.newRoom.segment({ label: "曲数", option: "3曲" })).not.toHaveAttribute("data-selected");
 });

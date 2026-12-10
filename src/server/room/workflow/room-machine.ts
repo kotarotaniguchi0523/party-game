@@ -15,6 +15,7 @@ import {
   RoomCodeSchema,
   SettingsSchema,
   songsLeft,
+  SYNC_STEPS,
 } from "../../../shared/rules";
 import {
   addPayouts,
@@ -26,6 +27,8 @@ import {
   undoBet,
   UndoEventSchema,
 } from "../domain/ledger";
+import { adjustOffset, beginSinging, clockTo, endSinging, glowWord, resetOffset } from "../domain/karaoke";
+import type { Sync } from "../domain/karaoke";
 import { RoomContextSchema, roundRecord, team, uniqueName } from "../domain/room";
 import type { BeforeReveal, RoomContext } from "../domain/room";
 import { betRejections, ledgerOr } from "./events";
@@ -34,17 +37,19 @@ import { betRejections, ledgerOr } from "./events";
 type InRound = { songId: string };
 
 // 待機からの曲名表示と、開示のあとの次の曲で同じ動き。残高が尽きたチームにはここで配る
+const freshSong = { ...noBets, sync: null };
+
 const titled = (context: RoomContext, songId: string) => ({
   songId,
   beforeTitle: context.coins,
   coins: Object.fromEntries(
     Object.entries(context.coins).map(([id, coins]) => [id, coins < CHIPS[0] ? RESCUE_COINS : coins]),
   ),
-  ...noBets,
+  ...freshSong,
   beforeReveal: null,
 });
 // 受付中と受付終了のあとで同じ動き。賭けを全部持ち主に戻す
-const aborted = (context: RoomContext) => ({ coins: refund(context), ...noBets, deadline: null });
+const aborted = (context: RoomContext) => ({ coins: refund(context), ...freshSong, deadline: null });
 
 /** 選んだ歌手のその曲を、まだ開示していない。 */
 const unplayed = (context: RoomContext, songId: string) =>
@@ -55,6 +60,38 @@ const unknownTeam = (context: RoomContext, teamId: string | null) =>
 
 /** 参加を断る理由。人数の上限（`full`）と、ないチーム（`invalid`）。 */
 const joinRejections = { ...betRejections, full: types<undefined>() };
+
+const events = {
+  join: types<{ memberId: string; nickname: string; teamId: string | null }>(),
+  "member.update": types<{ memberId: string; nickname?: string; teamId?: string | null }>(),
+  "bet.place": PlaceEventSchema,
+  "bet.undo": UndoEventSchema,
+  deadline: types<{ now: number }>(),
+  clock: types<{ now: number }>(),
+  updateSettings: v.object({ settings: v.partial(SettingsSchema) }),
+  addTeam: types<{}>(),
+  removeTeam: types<{}>(),
+  startGame: types<{}>(),
+  changeArtist: types<{ artistId: string }>(),
+  showTitle: types<{ songId: string }>(),
+  betStart: types<{ now: number }>(),
+  abort: types<{}>(),
+  reveal: types<{}>(),
+  undo: types<{}>(),
+  nextSong: types<{ songId: string }>(),
+  final: types<{}>(),
+  end: types<{}>(),
+  playAgain: types<{}>(),
+  close: types<{}>(),
+  syncStart: types<{ now: number }>(),
+  syncAdjust: v.object({ deltaMs: v.picklist(SYNC_STEPS), now: v.number() }),
+  syncReset: types<{ now: number }>(),
+  manualGlow: types<{ wordId: string; now: number }>(),
+  syncEnd: types<{}>(),
+};
+
+/** null は受け付けない。 */
+const resynced = (sync: Sync | null) => (sync === null ? undefined : { context: { sync } });
 
 /** ルームの局面の機械。時計は `betStart` と `deadline` のイベントで受け取る。 */
 export function createRoomMachine(datasets: readonly Dataset[]) {
@@ -84,35 +121,15 @@ export function createRoomMachine(datasets: readonly Dataset[]) {
   /** 歌手を選べるのは、データセットのある歌手。 */
   const knownArtist = (artistId: string) => datasetOf(datasets, artistId) !== undefined;
   /** 曲を離れる。待機中は、もとからこの値が入っている。 */
-  const noRound = { songId: null, deadline: null, ...noBets, beforeReveal: null };
+  const noRound = { songId: null, deadline: null, ...freshSong, beforeReveal: null };
+  const timelineOf = (context: RoomContext & InRound) => current(context).song.timeline;
 
   return setup({
     schemas: {
       input: v.object({ code: RoomCodeSchema, settings: SettingsSchema }),
       context: RoomContextSchema,
       tags: types<"demoAllowed">(),
-      events: {
-        join: types<{ memberId: string; nickname: string; teamId: string | null }>(),
-        "member.update": types<{ memberId: string; nickname?: string; teamId?: string | null }>(),
-        "bet.place": PlaceEventSchema,
-        "bet.undo": UndoEventSchema,
-        deadline: types<{ now: number }>(),
-        updateSettings: v.object({ settings: v.partial(SettingsSchema) }),
-        addTeam: types<{}>(),
-        removeTeam: types<{}>(),
-        startGame: types<{}>(),
-        changeArtist: types<{ artistId: string }>(),
-        showTitle: types<{ songId: string }>(),
-        betStart: types<{ now: number }>(),
-        abort: types<{}>(),
-        reveal: types<{}>(),
-        undo: types<{}>(),
-        nextSong: types<{ songId: string }>(),
-        final: types<{}>(),
-        end: types<{}>(),
-        playAgain: types<{}>(),
-        close: types<{}>(),
-      },
+      events,
       rejections: joinRejections,
     },
     // 締切時刻は受付中だけ、開示の前の点数は結果発表のあいだだけある。
@@ -131,7 +148,8 @@ export function createRoomMachine(datasets: readonly Dataset[]) {
     id: "room",
     // 違う版の保存は戻さない（ルームは長く残らないので移し替えない）。
     // 2: 開示した曲の記録の最高配当を、同点のチームをみな持つ一覧（bestHits）にし、台帳に取り消しの記録（undone）を足した
-    version: "2",
+    // 3: 同期（sync）を足した
+    version: "3",
     // コインは開始のときに配る
     context: ({ input }) => ({
       ...input,
@@ -229,6 +247,17 @@ export function createRoomMachine(datasets: readonly Dataset[]) {
       },
       locked: {
         on: {
+          syncStart: ({ context, event }) => resynced(beginSinging(context.sync, timelineOf(context), event.now)),
+          syncAdjust: ({ context, event }) =>
+            resynced(adjustOffset(context.sync, timelineOf(context), event.deltaMs, event.now)),
+          syncReset: ({ context, event }) => resynced(resetOffset(context.sync, timelineOf(context), event.now)),
+          manualGlow: ({ context, event }) => {
+            const onBoard = boardFor(context).some((word) => word.id === event.wordId);
+            return resynced(onBoard ? glowWord(context.sync, event.wordId, event.now) : null);
+          },
+          syncEnd: ({ context }) => resynced(endSinging(context.sync)),
+          clock: ({ context, event }) => resynced(clockTo(context.sync, timelineOf(context), event.now)),
+          // 同期は残す（開示のあとは時刻を進めず、取り消せば続きから光る）
           reveal: {
             target: "revealed",
             context: ({ context }) => {

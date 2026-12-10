@@ -2,10 +2,10 @@ import { useEffect, useRef } from "react";
 import type { CSSProperties, JSX, ReactNode } from "react";
 import { playChip, playFanfare, playJingle } from "../client/effects/sound";
 import type { TutorialScene } from "../client/tutorial";
-import { DEMO_DATASET } from "../shared/demo";
+import { DEMO_DATASET, DEMO_SONG } from "../shared/demo";
 import type { Word } from "../shared/dataset";
 import { payout } from "../shared/payout";
-import { CHIPS, DEFAULT_SETTINGS } from "../shared/rules";
+import { CHIPS, DEFAULT_SETTINGS, TITLE_LATER } from "../shared/rules";
 import { Sparkles } from "./Dressing";
 import { heatOf } from "./heat";
 import { formatCoins, formatDelta, teamStyle } from "./team";
@@ -31,11 +31,11 @@ const SOUNDS: Record<Cue, () => () => void> = {
   fanfare: () => playFanfare(true),
 };
 
-/** 盤面に並べるワード。デモの盤面（src/shared/demo.ts）から、当たり3つと外れ1つ。 */
-const WORDS = (["d1", "d8", "d6", "d3"] as const).map((id) => DEMO_DATASET.words.find((word) => word.id === id)!);
-const [KIMI, FRIDGE, PROMISE, SKY] = WORDS as [Word, Word, Word, Word];
-const SONG = DEMO_DATASET.songs[0]!.title;
+/** 盤面に並べるワード。デモの盤面（src/shared/demo.ts）から、当たり3つ（自転車は ×10）と外れ1つ（冷蔵庫は ×20）。 */
+const WORDS = (["d1", "d8", "d6", "d7"] as const).map((id) => DEMO_DATASET.words.find((word) => word.id === id)!);
+const [KIMI, FRIDGE, PROMISE, BIKE] = WORDS as [Word, Word, Word, Word];
 const ARTIST = DEMO_DATASET.artist.name;
+const SONG_TITLE = DEMO_SONG.title;
 const CODE = "4821";
 
 /** 設定は、ルームを作るときの既定（初期コイン、曲数、制限時間）。 */
@@ -120,11 +120,15 @@ function Stake({ chip, when }: { chip: number; when?: number }) {
   );
 }
 
+/** 4コマ目で、歌い終えて結果を出す秒と、コインが残高に着く秒。 */
+const RESULT_AT = 4.2;
+const PAID_AT = 6;
+
 /** 札の残高の文字数（styles が札の幅に収める）。 */
 const lengthOf = (coins: number) => ({ "--len": formatCoins(coins).length }) as CSSProperties;
 
 /**
- * 4コマ目の自チームとチーム2の札。自チームの残高は、コインが着き始めたら、賭けたあとの額から開示のあとの額に替わる
+ * 4コマ目の自チームとチーム2の札。自チームの残高は、コインが着いたら（PAID_AT 秒）、賭けたあとの額から開示のあとの額に替わる
  * （額は本物と同じく端末の言葉の区切りで書く）。
  */
 function Plates() {
@@ -134,8 +138,8 @@ function Plates() {
         <span className="standing-rank">1</span>
         <span className="standing-name">チーム1</span>
         <span className="standing-coins tut-swap" style={lengthOf(SETTLED)}>
-          <Shown to={3.6}>{formatCoins(STAKED)}</Shown>
-          <Shown from={3.6}>{formatCoins(SETTLED)}</Shown>
+          <Shown to={PAID_AT}>{formatCoins(STAKED)}</Shown>
+          <Shown from={PAID_AT}>{formatCoins(SETTLED)}</Shown>
         </span>
         <small className="standing-unit">枚</small>
       </li>
@@ -196,7 +200,7 @@ function Lobby() {
   );
 }
 
-/** 2コマ目。司会者が曲名を出し、BETスタートを押すと、残り時間が出て盤面が明るくなる。 */
+/** 2コマ目。司会者が盤面を出し（曲名は締め切りまで伏せる）、BETスタートを押すと、残り時間が出て盤面が明るくなる。 */
 function Title() {
   return (
     <>
@@ -215,8 +219,8 @@ function Title() {
         </Shown>
       </Bar>
       <header className="song tut-drop" style={at(0.8)}>
-        <h1 className="song-title">{SONG}</h1>
-        <p className="song-artist">{ARTIST}</p>
+        <h1 className="song-title">{ARTIST}</h1>
+        <p className="song-artist">{TITLE_LATER}</p>
       </header>
       <div className="grid tut-grid tut-wake" style={at(3.2)}>
         {WORDS.map((word) => (
@@ -228,7 +232,7 @@ function Title() {
         <span className="tut-swap">
           <Shown to={1}>
             <span className="button primary tut-press" style={at(0.5)}>
-              曲名を表示
+              盤面を出す
               <Tap when={0.3} />
             </span>
           </Shown>
@@ -325,7 +329,7 @@ function Bet({ cue, ms }: { cue: (sound: Cue) => void; ms: number }) {
         </span>
       </Bar>
       <header className="song">
-        <h1 className="song-title">{SONG}</h1>
+        <h1 className="song-title">{ARTIST}</h1>
       </header>
       <div className="grid tut-grid">
         <Card word={KIMI} />
@@ -339,7 +343,7 @@ function Bet({ cue, ms }: { cue: (sound: Cue) => void; ms: number }) {
           <Flight chip={HIT_CHIP} when={1.8} onLand={() => cue("chip")} />
           <Stake chip={HIT_CHIP} when={2.4} />
         </Card>
-        <Card word={SKY} />
+        <Card word={BIKE} />
       </div>
       <Tray />
     </>
@@ -352,30 +356,85 @@ const COINS = Array.from({ length: 12 }, (_, i) => ({
   style: { "--i": i, "--spread": `${((i % 5) - 2) * 14}px` } as CSSProperties,
 }));
 
-/** 4コマ目。当たりのカードが順に光り、外れの山が消え、当たりのコインが自チームの残高へ流れ込む。 */
+/**
+ * 歌われたときの光（本物の .card-glow）。`when` 秒に光り始める。光り終えたあとも金の縁が残る。
+ * ×10 と ×20 のカードでは、本物と同じく光の筋が回る。
+ */
+function Sung({ when }: { when: number }) {
+  return <span className="card-glow tut-in" style={{ ...at(when), "--glow-delay": `${when}s` } as CSSProperties} />;
+}
+
+/** 歌われた回数の札。`times` は光り始める秒の並びで、そのたびに回数が増える。 */
+function Count({ times }: { times: readonly number[] }) {
+  return (
+    <Shown from={times[0]}>
+      <span className="card-count tut-swap">
+        {times.map((when, i) => (
+          <Shown key={when} from={i === 0 ? undefined : when} to={times[i + 1]}>
+            {`♪${i + 1}`}
+          </Shown>
+        ))}
+      </span>
+    </Shown>
+  );
+}
+
+/** 歌って光る秒。きみは2回歌われる。 */
+const KIMI_SUNG = [0.8, 2.9] as const;
+const PROMISE_SUNG = 1.5;
+const BIKE_SUNG = 2.2;
+
+/**
+ * 4コマ目。締め切ると曲名が出て、歌われたワードのカードがそのたびに光り（×10 は光の筋が回る）、回数が増える。
+ * 歌い終えると、当たりのカードが金になり、外れの山が消え、当たりのコインが自チームの残高へ流れ込む。
+ */
 function Reveal({ cue }: { cue: (sound: Cue) => void }) {
   return (
     <>
       <Bar round={FIRST_ROUND}>
-        <span className="phase-label">結果発表</span>
+        <span className="tut-swap">
+          <Shown to={RESULT_AT}>
+            <span className="phase-label">歌唱中</span>
+          </Shown>
+          <Shown from={RESULT_AT}>
+            <span className="phase-label">結果発表</span>
+          </Shown>
+        </span>
       </Bar>
+      <header className="song tut-drop" style={at(0.2)}>
+        <h1 className="song-title">{SONG_TITLE}</h1>
+        <p className="song-artist">{ARTIST}</p>
+      </header>
       <Plates />
-      <p className="tut-win tut-in" style={at(3)}>
+      <p className="tut-win tut-in" style={at(PAID_AT - 0.6)}>
         当たり！ <strong>{formatDelta(SETTLED - START)}</strong>枚
       </p>
-      <div className="grid tut-grid tut-result">
-        <Card word={KIMI} className="tut-hit" style={at(0.6)} />
-        <Card word={FRIDGE} className="tut-miss" style={{ ...teamStyle(0), "--miss-at": "2.2s" } as CSSProperties}>
+      <div className="grid tut-grid tut-result" style={{ "--dur-glow": "2.4s" } as CSSProperties}>
+        <Card word={KIMI} className="tut-hit" style={at(RESULT_AT + 0.2)}>
+          <Sung when={KIMI_SUNG[0]} />
+          <Sung when={KIMI_SUNG[1]} />
+          <Count times={KIMI_SUNG} />
+        </Card>
+        <Card
+          word={FRIDGE}
+          className="tut-miss"
+          style={{ ...teamStyle(0), "--miss-at": `${RESULT_AT + 0.2}s` } as CSSProperties}
+        >
           <Stake chip={MISS_CHIP} />
         </Card>
-        <Card word={PROMISE} className="tut-hit" style={{ ...teamStyle(0), ...at(1.2) }}>
+        <Card word={PROMISE} className="tut-hit" style={{ ...teamStyle(0), ...at(RESULT_AT + 0.5) }}>
           <Stake chip={HIT_CHIP} />
+          <Sung when={PROMISE_SUNG} />
+          <Count times={[PROMISE_SUNG]} />
         </Card>
-        <Card word={SKY} className="tut-hit" style={at(1.8)} />
+        <Card word={BIKE} className="tut-hit" style={at(RESULT_AT + 0.8)}>
+          <Sung when={BIKE_SUNG} />
+          <Count times={[BIKE_SUNG]} />
+        </Card>
       </div>
       <span
         className="tut-coins"
-        style={at(2.6)}
+        style={at(PAID_AT - 1)}
         onAnimationStart={(event) => {
           if (event.target === event.currentTarget) cue("coin");
         }}

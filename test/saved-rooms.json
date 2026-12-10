@@ -56,7 +56,7 @@
           "nextTimerId": 0,
           "machine": {
             "id": "room",
-            "version": "2"
+            "version": "3"
           }
         },
         "demo": null,
@@ -133,7 +133,7 @@
           "nextTimerId": 0,
           "machine": {
             "id": "room",
-            "version": "2"
+            "version": "3"
           }
         },
         "demo": {
@@ -246,7 +246,7 @@
           "nextTimerId": 0,
           "machine": {
             "id": "room",
-            "version": "2"
+            "version": "3"
           }
         },
         "demo": {
@@ -359,7 +359,7 @@
           "nextTimerId": 0,
           "machine": {
             "id": "room",
-            "version": "2"
+            "version": "3"
           }
         },
         "demo": null,
@@ -462,7 +462,7 @@
           "nextTimerId": 0,
           "machine": {
             "id": "room",
-            "version": "2"
+            "version": "3"
           }
         },
         "demo": null,
@@ -551,7 +551,7 @@
           "nextTimerId": 0,
           "machine": {
             "id": "room",
-            "version": "2"
+            "version": "3"
           }
         },
         "demo": null,
@@ -671,7 +671,7 @@
           "nextTimerId": 0,
           "machine": {
             "id": "room",
-            "version": "2"
+            "version": "3"
           }
         },
         "demo": null,
@@ -791,7 +791,7 @@
           "nextTimerId": 0,
           "machine": {
             "id": "room",
-            "version": "2"
+            "version": "3"
           }
         },
         "demo": {
@@ -909,7 +909,7 @@
           "nextTimerId": 0,
           "machine": {
             "id": "room",
-            "version": "2"
+            "version": "3"
           }
         },
         "demo": null,
@@ -1007,7 +1007,7 @@
           "nextTimerId": 0,
           "machine": {
             "id": "room",
-            "version": "2"
+            "version": "3"
           }
         },
         "demo": null,

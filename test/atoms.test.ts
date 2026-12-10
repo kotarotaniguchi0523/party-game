@@ -10,6 +10,7 @@ import { withoutAnswers } from "../src/shared/dataset";
 import type { AdminAction } from "../src/shared/protocol";
 import { DEFAULT_SETTINGS } from "../src/shared/rules";
 import {
+  artistA,
   artistB,
   artistTie,
   asIs,
@@ -838,15 +839,14 @@ describe("つなぎ直し", () => {
   });
 });
 
-describe("つなぎ直し（本物のデータセット）", () => {
+describe("つなぎ直し（同じ ID の曲を持つ2人の歌手）", () => {
   it("切れているあいだに、ほかの歌手の同じ ID の曲の受付中になっていたら、戻さない（流した曲の数が違う）", () => {
-    // Arrange: src/data の2人の歌手は、どちらも同じ ID の曲を持つ。1人目の曲で置いて返事を待つあいだに切れ、
+    // Arrange: 2人の歌手が、どちらも同じ ID の曲を持つ。1人目の曲で置いて返事を待つあいだに切れ、
     // そのあいだに開示して歌手を替え、2人目の同じ ID の曲の受付になった
-    const sets = sampleDatasets();
-    const [first, second] = sets;
-    const shared = first!.songs.find((song) => second!.songs.some((other) => other.id === song.id))!;
-    const room = startedRoom(DEFAULT_SETTINGS, first!.artist.id, sets);
-    room.go({ kind: "showTitle", songId: shared.id });
+    const [shared] = artistA.songs;
+    const second = { ...artistB, songs: [{ ...artistB.songs[0]!, id: shared!.id }] };
+    const room = startedRoom(DEFAULT_SETTINGS, artistA.artist.id, [artistA, second]);
+    room.go({ kind: "showTitle", songId: shared!.id });
     room.go({ kind: "betStart" });
     const network = new FakeNetwork(room);
     const alice = network.connect(room.alice);
@@ -854,15 +854,15 @@ describe("つなぎ直し（本物のデータセット）", () => {
     alice.drop();
     network.alarm();
     room.go({ kind: "reveal" });
-    room.go({ kind: "changeArtist", artistId: second!.artist.id });
-    room.go({ kind: "showTitle", songId: shared.id });
+    room.go({ kind: "changeArtist", artistId: second.artist.id });
+    room.go({ kind: "showTitle", songId: shared!.id });
     room.go({ kind: "betStart" });
 
     // Act
     alice.reconnect();
 
     // Assert
-    expect(alice.store.get(atoms.table).song?.id).toBe(shared.id);
+    expect(alice.store.get(atoms.table).song?.id).toBe(shared!.id);
     expect(alice.store.get(atoms.returned)).toEqual([]);
   });
 });
@@ -1000,7 +1000,7 @@ describe("デモ", () => {
     expect(alice.store.get(atoms.returned)).toEqual([]);
   });
 
-  it("デモの開示の結果も、練習の盤面と賭けから端末で出す（きみ 500 × 1.5 = 750）", () => {
+  it("デモの開示の結果も、練習の盤面と賭けから端末で出す（きみ 500 × 2 = 1000）", () => {
     // Arrange
     const { room, network, alice } = practicing();
     alice.store.set(atoms.selectedChip, 500);
@@ -1012,9 +1012,9 @@ describe("デモ", () => {
 
     // Assert
     expect(alice.store.get(atoms.result)).toEqual({
-      answers: ["d1", "d3", "d6"],
-      payouts: { t1: 750 },
-      deltas: { t1: 250 },
+      answers: ["d1", "d3", "d6", "d7"],
+      payouts: { t1: 1000 },
+      deltas: { t1: 500 },
     });
     expect(alice.store.get(atoms.table)).toMatchObject({ demo: true, open: false });
     expect(alice.store.get(atoms.screen)).toBe("board");
@@ -1043,7 +1043,7 @@ describe("デモ", () => {
     expect(alice.store.get(atoms.cardStack("d1"))).toMatchObject([{ teamId: "t2", amount: 100, pending: false }]);
   });
 
-  it("司会者がデモの答えを開示すると、参加者の端末にも練習の結果を出す（盤面のまま。きみ 100 × 1.5 = 150）", () => {
+  it("司会者がデモの答えを開示すると、参加者の端末にも練習の結果を出す（盤面のまま。きみ 100 × 2 = 200）", () => {
     // Arrange: ボブが練習の盤面のきみに 100 を置いた
     const { room, network, bob } = lobbyDemo();
     bob.store.set(atoms.selectedChip, 100);
@@ -1055,7 +1055,7 @@ describe("デモ", () => {
 
     // Assert
     expect(bob.store.get(atoms.stage)).toBe("practiceRevealed");
-    expect(bob.store.get(atoms.result)?.payouts).toEqual({ t2: 150 });
+    expect(bob.store.get(atoms.result)?.payouts).toEqual({ t2: 200 });
     expect(bob.store.get(atoms.screen)).toBe("board");
   });
 
@@ -1076,6 +1076,7 @@ describe("デモ", () => {
 describe("司会者の操作", () => {
   it.for<AdminAction>([
     { kind: "reveal" },
+    { kind: "syncEnd" },
     { kind: "final" },
     { kind: "end" },
     { kind: "playAgain" },
@@ -1093,12 +1094,12 @@ describe("司会者の操作", () => {
     expect(alice.sent).toEqual([]);
   });
 
-  it("確認する操作のうち、取り消しで戻せないのは、もう一度遊ぶと閉じるだけ", () => {
+  it("確認する操作のうち、取り消しで戻せないのは、同期の終了ともう一度遊ぶと閉じるだけ", () => {
     // Act
     const noUndo = Object.keys(atoms.CONFIRM_QUESTION).filter((kind) => atoms.NO_UNDO.has(kind as AdminAction["kind"]));
 
     // Assert
-    expect(noUndo).toEqual(["playAgain", "close"]);
+    expect(noUndo).toEqual(["syncEnd", "playAgain", "close"]);
   });
 
   it("確かめて送るときは版番号を付け、ダイアログを閉じて返事を待つ", () => {
@@ -1844,11 +1845,16 @@ describe("上の帯", () => {
       phase: "waiting",
     },
   ])("設定の曲数を流し終えたら、ラウンドの番号は曲数で止まる（本物のデータセット）: $name", ({ after, phase }) => {
-    // Arrange
+    // Arrange: 歌手を替えながら、設定の曲数だけ流す（歌手ごとの曲数はデータで変わる）
     const sets = sampleDatasets();
-    const [artist] = sets;
-    const room = startedRoom(DEFAULT_SETTINGS, artist!.artist.id, sets);
-    for (const song of artist!.songs.slice(0, DEFAULT_SETTINGS.songCount)) playSong(room, song.id);
+    const songs = sets
+      .flatMap((set) => set.songs.map((song) => ({ artistId: set.artist.id, songId: song.id })))
+      .slice(0, DEFAULT_SETTINGS.songCount);
+    const room = startedRoom(DEFAULT_SETTINGS, songs[0]!.artistId, sets);
+    for (const { artistId, songId } of songs) {
+      room.go({ kind: "changeArtist", artistId });
+      playSong(room, songId);
+    }
     after(room);
 
     // Act
@@ -1912,11 +1918,11 @@ function playSongUntil(room: ReturnType<typeof startedRoom>, until: "betting" | 
 
 describe("残り時間", () => {
   /**
-   * BETスタートした曲A1（制限時間 20秒、ルームの時計は締切の 20秒前）に、端末の時計を `ticker` にしたアリスの端末をつなぐ。
+   * BETスタートした曲A1（制限時間は 20秒にする。ルームの時計は締切の 20秒前）に、端末の時計を `ticker` にしたアリスの端末をつなぐ。
    * `ticker` の時刻はルームの時計とずらしてある（ずれはつないだときに測る）。
    */
   function timedTerminal(ticker = new FakeTicker(5000)) {
-    const room = bettingRoom();
+    const room = bettingRoom({ ...DEFAULT_SETTINGS, betSeconds: 20 });
     const alice = new Terminal(new FakeNetwork(room), room.alice);
     alice.store.set(atoms.clock, ticker);
     alice.reconnect();
@@ -3051,6 +3057,37 @@ describe("司会者モード", () => {
 
     // Assert
     expect(closed).toBe(false);
+    expect(alice.store.get(atoms.hostSheetOpen)).toBe(true);
+  });
+
+  it("締めたあと同期を始めたらシートを閉じ（操作は盤面の下）、歌唱中に開き直したら開いたまま", () => {
+    // Arrange
+    const { network, room, alice } = lockedTerminal();
+    alice.store.set(atoms.hostSheetOpen, true);
+
+    // Act
+    network.go(room.alice, { kind: "syncStart" });
+    const closed = alice.store.get(atoms.hostSheetOpen);
+    alice.store.set(atoms.hostSheetOpen, true);
+    network.go(room.alice, { kind: "syncAdjust", deltaMs: 1000 });
+
+    // Assert
+    expect(closed).toBe(false);
+    expect(alice.store.get(atoms.hostSheetOpen)).toBe(true);
+  });
+
+  it("歌唱中に開示して取り消したら、シートは開いたまま", () => {
+    // Arrange
+    const { network, room, alice } = lockedTerminal();
+    network.go(room.alice, { kind: "syncStart" });
+    network.go(room.alice, { kind: "reveal" });
+    alice.store.set(atoms.hostSheetOpen, true);
+
+    // Act
+    network.go(room.alice, { kind: "undo" });
+
+    // Assert
+    expect(alice.store.get(atoms.stage)).toBe("locked");
     expect(alice.store.get(atoms.hostSheetOpen)).toBe(true);
   });
 

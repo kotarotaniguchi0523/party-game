@@ -9,10 +9,11 @@ import type { RoomService } from "../src/server/room/service/room-service";
 import type { Stored } from "../src/server/room/service/stored";
 import type { AdminAction, ClientMessage, Pass, RoomView, ServerMessage } from "../src/shared/protocol";
 import { CLOSE_REFUSED } from "../src/shared/protocol";
-import { CHIPS, DEFAULT_SETTINGS, GRACE_MS } from "../src/shared/rules";
+import { CHIPS, DEFAULT_SETTINGS, GLOW_LEAD_MS, GRACE_MS } from "../src/shared/rules";
 import type { Dataset } from "../src/shared/dataset";
 import { artistA, datasets } from "./datasets";
 import { FakeAlarm, FakeLog, FakeOutbox, FakePeer, FakeRoomStore, roomDeps } from "./fakes";
+import { covers } from "./requirements";
 import savedRooms from "./saved-rooms.json";
 
 /** いま Worker に入っているデータセットの版。 */
@@ -1299,5 +1300,137 @@ describe("接続のエラー", () => {
         fields: { error: expect.objectContaining({ name: "Error", message: "connection reset" }) },
       },
     ]);
+  });
+});
+
+describe("歌唱中の同期", () => {
+  /** 曲A1 を締めて、同期を始めたところ。`t0` は同期開始を押した時刻（曲の0秒）。出現は 3秒に2つ、12秒に1つ、曲の長さは 30秒。 */
+  async function singing() {
+    const room = betting();
+    room.clock.now = room.deadline + GRACE_MS;
+    await room.service.alarm();
+    go(room, room.alice.peer, { kind: "syncStart" });
+    return { ...room, t0: room.clock.now };
+  }
+  type SavedSync = { startedAt: number; offsetMs: number; glows: { id: string }[] };
+  const glowIds = (peer: FakePeer) => viewOf(peer).sync!.glows.map((glow) => glow.id);
+  const syncSaved = (room: Setup) =>
+    (room.store.room as { saved: { room: { context: { sync: SavedSync } } } }).saved.room.context;
+
+  it("同期開始は、曲の0秒にした時刻を保存して全部の端末に配り、次の出現にアラームを入れる", covers("F24"), async () => {
+    // Act
+    const room = await singing();
+    const expected = { startedAt: room.t0, offsetMs: 0, ended: false, glows: [] };
+
+    // Assert
+    expect(viewOf(room.alice.peer).sync).toMatchObject(expected);
+    expect(viewOf(room.bob.peer).sync).toMatchObject(expected);
+    expect(syncSaved(room).sync).toMatchObject({ startedAt: room.t0, offsetMs: 0 });
+    expect(room.alarm.at).toBe(room.t0 + 3000 - GLOW_LEAD_MS);
+  });
+
+  it(
+    "出現のアラームが鳴ったら、発光を保存して全部の端末に配り、次の出現にアラームを入れ直す",
+    covers("F26"),
+    async () => {
+      // Arrange
+      const room = await singing();
+      room.clock.now = room.t0 + 1000;
+
+      // Act
+      await room.service.alarm();
+
+      // Assert
+      expect(glowIds(room.alice.peer)).toEqual(["o0", "o1"]);
+      expect(glowIds(room.bob.peer)).toEqual(["o0", "o1"]);
+      expect(syncSaved(room).sync.glows.map((glow) => glow.id)).toEqual(["o0", "o1"]);
+      expect(room.alarm.at).toBe(room.t0 + 12_000 - GLOW_LEAD_MS);
+    },
+  );
+
+  it("補正は保存して全部の端末に配り、アラームを入れ直す", covers("F25"), async () => {
+    // Arrange
+    const room = await singing();
+
+    // Act
+    go(room, room.alice.peer, { kind: "syncAdjust", deltaMs: -5000 });
+
+    // Assert
+    expect(viewOf(room.bob.peer).sync).toMatchObject({ startedAt: room.t0, offsetMs: -5000 });
+    expect(syncSaved(room).sync).toMatchObject({ startedAt: room.t0, offsetMs: -5000 });
+    expect(room.alarm.at).toBe(room.t0 + 3000 + 5000 - GLOW_LEAD_MS);
+  });
+
+  it(
+    "歌唱中に Durable Object が再起動したら、過ぎた出現をまとめて配り、次の出現にアラームを掛け直す",
+    covers("例外59"),
+    async () => {
+      // Arrange: 補正 -1秒で同期中。休んでいるあいだに、最初の2つの出現（4秒）の光り始めを過ぎた
+      const room = await singing();
+      go(room, room.alice.peer, { kind: "syncAdjust", deltaMs: -1000 });
+      room.clock.now = room.t0 + 5000;
+      const again = reopen(room);
+
+      // Act: 入れてあったアラームが、起きた Durable Object で鳴る
+      await again.alarm();
+
+      // Assert
+      expect(viewOf(room.bob.peer).sync).toMatchObject({
+        startedAt: room.t0,
+        offsetMs: -1000,
+        glows: [
+          { id: "o0", wordId: "a-summer", at: room.t0 + 4000 },
+          { id: "o1", wordId: "a-bike", at: room.t0 + 4000 },
+        ],
+      });
+      expect(syncSaved(room).sync.glows.map((glow) => glow.id)).toEqual(["o0", "o1"]);
+      expect(room.alarm.at).toBe(room.t0 + 12_000 + 1000 - GLOW_LEAD_MS);
+    },
+  );
+
+  it("再起動のあとにつないだ端末にも、過ぎた出現を入れた局面を送る", covers("例外59"), async () => {
+    // Arrange
+    const room = await singing();
+    room.clock.now = room.t0 + 5000;
+    const again = reopen(room);
+    const peer = new FakePeer();
+
+    // Act
+    again.connect(peer, room.bob.pass, "req-connect");
+
+    // Assert
+    expect(glowIds(peer)).toEqual(["o0", "o1"]);
+  });
+
+  it("再起動しても、知らせた出現は二重に入らない", covers("例外59", "例外58"), async () => {
+    // Arrange: 最初の2つを配ったあとで再起動し、12秒の出現の光り始め（10秒）に鳴る
+    const room = await singing();
+    room.clock.now = room.t0 + 1000;
+    await room.service.alarm();
+    room.clock.now = room.t0 + 10_000;
+    const again = reopen(room);
+
+    // Act
+    await again.alarm();
+
+    // Assert
+    expect(glowIds(room.bob.peer)).toEqual(["o0", "o1", "o2"]);
+    expect(room.alarm.at).toBe(room.t0 + 30_000);
+  });
+
+  it("同期を終えたあとに残っていたアラームが鳴っても、何も光らせず何も配らない", covers("F28"), async () => {
+    // Arrange
+    const room = await singing();
+    go(room, room.alice.peer, { kind: "syncEnd" });
+    const before = received(room.bob.peer).length;
+    room.clock.now = room.t0 + 1000;
+
+    // Act
+    await room.service.alarm();
+
+    // Assert
+    expect(received(room.bob.peer)).toHaveLength(before);
+    expect(viewOf(room.bob.peer).sync).toMatchObject({ ended: true, glows: [] });
+    expect(room.alarm.at).toBe(room.t0 + 12 * HOUR);
   });
 });

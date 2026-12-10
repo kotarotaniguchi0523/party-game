@@ -1,0 +1,237 @@
+{
+  "schemaVersion": 1,
+  "artist": {
+    "id": "mrs-green-apple",
+    "name": "Mrs. GREEN APPLE"
+  },
+  "words": [
+    {
+      "id": "mga-ai",
+      "text": "愛",
+      "odds": 2
+    },
+    {
+      "id": "mga-kimi",
+      "text": "君",
+      "odds": 2
+    },
+    {
+      "id": "mga-kyou",
+      "text": "今日",
+      "odds": 2
+    },
+    {
+      "id": "mga-kokoro",
+      "text": "心",
+      "odds": 2
+    },
+    {
+      "id": "mga-boku",
+      "text": "僕",
+      "odds": 3
+    },
+    {
+      "id": "mga-otona",
+      "text": "大人",
+      "odds": 3
+    },
+    {
+      "id": "mga-shiawase",
+      "text": "幸せ",
+      "odds": 3
+    },
+    {
+      "id": "mga-koi",
+      "text": "恋",
+      "odds": 3
+    },
+    {
+      "id": "mga-natsu",
+      "text": "夏",
+      "odds": 5
+    },
+    {
+      "id": "mga-sekai",
+      "text": "世界",
+      "odds": 5
+    },
+    {
+      "id": "mga-yume",
+      "text": "夢",
+      "odds": 5
+    },
+    {
+      "id": "mga-takaramono",
+      "text": "宝物",
+      "odds": 5
+    },
+    {
+      "id": "mga-eiga",
+      "text": "映画",
+      "odds": 10
+    },
+    {
+      "id": "mga-taiyou",
+      "text": "太陽",
+      "odds": 10
+    },
+    {
+      "id": "mga-fuurin",
+      "text": "風鈴",
+      "odds": 10
+    },
+    {
+      "id": "mga-suika",
+      "text": "スイカ",
+      "odds": 20
+    }
+  ],
+  "songs": [
+    {
+      "id": "ao-to-natsu",
+      "title": "青と夏",
+      "answers": [
+        "mga-ai",
+        "mga-kimi",
+        "mga-kyou",
+        "mga-boku",
+        "mga-otona",
+        "mga-koi",
+        "mga-natsu",
+        "mga-takaramono",
+        "mga-eiga",
+        "mga-fuurin",
+        "mga-suika"
+      ],
+      "timeline": {
+        "durationMs": 270000,
+        "occurrences": [
+          {
+            "wordId": "mga-kyou",
+            "atMs": 26410
+          },
+          {
+            "wordId": "mga-fuurin",
+            "atMs": 31520
+          },
+          {
+            "wordId": "mga-natsu",
+            "atMs": 45230
+          },
+          {
+            "wordId": "mga-koi",
+            "atMs": 56244
+          },
+          {
+            "wordId": "mga-eiga",
+            "atMs": 60420
+          },
+          {
+            "wordId": "mga-eiga",
+            "atMs": 65620
+          },
+          {
+            "wordId": "mga-boku",
+            "atMs": 69826
+          },
+          {
+            "wordId": "mga-fuurin",
+            "atMs": 92060
+          },
+          {
+            "wordId": "mga-suika",
+            "atMs": 94459
+          },
+          {
+            "wordId": "mga-ai",
+            "atMs": 106679
+          },
+          {
+            "wordId": "mga-otona",
+            "atMs": 112280
+          },
+          {
+            "wordId": "mga-takaramono",
+            "atMs": 115190
+          },
+          {
+            "wordId": "mga-natsu",
+            "atMs": 126740
+          },
+          {
+            "wordId": "mga-koi",
+            "atMs": 129715
+          },
+          {
+            "wordId": "mga-koi",
+            "atMs": 148401
+          },
+          {
+            "wordId": "mga-koi",
+            "atMs": 152080
+          },
+          {
+            "wordId": "mga-natsu",
+            "atMs": 190590
+          },
+          {
+            "wordId": "mga-kimi",
+            "atMs": 193326
+          },
+          {
+            "wordId": "mga-koi",
+            "atMs": 201420
+          },
+          {
+            "wordId": "mga-eiga",
+            "atMs": 205020
+          },
+          {
+            "wordId": "mga-ai",
+            "atMs": 208122
+          },
+          {
+            "wordId": "mga-koi",
+            "atMs": 210780
+          },
+          {
+            "wordId": "mga-kyou",
+            "atMs": 215780
+          },
+          {
+            "wordId": "mga-natsu",
+            "atMs": 225385
+          },
+          {
+            "wordId": "mga-eiga",
+            "atMs": 226200
+          },
+          {
+            "wordId": "mga-kimi",
+            "atMs": 229210
+          },
+          {
+            "wordId": "mga-eiga",
+            "atMs": 231360
+          },
+          {
+            "wordId": "mga-boku",
+            "atMs": 234376
+          },
+          {
+            "wordId": "mga-eiga",
+            "atMs": 236530
+          },
+          {
+            "wordId": "mga-boku",
+            "atMs": 239225
+          },
+          {
+            "wordId": "mga-natsu",
+            "atMs": 240380
+          }
+        ]
+      }
+    }
+  ]
+}

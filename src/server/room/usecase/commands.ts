@@ -1,9 +1,6 @@
 /**
- * ルームのユースケース。どれも純粋な関数で、(状態, 操作, いまの時刻) から (次の状態, 送るメッセージ, アラームの時刻) を決める。
- * I/O（保存、配信、アラーム、ログ）はしない。それはサービス（service/room-service.ts）が、ここで決めたとおりに行う。
- *
- * 状態（RoomState）はどれも書き換えずに新しい値に置き換え、変わらないところは同じ値のまま返す。だから、最後に書いた状態と
- * 同じ値かどうかで、書く必要があるか（isDirty）が分かる。
+ * ルームのユースケース。(状態, 操作, 時刻) から (次の状態, 送るメッセージ, アラーム) を決める純粋な関数。
+ * 変わらないところは同じ値を返すので、書く必要（isDirty）は値の同一で分かる。
  */
 import type { Dataset } from "../../../shared/dataset";
 import type {
@@ -46,7 +43,11 @@ export type Ctx = { datasets: readonly Dataset[]; now: number; newId: () => stri
 /** ユースケースが決めたこと: 次の状態、送るメッセージ（送る順）、入れておくアラームの時刻（なければ null）。 */
 export type Decision = { state: RoomState; out: Outgoing[]; alarmAt: number | null };
 
-const decided = (state: RoomState, out: Outgoing[]): Decision => ({ state, out, alarmAt: alarmAtOf(state) });
+const decided = (state: RoomState, out: Outgoing[], ctx: Ctx): Decision => ({
+  state,
+  out,
+  alarmAt: alarmAtOf(state, ctx.datasets),
+});
 
 /** 全員へのスナップショット。 */
 const broadcast = (state: RoomState, ctx: Ctx): Outgoing[] => [{ to: "all", message: snapshotOf(state, ctx) }];
@@ -83,14 +84,15 @@ export const isDirty = (written: RoomState | null, state: RoomState): boolean =>
   state.host !== written.host;
 
 /**
- * 締切時刻 + 猶予を過ぎていれば締める（過ぎたかは機械が `now` で決める）。アラームからも呼び、操作はすべてこれを通ってから処理する。
+ * 締切を過ぎていれば締め、時刻が来た出現を知らせる（機械が `now` で決める）。アラームと、どの操作の前にも呼ぶ。
  * `carried` は、休止から戻したときに締めてまだ配っていない知らせ。締めたら全員に今の局面を配るので、それに含まれる。
  */
 export function tick(state: RoomState, carried: readonly Outgoing[], ctx: Ctx): Decision {
-  const room = stepRoom(ctx.datasets, state.room, { type: "deadline", now: ctx.now });
-  if (room === null) return decided(state, [...carried]);
+  const closed = stepRoom(ctx.datasets, state.room, { type: "deadline", now: ctx.now });
+  const room = stepRoom(ctx.datasets, closed ?? state.room, { type: "clock", now: ctx.now }) ?? closed;
+  if (room === null) return decided(state, [...carried], ctx);
   const next = { ...state, room };
-  return decided(next, broadcast(next, ctx));
+  return decided(next, broadcast(next, ctx), ctx);
 }
 
 /** メンバー `memberId` の端末から届いたメッセージ。 */
@@ -105,7 +107,7 @@ export function receive(
   const step = handle(current, memberId, message, ctx);
   // 締め切った分の全員への局面は、操作で全員に局面を送り直すなら重ねて送らない
   const resent = step.out.some(({ to, message: sent }) => to === "all" && sent.type === "room.snapshot");
-  return decided(step.state, resent ? step.out : [...closing, ...step.out]);
+  return decided(step.state, resent ? step.out : [...closing, ...step.out], ctx);
 }
 
 /** 締めたあとの状態 `state` で、メンバー `memberId` のメッセージを処理する。 */
@@ -142,7 +144,7 @@ export function join(
   const room = stepRoom(ctx.datasets, state.room, { type: "join", memberId, ...input })!;
   const token = ctx.newId();
   const next = { ...state, room, tokens: { ...state.tokens, [memberId]: token } };
-  return { ...decided(next, broadcast(next, ctx)), pass: { code: room.context.code, memberId, token } };
+  return { ...decided(next, broadcast(next, ctx), ctx), pass: { code: room.context.code, memberId, token } };
 }
 
 /**
