@@ -221,9 +221,9 @@ const teamName = (id: string) => `チーム${id.slice(1)}`;
 /** 同じチームの同じ名前には、2から順に空いている番号を付ける。番号を付けても12に収まるよう、元の名前を1文字ずつ削る（例外33）。 */
 function numberedName(taken: readonly string[], nickname: string): string {
   if (!taken.includes(nickname)) return nickname;
-  // 文字（コードポイント）ごとに分けることを Array.from ではっきり書く（文字列の ... は no-misused-spread が止める。本番と同じ）
-  // oxlint-disable-next-line unicorn/prefer-spread -- 本番の uniqueName と同じく Array.from で文字ごとに分ける
-  const chars = Array.from(nickname);
+  // 文字（コードポイント）ごとに分ける（文字列の for...of はコードポイントごとに回る。本番と同じ）
+  const chars: string[] = [];
+  for (const char of nickname) chars.push(char);
   for (let n = 2; ; n++) {
     let base = chars;
     while (base.join("").length + String(n).length > NAME_MAX) base = base.slice(0, -1);

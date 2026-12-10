@@ -7,12 +7,10 @@ import { NICKNAME_FIELD, NO_TEAM, teamStyle } from "./team";
 export function NicknameField({
   value,
   onChange,
-  autoFocus,
   placeholder,
 }: {
   value: string;
   onChange: (value: string) => void;
-  autoFocus?: boolean;
   placeholder?: string;
 }): JSX.Element {
   return (
@@ -23,9 +21,6 @@ export function NicknameField({
       onChange={onChange}
       maxLength={NICKNAME_MAX}
       isRequired
-      // 呼ぶ側（ニックネーム変更のダイアログ）が決める
-      // oxlint-disable-next-line jsx-a11y/no-autofocus -- autoFocus を呼ぶ側（ニックネーム変更のダイアログ）から受けて渡すだけ
-      autoFocus={autoFocus}
     >
       <Label>ニックネーム（{NICKNAME_MAX}文字まで）</Label>
       <Input autoComplete="nickname" placeholder={placeholder} />

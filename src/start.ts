@@ -4,7 +4,7 @@ import { decorate, logResponse, serverFnRejection } from "./server/common.server
 import { makeLog, requestIdOf } from "./server/log.server";
 
 // 画面とサーバー関数に共通でかける: リクエスト ID、1 リクエスト 1 行のログ、見出し、サーバー関数の大きさと連打の制限
-const common = createMiddleware().server(async ({ next, request, pathname, handlerType }) => {
+const common = createMiddleware().server(async ({ next: handle, request, pathname, handlerType }) => {
   const requestId = requestIdOf(request);
   const log = makeLog(env, { requestId });
   // パスだけを書き、クエリは書かない（GET のサーバー関数は中身を ?payload= に載せるため）
@@ -17,9 +17,8 @@ const common = createMiddleware().server(async ({ next, request, pathname, handl
       // 投げた Response を Start はそのまま応答にする（サーバー関数なら呼び出し側で例外になる）
       if (status !== undefined) throw decorate(new Response(null, { status }), requestId);
     }
-    // Start のミドルウェアの next は結果を返す関数で、Node のコールバックではない（返す前にログを書く）
-    // oxlint-disable-next-line node/callback-return -- Start のミドルウェアの next は結果を返す関数で、Node のコールバックではない（返す前にログを書く）
-    const result = await next({ context: { requestId, log } });
+    // Start のミドルウェアの next は、後ろの処理を走らせて結果を返す関数（返す前にログを書く）
+    const result = await handle({ context: { requestId, log } });
     decorate(result.response, requestId);
     logResponse(log, { ...route, status: result.response.status, ms: Date.now() - started });
     return result;

@@ -60,9 +60,8 @@ export function ConfirmAlert({ isOpen, title, description, confirm, onConfirm, o
       <Heading slot="title">{title}</Heading>
       <p id={describedBy}>{description}</p>
       <div className="confirm-buttons">
-        {/* 取り消せない操作の確認なので、開いたら安全な「やめる」にフォーカスを置く（Enter で実行させない）。そのため autofocus を使う */}
-        {/* oxlint-disable-next-line jsx-a11y/no-autofocus -- 取り消せない操作の確認で、開いたら安全な「やめる」にフォーカスを置く（Enter で実行させない） */}
-        <Button className="button plain" autoFocus onPress={() => onCancel()}>
+        {/* 開くとフォーカスはダイアログそのものに移る（React Aria）。実行のボタンには乗らないので、Enter では実行しない */}
+        <Button className="button plain" onPress={() => onCancel()}>
           やめる
         </Button>
         <SoftButton className="button primary" offline={!live} onPress={onConfirm}>

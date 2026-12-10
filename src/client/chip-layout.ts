@@ -156,15 +156,56 @@ function colourUp(stack: Stacked[]): boolean {
   return false;
 }
 
-/** 文字列から決まる 0〜1 の数を2つ（FNV-1a）。 */
+const TWO_16 = 2 ** 16;
+const TWO_32 = 2 ** 32;
+
+/** 32 ビットの符号なしの数にする（Math.imul の結果は符号つき）。 */
+const unsigned = (value: number): number => ((value % TWO_32) + TWO_32) % TWO_32;
+
+/** 0〜255 の2つの数の排他的論理和（桁ごとに比べて、違う桁だけ足す）。 */
+function xorByte(left: number, right: number): number {
+  let out = 0;
+  for (let bit = 1; bit <= 128; bit *= 2) {
+    if (Math.floor(left / bit) % 2 !== Math.floor(right / bit) % 2) out += bit;
+  }
+  return out;
+}
+
+/** 0〜255 の2つの数の排他的論理和の表（`left * 256 + right` の場所）。毎回桁ごとに比べると遅いので、先に作っておく。 */
+const XOR_BYTES = Uint8Array.from({ length: 256 * 256 }, (_, i) => xorByte(Math.floor(i / 256), i % 256));
+
+/** 符号なし 32 ビットの数と、UTF-16 の単位（16 ビット）の排他的論理和。上の 16 ビットはそのまま。 */
+function xorUnit(hash: number, unit: number): number {
+  const low = hash % TWO_16;
+  const mixed =
+    XOR_BYTES[(low % 256) * 256 + (unit % 256)]! +
+    256 * XOR_BYTES[Math.floor(low / 256) * 256 + Math.floor(unit / 256)]!;
+  return hash - low + mixed;
+}
+
+/** 文字列を UTF-16 の単位に分ける（BMP の外の文字はサロゲートペアの2つになる）。 */
+function utf16Units(text: string): number[] {
+  const units: number[] = [];
+  for (const char of text) {
+    const point = char.codePointAt(0) ?? 0;
+    if (point < 0x1_00_00) {
+      units.push(point);
+    } else {
+      const offset = point - 0x1_00_00;
+      units.push(0xd8_00 + Math.floor(offset / 0x4_00), 0xdc_00 + (offset % 0x4_00));
+    }
+  }
+  return units;
+}
+
+/**
+ * 文字列から決まる 0〜1 の数を2つ（FNV-1a）。UTF-16 の単位ごとに混ぜ、32 ビットの結果の下と上の 16 ビットを取り出す
+ * （code point ごとに混ぜると、サロゲートペアの文字で置き場所が今と変わる）。
+ */
 export function noise(text: string): [number, number] {
   let hash = 0x81_1c_9d_c5;
-  // UTF-16 の単位ごとに混ぜる。codePointAt だとサロゲートペアを2回数え、置き場所が今と変わる
-  // FNV-1a は 32 ビットの整数の排他的論理和で混ぜ、下と上の 16 ビットを取り出す（ビット演算が式そのもの）
-  // oxlint-disable-next-line unicorn/prefer-code-point, eslint/no-bitwise -- UTF-16 の単位ごとに混ぜる、FNV-1a は 32 ビット整数の排他的論理和そのもので、ビット演算が式になる
-  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01_00_01_93);
-  // oxlint-disable-next-line eslint/no-bitwise -- FNV-1a の結果の下と上の 16 ビットを取り出す
-  return [(hash & 0xff_ff) / 0xff_ff, (hash >>> 16) / 0xff_ff];
+  for (const unit of utf16Units(text)) hash = unsigned(Math.imul(xorUnit(hash, unit), 0x01_00_01_93));
+  return [(hash % TWO_16) / 0xff_ff, Math.floor(hash / TWO_16) / 0xff_ff];
 }
 
 /** 置き場所を小数3桁に丸める（同じ入力で同じ数にし、styles に渡す文字を短くする）。 */

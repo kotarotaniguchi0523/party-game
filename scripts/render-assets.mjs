@@ -53,22 +53,26 @@ const encoder = await browser.newPage();
 async function toWebp(png, quality, black) {
   const out = await encoder.evaluate(
     async ([base64, webpQuality, blackBase64]) => {
-      // ブラウザの中で動くので、外の関数は使えない
-      // oxlint-disable-next-line unicorn/consistent-function-scoping -- page.evaluate の中はブラウザで動くので、外のスコープの関数を使えない
-      const load = async (data) => {
-        const response = await fetch(`data:image/png;base64,${data}`);
-        const bitmap = await createImageBitmap(await response.blob());
-        const canvas = document.createElement("canvas");
-        canvas.width = bitmap.width;
-        canvas.height = bitmap.height;
-        const context = canvas.getContext("2d");
-        context.drawImage(bitmap, 0, 0);
-        return { canvas, context, image: context.getImageData(0, 0, canvas.width, canvas.height) };
-      };
-      const { canvas, context, image } = await load(base64);
-      if (blackBase64 !== undefined) {
+      // ブラウザの中で動くので、外の関数は使えない。PNG（黒で描いた版があればそれも）を canvas に読む
+      const [{ canvas, context, image }, blackLayer] = await Promise.all(
+        [base64, blackBase64].map(async (data) => {
+          if (data === undefined) return;
+          const response = await fetch(`data:image/png;base64,${data}`);
+          const bitmap = await createImageBitmap(await response.blob());
+          const layer = document.createElement("canvas");
+          layer.width = bitmap.width;
+          layer.height = bitmap.height;
+          const layerContext = layer.getContext("2d");
+          layerContext.drawImage(bitmap, 0, 0);
+          return {
+            canvas: layer,
+            context: layerContext,
+            image: layerContext.getImageData(0, 0, layer.width, layer.height),
+          };
+        }),
+      );
+      if (blackLayer !== undefined) {
         const white = image.data;
-        const blackLayer = await load(blackBase64);
         const dark = blackLayer.image.data;
         for (let i = 0; i < white.length; i += 4) {
           if (white[i + 3] !== 0) {
@@ -121,11 +125,12 @@ async function shoot(file, width, css = "") {
  */
 const isSide = (name) => name.endsWith("-side");
 
-// 1つのページを使い回して撮るので、1枚ずつ順に描き出す
-/* oxlint-disable no-await-in-loop -- 1つのブラウザのページを使い回して SVG を1枚ずつ描くので、順に待つ */
-for (const entry of readdirSync(SRC)
-  .filter((each) => each.endsWith(".svg"))
-  .toSorted()) {
+/**
+ * SVG を1枚描き出して WebP に書く。
+ * @param {string} entry SRC の中の SVG のファイル名
+ * @returns {Promise<void>} 書き終わったら解ける
+ */
+async function render(entry) {
   const name = path.basename(entry, ".svg");
   const rule = WIDTH.find(([pattern]) => pattern.test(name) === true);
   if (rule === undefined) throw new Error(`${entry} の大きさが WIDTH にありません`);
@@ -137,5 +142,22 @@ for (const entry of readdirSync(SRC)
   writeFileSync(path.join(OUT, `${name}.webp`), webp);
   console.log(`${name}.webp ${width}x${height} ${webp.length} bytes`);
 }
-/* oxlint-enable no-await-in-loop */
+
+/**
+ * 1つのページを使い回して撮るので、1枚ずつ順に描き出す（先頭を描き終えてから残りを描く）。
+ * @param {readonly string[]} entries SVG のファイル名
+ * @returns {Promise<void>} 全部書き終わったら解ける
+ */
+async function renderInOrder(entries) {
+  if (entries.length === 0) return;
+  const [first, ...rest] = entries;
+  await render(first);
+  await renderInOrder(rest);
+}
+
+await renderInOrder(
+  readdirSync(SRC)
+    .filter((each) => each.endsWith(".svg"))
+    .toSorted(),
+);
 await browser.close();

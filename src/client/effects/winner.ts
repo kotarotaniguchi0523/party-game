@@ -53,9 +53,8 @@ export function celebration(stage: EffectStage, { won, crown }: { won: boolean; 
     wedges.moveTo(0, 0).lineTo(Math.cos(a - w) * reach, Math.sin(a - w) * reach);
     wedges.lineTo(Math.cos(a + w) * reach, Math.sin(a + w) * reach).closePath();
   }
-  // PixiJS の Graphics#fill（塗り）で、配列の fill ではない
-  // oxlint-disable-next-line unicorn/no-array-fill-with-reference-type -- PixiJS の Graphics#fill（塗り）で、配列の fill ではない（規則の誤検知）
-  wedges.fill({ color: 0xff_f1_a8, alpha: 0.16 });
+  // 塗りの色と薄さを決めてから、その塗りで塗る
+  wedges.setFillStyle({ color: 0xff_f1_a8, alpha: 0.16 }).fill();
   wedges.blendMode = "add";
   rays.addChild(wedges);
   stage.root.addChild(rays);
