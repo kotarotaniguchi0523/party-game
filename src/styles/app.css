@@ -534,15 +534,16 @@ button {
   align-items: center;
   gap: 8px;
   margin-top: -14px;
-  padding: 3px 14px;
+  padding: 3px 10px;
   border: 1.5px solid #e9bd4c;
   border-radius: var(--radius-pill);
   background: linear-gradient(#2a1440, #0e0618);
   box-shadow: 0 3px 8px rgb(0 0 0 / 0.5);
   color: var(--gold-light);
-  font-size: 14px;
+  font-size: clamp(11px, 3.3vw, 14px);
   font-weight: 800;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
 }
 
 .hero-kicker::before,
