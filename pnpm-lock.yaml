@@ -245,8 +245,8 @@ importers:
         specifier: 1.163.0
         version: 1.163.0(eslint@10.16.0(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)(typescript@7.0.2)
       '@tanstack/oracles':
-        specifier: ^0.0.1
-        version: 0.0.1(fast-check@4.11.0)(vitest@5.1.2)
+        specifier: 0.0.5
+        version: 0.0.5(fast-check@4.11.0)(vitest@5.1.2)
       '@types/node':
         specifier: ^24.19.4
         version: 24.19.4
@@ -2235,8 +2235,8 @@ packages:
     resolution: {integrity: sha512-w1+YvwmTkwt5n8yUqEH3IWZ9DsmorCZW/EQ3KYHnqEgIkOZpH54NvW6/Epq3Dzb8H0ifIeYX8PExvrNLIH5FIA==}
     engines: {node: '>=20.19'}
 
-  '@tanstack/oracles@0.0.1':
-    resolution: {integrity: sha512-oXfwt6sh9jbdlacoOJQ0lEyvwuIGXparZ9YBwwvIjsAIu9eNpBImGb4TI/kO7MwEJaFrqwHgHuKiPtqRCNFXCw==}
+  '@tanstack/oracles@0.0.5':
+    resolution: {integrity: sha512-5UOCYHquHLh7RK50K/FDneo7SAMIzyExfbaUD+b+YhWiBvHmrkPoBTKfGpQy5iW788Dr20PcT+XHzY5v4dX6Fw==}
     engines: {node: '>=20'}
     hasBin: true
     peerDependencies:
@@ -5429,10 +5429,9 @@ snapshots:
 
   '@tanstack/history@1.162.5': {}
 
-  '@tanstack/oracles@0.0.1(fast-check@4.11.0)(vitest@5.1.2)':
+  '@tanstack/oracles@0.0.5(fast-check@4.11.0)(vitest@5.1.2)':
     dependencies:
       fast-check: 4.11.0
-      typescript-for-tanstack-oracles: typescript@5.9.3
       vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.4)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.0(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))
 
   '@tanstack/react-router@1.170.46(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
