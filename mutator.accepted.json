@@ -263,6 +263,10 @@
     "reason": "決めていない見た目: 決まった形の山に手で置いた金貨の傾きと高さ（立てかけた金貨の傾きの向き、寝た金貨とチップの沈み）。置くものの種類と数、key、足もとの高さ、チップの傾きの順は test/coin-layout.test.ts で確かめる",
     "where": "src/components/hoards.ts:21:46 -18 -> +18"
   },
+  "hfazjkosby": {
+    "reason": "i フラグがないので、\\w は u フラグがあってもなくても [A-Za-z0-9_] で、当てはまる文字列は同じ（同じ動き）",
+    "where": "src/shared/report.ts:102:72 /^[\\w.-]+$/u -> /^[\\w.-]+$/"
+  },
   "jj2pgljml7": {
     "reason": "デモは待機、ロビー、開示のあとにしか開けない（demoAllowed）ので、片方だけデモの局面で本番の側の比べ方に回っても、受付中か受付終了にはならない（同じ動き）",
     "where": "src/client/view-update.ts:112:3 before.demo || after.demo -> (before.demo && after.demo)"
