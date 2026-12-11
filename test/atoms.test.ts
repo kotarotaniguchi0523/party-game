@@ -196,6 +196,30 @@ describe("チップを置く", () => {
     expect(alice.store.get(atoms.cardRejection("a-summer"))).not.toBeNull();
   });
 
+  it("返事待ちのあいだに同じチームの別の端末のチップが通っても、手持ちは0より下にならず、断られた分は手元に戻る", () => {
+    // Arrange
+    const { room, network, alice } = bettingTerminal();
+    const aliceTab = network.connect(room.alice);
+    alice.store.set(atoms.selectedChip, 100);
+    alice.store.set(atoms.placeBet, "a-summer");
+    alice.store.set(atoms.placeBet, "a-summer");
+    aliceTab.store.set(atoms.selectedChip, 500);
+    aliceTab.store.set(atoms.placeBet, "a-tears");
+    aliceTab.store.set(atoms.placeBet, "a-tears");
+
+    // Act
+    aliceTab.flush();
+    const whileWaiting = alice.store.get(atoms.spendable);
+    alice.flush();
+
+    // Assert
+    expect(whileWaiting).toBe(0);
+    expect(alice.store.get(atoms.myTeam)?.coins).toBe(0);
+    expect(alice.store.get(atoms.spendable)).toBe(0);
+    expect(alice.store.get(atoms.pendingOps)).toEqual([]);
+    expect(alice.store.get(atoms.returned)).toHaveLength(2);
+  });
+
   it("このラウンドで自チームが賭けた額は、返事待ちを含めて数え、ほかのチームの分は数えない", () => {
     // Arrange
     const { room, network, alice } = bettingTerminal();

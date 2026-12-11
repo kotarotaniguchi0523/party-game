@@ -16,6 +16,8 @@
     "scripts/check-lint-guard.ts",
     // 鍵（test/locks）に書く今の値を手で出す道具（node scripts/print-locks.ts <名前>）
     "scripts/print-locks.ts",
+    // tear のモデル（package.json の test:tear が tear test に渡す。tear はプラグインがない）
+    "test/tear/*.tear.ts",
   ],
   // Node だけの Vitest の設定（vitest.oracle.config.ts）。抜けの検査（package.json の gaps: oracle-gaps --config）と
   // mutator（mutator.config.json の vitestConfig）が読む。どちらの引数も knip が読めないので、Vitest のプラグインに

@@ -332,7 +332,7 @@ export const cardGlow = atomFamily((wordId: string) =>
 /** 自チームの残高から、返事待ちのチップを引いた額。 */
 export const spendable = atom((get) => {
   const placing = get(pendingOps).filter((op): op is PlaceOp => op.kind === "place");
-  return (get(myTeam)?.coins ?? 0) - placing.reduce((sum, op) => sum + op.amount, 0);
+  return Math.max(0, (get(myTeam)?.coins ?? 0) - placing.reduce((sum, op) => sum + op.amount, 0));
 });
 
 /** つながっていて、操作を送れる。 */
