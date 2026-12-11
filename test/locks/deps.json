@@ -1,4 +1,8 @@
 {
+  "@anomaly/tear": {
+    "reason": "tear のモデル（test/tear）で、端末とルームと通信の届く順が絡む欠陥を探す。2026-12-11 に谷口さんが「もちろん」で決めた。手で流すだけ（pnpm test:tear、Bun が要る）で、フックと CI には入れない",
+    "decidedAt": "2026-12-11"
+  },
   "@cloudflare/vite-plugin": {
     "reason": "既存（このPRの時点）",
     "decidedAt": "2026-12-10"
