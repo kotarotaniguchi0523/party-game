@@ -96,3 +96,22 @@ describe("ルームの入口の入力", () => {
     expect(store.get(atoms.joinNickname)).toBe("");
   });
 });
+
+describe("最終結果の演出", () => {
+  it("紙吹雪は終わっていないところから始め（受け皿は紙吹雪を待つ）、最終結果の画面を離れたら戻す", () => {
+    // Arrange
+    const store = createStore();
+    const before = store.get(atoms.finaleSettled);
+    const leave = store.sub(atoms.finaleSettled, () => {
+      // 最終結果の画面
+    });
+    store.set(atoms.finaleSettled, true);
+
+    // Act
+    leave();
+
+    // Assert
+    expect(before).toBe(false);
+    expect(store.get(atoms.finaleSettled)).toBe(false);
+  });
+});

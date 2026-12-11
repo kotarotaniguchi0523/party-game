@@ -2,11 +2,14 @@
  * ゲーム設定の札のうち、選ばれている札を読む（src/client/chosen-settings.ts）。動き出す前に押した札を、/new が動き出したときに拾う。
  * ページの代わりに、選ばれている札（name と値）だけを持つ偽物を渡す。
  */
+import { createStore } from "jotai/vanilla";
 import { describe, expect, it } from "vite-plus/test";
 import { chosenIn, chosenInForm } from "../src/client/chosen-settings";
+import * as atoms from "../src/client/device-atoms";
 import type { Root } from "../src/client/chosen-settings";
 import { DEFAULT_SETTINGS } from "../src/shared/rules";
 import type { Settings } from "../src/shared/rules";
+import { withDocument } from "./fakes";
 
 /** 項目ごとに選ばれている札の値を持つページ。`input[name="…"]:checked` だけに答える。 */
 function page(checked: Record<string, string>): Root {
@@ -92,5 +95,25 @@ describe("ルームを作るときに送った設定のフォーム", () => {
 
     // Assert
     expect(settings).toBe(DEFAULT_SETTINGS);
+  });
+});
+
+describe("ゲーム設定の画面（/new）で選んでいる設定", () => {
+  it("画面が動き出して読み始めたら押した札を拾い、画面を離れたら初めの設定に戻す", () => {
+    // Arrange
+    const store = createStore();
+    const leave = withDocument(page({ songCount: "15" }), () =>
+      store.sub(atoms.newRoomSettings, () => {
+        // /new
+      }),
+    );
+    const picked = store.get(atoms.newRoomSettings);
+
+    // Act
+    leave();
+
+    // Assert
+    expect(picked).toEqual({ ...DEFAULT_SETTINGS, songCount: 15 });
+    expect(store.get(atoms.newRoomSettings)).toEqual(DEFAULT_SETTINGS);
   });
 });
