@@ -39,7 +39,10 @@ export default defineConfig({
       // *.server.ts のほかに、Worker でしか使わないモジュールも画面から読めないようにする
       importProtection: { client: { specifiers: ["cloudflare:workers", "virtual:datasets", "partyserver"] } },
     }),
-    viteReact(),
+    // React Compiler の Oxc 版（oxc-transform-react）で、部品とフックを自動でメモ化する（https://oxc.rs/blog/2026-08-18-react-compiler-support）。
+    // TS と JSX と Fast Refresh も同じ1回の変換で済む。React Compiler と Fast Refresh は端末側だけ。
+    // 最適化を見送った部品は build の出力に出す（logDiagnostics。import() を部品の中に書くと見送られるので、外の関数にする）
+    viteReact({ compiler: { logDiagnostics: true } }),
   ],
   // 絵（src/assets）は小さくても data: URL にして CSS や JS に埋め込まない。CSS と PixiJS が同じファイルを指し、差し替えも絵だけで済むように
   build: { assetsInlineLimit: (file) => (file.includes("/src/assets/") ? false : undefined) },
@@ -49,7 +52,12 @@ export default defineConfig({
       define: { CLIENT_BUILD_ID: JSON.stringify(buildId()) },
       // source map は SOURCEMAP=1 のときだけ、JS から指さない形（hidden）で作る（CI が成果物にだけ上げ、本番には置かない）。
       // 作っても JS の中身と名前（ハッシュ）は変わらないので、CI の source map がデプロイした JS に合う
-      build: { sourcemap: process.env.SOURCEMAP === "1" ? "hidden" : false },
+      build: {
+        sourcemap: process.env.SOURCEMAP === "1" ? "hidden" : false,
+        // BUILD_REPORT=1 のときだけ、Rolldown の build report（https://rolldown.rs/in-depth/build-report）を
+        // node_modules/.rolldown/report/ に書く。チャンクと依存の大きさ、最初に読む JS の内訳を見るため。ふだんは書かない
+        rolldownOptions: process.env.BUILD_REPORT === "1" ? { devtools: { mode: "report" } } : {},
+      },
     },
   },
   // 演出で初めて import() したときに開発サーバーが依存を作り直してページを読み込み直さないよう、先に用意しておく

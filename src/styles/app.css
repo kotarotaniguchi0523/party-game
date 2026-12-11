@@ -36,6 +36,10 @@
   --host-accent: #a497ff;
   --danger: #c0392b;
   --plus: #7dffa8;
+  --sung: #35e0f0;
+  --sung-light: #c9fbff;
+  --sung-bg: linear-gradient(#c4faff, #52d9ec);
+  --sung-ink: #04262c;
   --minus: #ffa391;
 
   /*
@@ -560,8 +564,17 @@ button {
 /* トップの金貨の山は、額縁の内側の下の角まで広げる */
 .hero-hoard {
   align-self: stretch;
+  justify-self: stretch;
   margin: 0 -12px -18px;
   padding: 0 12px 18px;
+}
+
+.hero-hoard > .hoard > .hoard-side[data-side="left"] {
+  left: calc(0.35 * var(--coin));
+}
+
+.hero-hoard > .hoard > .hoard-side[data-side="right"] {
+  right: calc(0.35 * var(--coin));
 }
 
 .hero-chips > i {
@@ -610,6 +623,18 @@ button {
   gap: 16px;
   margin-inline: -18px;
   padding: 0 26px 14px;
+}
+
+.home-actions > .hoard {
+  overflow: clip visible;
+}
+
+.home-actions > .hoard > .hoard-side[data-side="left"] {
+  left: calc(0.2 * var(--coin));
+}
+
+.home-actions > .hoard > .hoard-side[data-side="right"] {
+  right: calc(0.2 * var(--coin));
 }
 
 /* 入るの札: 金の縁の暗い台に、番号の欄と青い札 */
@@ -1757,10 +1782,15 @@ button {
   inset: -4px;
   z-index: -1;
   border-radius: 13px;
+  background: var(--sung-bg);
   box-shadow:
-    0 0 0 2px var(--gold),
-    0 0 10px 1px color-mix(in srgb, var(--gold) 60%, transparent);
+    0 0 0 2px var(--sung),
+    0 0 10px 1px color-mix(in srgb, var(--sung) 60%, transparent);
   pointer-events: none;
+}
+
+.card:has(> .card-glow) {
+  --fg: var(--sung-ink);
 }
 
 .card-glow::before,
@@ -1773,24 +1803,25 @@ button {
 }
 
 .card-glow::before {
+  background: var(--sung-light);
   box-shadow:
-    0 0 0 3px var(--gold-light),
-    var(--glow-gold),
-    inset 0 0 18px 4px color-mix(in srgb, var(--gold) 80%, transparent);
+    0 0 0 3px var(--sung-light),
+    0 0 22px 6px color-mix(in srgb, var(--sung) 85%, transparent),
+    inset 0 0 18px 4px var(--sung);
   animation: glow var(--dur-glow) ease-in-out var(--glow-delay) both;
 }
 
 /* 歌われた瞬間に、金の輪が外へ広がる */
 .card-glow::after {
-  border: 3px solid var(--gold-light);
+  border: 3px solid var(--sung-light);
   animation: glow-ring var(--dur-glow) ease-out var(--glow-delay) both;
 }
 
 :is([data-heat="3"], [data-heat="4"]) > .card-glow::before {
   box-shadow:
-    0 0 0 4px var(--gold-light),
-    0 0 36px 14px color-mix(in srgb, var(--gold) 90%, transparent),
-    inset 0 0 22px 6px color-mix(in srgb, var(--gold-light) 85%, transparent);
+    0 0 0 4px var(--sung-light),
+    0 0 36px 14px color-mix(in srgb, var(--sung) 90%, transparent),
+    inset 0 0 22px 6px var(--sung);
 }
 
 :is([data-heat="3"], [data-heat="4"]) > .card-glow::after {
@@ -1798,7 +1829,7 @@ button {
   border: 0;
   border-radius: 50%;
   background: repeating-conic-gradient(
-    color-mix(in srgb, var(--gold-light) 90%, transparent) 0 9deg,
+    color-mix(in srgb, var(--sung-light) 90%, transparent) 0 9deg,
     transparent 9deg 30deg
   );
   mask-image: radial-gradient(closest-side, black 45%, transparent);

@@ -4,11 +4,16 @@ import type { ReactNode } from "react";
 import { clearPass, loadPass, savePass } from "../client/pass";
 import { useReportedError } from "../client/hooks";
 import { parseRoomParams, RoomSearchSchema } from "../client/room-url";
-import { HomeLink, JoinForm, Retry, Stop } from "../components/JoinForm";
+import { JoinForm } from "../components/JoinForm";
+import { HomeLink, Retry, Stop } from "../components/Stop";
 import { Room } from "../components/Room";
 import { peekRoom } from "../server/rooms.functions";
 import type { Pass } from "../shared/protocol";
 import { SITE_TITLE } from "./__root";
+
+const CHIP_IMAGE_URLS = Object.values(
+  import.meta.glob<string>("../assets/chip-*.webp", { eager: true, query: "?url", import: "default" }),
+).filter((url) => !url.startsWith("data:"));
 
 // ゲームの画面は端末だけで描く（PixiJS と WebSocket は端末でしか動かない）。loader も端末だけで動き、localStorage を読める
 export const Route = createFileRoute("/room/$code")({
@@ -26,7 +31,10 @@ export const Route = createFileRoute("/room/$code")({
     if (room.phase === "closed") throw notFound();
     return { pass: null, room };
   },
-  head: ({ params }) => ({ meta: [{ title: `部屋 ${params.code} | ${SITE_TITLE}` }] }),
+  head: ({ params }) => ({
+    meta: [{ title: `部屋 ${params.code} | ${SITE_TITLE}` }],
+    links: CHIP_IMAGE_URLS.map((href) => ({ rel: "preload", as: "image", href })),
+  }),
   // 別の部屋番号へ移ったら作り直して、参加の画面の入力を持ち越さない
   remountDeps: ({ params }) => params,
   pendingComponent: () => (

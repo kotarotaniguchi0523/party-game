@@ -14,6 +14,8 @@ import { Sparkles, StageDressing } from "./Dressing";
 import { RankingTable } from "./RankingTable";
 import { formatCoins, formatDelta, teamStyle } from "./team";
 
+const loadWinner = async () => import("../client/effects/winner");
+
 /**
  * S7 最終結果。優勝チームを大きく出し、順位と最終コイン、最高配当ワード、1ラウンドでいちばん増えたチームを添える。
  * 最終結果に進んだのを受けたときは、紙吹雪が終わってから、下の受け皿に金貨を払い出して積み上げる（順位が上ほど多い）。
@@ -141,8 +143,7 @@ function Celebration({ won, onSettled }: { won: boolean; onSettled: () => void }
     let leaving = false;
     const effect = runEffect(
       won ? "winner" : "winner-calm",
-      async () =>
-        import("../client/effects/winner").then(async ({ winnerScene }) => winnerScene(layer, { won, crown })),
+      async () => loadWinner().then(async ({ winnerScene }) => winnerScene(layer, { won, crown })),
       // 最終結果の画面は演出の前から終わりの形なので、見せ直すものはなく、終わったと知らせるだけ
       () => {
         if (!leaving) settled();

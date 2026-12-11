@@ -5,6 +5,7 @@ import { createElement, Suspense, useActionState, useTransition } from "react";
 import type { JSX, SyntheticEvent } from "react";
 import { Button, Disclosure, DisclosurePanel, Form, Heading, Input, Label, TextField } from "react-aria-components";
 import * as v from "valibot";
+import laurelUrl from "../assets/laurel.webp";
 import * as atoms from "../client/tutorial-atoms";
 import { keepFields, SENT } from "../client/form-action";
 import { unlockAudio } from "../client/effects/sound";
@@ -12,15 +13,15 @@ import { HOME_CODE_FIELD, RoomCodeParamSchema } from "../client/room-url";
 import type { RoomCode } from "../client/room-url";
 import { ButtonLink } from "../components/ButtonLink";
 import { loadTutorial } from "../components/load-tutorial";
-import { Hoard, Sparkles, StageDressing } from "../components/Dressing";
+import { HeroChips, Hoard, Sparkles, StageDressing } from "../components/Dressing";
 import { EDGE_HOARD, TOP_HOARD } from "../components/hoards";
-import { CHIPS } from "../shared/rules";
 
 /** 遊び方のアニメの部品を読む関数（atoms.tutorialLoader に入れる。描くたびに同じものを渡す）。 */
 const TUTORIAL_LOADER = { load: loadTutorial };
 
 // ビルド時に事前生成する（tanstackStart の prerender）
 export const Route = createFileRoute("/")({
+  head: () => ({ links: [{ rel: "preload", as: "image", href: laurelUrl, fetchPriority: "high" }] }),
   component: Home,
 });
 
@@ -87,11 +88,7 @@ function Home() {
         </div>
         <p className="hero-kicker">チームで当てる、歌われるワード</p>
         <Hoard sides={[TOP_HOARD, TOP_HOARD]} height={2.2} className="hero-hoard">
-          <div className="hero-chips" aria-hidden>
-            {CHIPS.map((amount) => (
-              <i key={amount} className={`chip-face chip-${amount}`} />
-            ))}
-          </div>
+          <HeroChips />
         </Hoard>
       </header>
       {/* 作る（赤）と入る（青）の札。両脇から金貨の山がのぞく */}

@@ -75,6 +75,10 @@
     "reason": "既存（このPRの時点）",
     "decidedAt": "2026-12-10"
   },
+  "oxc-transform-react": {
+    "reason": "React Compiler の Oxc 版。@vitejs/plugin-react の compiler で、端末の部品とフックを build のときに自動でメモ化する。2026-12-11 に谷口さんが「リアクトコンバイラのOxc版も使ってね」で決めた。版は @vitejs/plugin-react 6.3.1 の peer（0.152 以上 0.157 未満）に合わせる",
+    "decidedAt": "2026-12-11"
+  },
   "partyserver": {
     "reason": "既存（このPRの時点）",
     "decidedAt": "2026-12-10"

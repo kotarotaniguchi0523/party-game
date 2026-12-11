@@ -146,7 +146,7 @@ test.describe("見たことのある端末", () => {
     await phone.home.open();
     const tutorial = tutorialOf(page);
     await expect(tutorial.dialog).toBeHidden();
-    await page.getByRole("button", { name: "遊び方" }).click();
+    await phone.home.openRules();
     const replay = page.getByRole("button", { name: "アニメで見る" });
 
     // Act

@@ -1,5 +1,6 @@
 import type { CSSProperties, JSX, ReactNode } from "react";
 import type { HoardItem } from "../client/coin-layout";
+import { CHIPS } from "../shared/rules";
 import { teamStyle } from "./team";
 
 /** 舞台の飾り。左右の上の角に引いた幕、真ん中にシャンデリアか光。読み上げず、タップも通す。 */
@@ -9,6 +10,16 @@ export function StageDressing({ chandelier = false }: { chandelier?: boolean }):
       <i className="curtain" />
       <i className="curtain" data-side="right" />
       {chandelier ? <i className="chandelier" /> : <i className="stage-glow" />}
+    </div>
+  );
+}
+
+export function HeroChips(): JSX.Element {
+  return (
+    <div className="hero-chips" aria-hidden>
+      {CHIPS.map((amount) => (
+        <i key={amount} className={`chip-face chip-${amount}`} />
+      ))}
     </div>
   );
 }
