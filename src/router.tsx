@@ -8,7 +8,7 @@ import { routeTree } from "./routeTree.gen";
 export function getRouter() {
   return createRouter({
     routeTree,
-    scrollRestoration: true,
+    scrollRestoration: false,
     // リンクに指が乗ったら（スマホでは触れたら）、先に読み込んでおく
     defaultPreload: "intent",
     // 経路の移動を View Transitions で見せる。向きは種類（styles の :active-view-transition-type）で分ける。
