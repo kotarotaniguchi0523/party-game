@@ -195,6 +195,10 @@
   display: inline-grid;
 }
 
+.tut-swap[data-align="end"] {
+  justify-items: end;
+}
+
 .tut-swap > *,
 .tut-bar-center > * {
   grid-area: 1 / 1;

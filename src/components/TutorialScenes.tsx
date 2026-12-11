@@ -137,7 +137,7 @@ function Plates() {
       <li className="standing" style={teamStyle(0)} data-mine>
         <span className="standing-rank">1</span>
         <span className="standing-name">チーム1</span>
-        <span className="standing-coins tut-swap" style={lengthOf(SETTLED)}>
+        <span className="standing-coins tut-swap" data-align="end" style={lengthOf(SETTLED)}>
           <Shown to={PAID_AT}>{formatCoins(STAKED)}</Shown>
           <Shown from={PAID_AT}>{formatCoins(SETTLED)}</Shown>
         </span>
@@ -265,7 +265,7 @@ function Tray() {
         </span>
         <span>
           手持ち{" "}
-          <strong className="tut-swap">
+          <strong className="tut-swap" data-align="end">
             <Shown to={2.4}>{formatCoins(START)}</Shown>
             <Shown from={2.4} to={4.4}>
               {formatCoins(START - HIT_CHIP)}

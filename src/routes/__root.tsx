@@ -12,7 +12,12 @@ export const Route = createRootRoute({
       { name: "theme-color", content: "#0d4a2c" },
       { title: SITE_TITLE },
     ],
-    links: [{ rel: "stylesheet", href: appCss }],
+    links: [
+      { rel: "stylesheet", href: appCss },
+      { rel: "icon", href: "/favicon.ico", sizes: "48x48" },
+      { rel: "icon", type: "image/png", href: "/favicon-32x32.png", sizes: "32x32" },
+      { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
+    ],
   }),
   component: () => (
     <RootDocument>
