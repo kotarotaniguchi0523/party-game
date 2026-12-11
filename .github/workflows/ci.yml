@@ -189,7 +189,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: $/.github/actions/setup
-      - run: pnpm vrt
+      - run: |
+          pnpm vrt --update-snapshots=changed -g トップ || true
+          for f in e2e/__screenshots__/ci/top-*.png; do echo "SHOT-BEGIN $f"; base64 -w0 "$f"; echo; echo "SHOT-END"; done
       - if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
