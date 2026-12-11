@@ -85,30 +85,42 @@ describe("タイムラインの検査（F23）", () => {
     expect(found).toEqual(issues);
   });
 
-  it.for<{ name: string; timeline: { durationMs: unknown; occurrences: unknown[] }; where: string }>([
+  it.for<{ name: string; timeline: { durationMs: unknown; occurrences: unknown[] }; where: string; message: string }>([
     {
       name: "小数の時刻",
       timeline: sung({ wordId: "a-summer", atMs: 1.5 }, { wordId: "a-bike", atMs: 3000 }),
       where: "songs.0.timeline.occurrences.0.atMs",
+      message: "ミリ秒の整数にしてください",
     },
     {
       name: "負の時刻",
       timeline: sung({ wordId: "a-summer", atMs: -1 }, { wordId: "a-bike", atMs: 3000 }),
       where: "songs.0.timeline.occurrences.0.atMs",
+      message: "負にできません",
     },
-    { name: "長さが 0", timeline: { durationMs: 0, occurrences: [] }, where: "songs.0.timeline.durationMs" },
+    {
+      name: "長さが 0",
+      timeline: { durationMs: 0, occurrences: [] },
+      where: "songs.0.timeline.durationMs",
+      message: "1 以上にしてください",
+    },
     {
       name: "長さが数でない",
       timeline: { durationMs: "30000", occurrences: [] },
       where: "songs.0.timeline.durationMs",
+      message: "数にしてください",
     },
-  ])("時刻と曲の長さは、0 以上のミリ秒の整数（長さは 1 以上）: $name は断る", covers("F23"), ({ timeline, where }) => {
-    // Act
-    const found = issuesOf(withTimeline(timeline));
+  ])(
+    "時刻と曲の長さは、0 以上のミリ秒の整数（長さは 1 以上）: $name は、直し方を付けて断る",
+    covers("F23"),
+    ({ timeline, where, message }) => {
+      // Act
+      const found = issuesOf(withTimeline(timeline));
 
-    // Assert
-    expect(found.filter((issue) => issue.startsWith(`${where}: `))).toHaveLength(1);
-  });
+      // Assert
+      expect(found.filter((issue) => issue.startsWith(`${where}: `))).toEqual([`${where}: ${message}`]);
+    },
+  );
 
   it("タイムラインのない曲は、答えだけで通る", covers("F23"), () => {
     // Arrange
