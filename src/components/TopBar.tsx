@@ -65,7 +65,13 @@ function StageStatus({ stage }: { stage: Stage }) {
 function Countdown() {
   const seconds = useAtomValue(atoms.remaining)!;
   return (
-    <span className="timer" role="timer" data-urgent={seconds <= 5 || undefined} data-zero={seconds === 0 || undefined}>
+    <span
+      className="timer"
+      role="timer"
+      data-sec={seconds}
+      data-urgent={seconds <= 5 || undefined}
+      data-zero={seconds === 0 || undefined}
+    >
       {seconds}
       <small>秒</small>
     </span>

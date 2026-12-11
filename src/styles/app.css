@@ -73,7 +73,7 @@
   --shadow-contact: radial-gradient(closest-side, rgb(0 0 0 / 0.6), rgb(0 0 0 / 0.25) 60%, transparent);
   --glow-gold: 0 0 22px 6px rgb(255 214 90 / 0.85);
 
-  /* チップ。トレイの1枚と、カードの山の1枚（100 の直径。カードの幅 ÷ --pile-card、--pile-chip-max まで。--pile-card と --pile-height は ChipPile が chip-layout.ts の CARD_BUDGET から渡す） */
+  /* チップ。トレイの1枚と、カードの山の1枚（100 の直径。--pile-card と --pile-height は ChipPile が渡す） */
   --tray-chip: clamp(48px, 13.5vw, 60px);
   /* 飛んでいるチップの直径（src/client/effects/flight.ts が読む） */
   --flying-chip: 38px;
@@ -134,6 +134,11 @@
 
 * {
   box-sizing: border-box;
+}
+
+html,
+body {
+  overflow-x: clip;
 }
 
 html {
@@ -797,7 +802,7 @@ button {
     0 3px 0 #8a5d10;
 }
 
-/* 読むだけの札（ルームを作っているあいだと、つながっていないあいだ。フォーカスを残すため、無効にしない）も同じに薄くする */
+/* 読むだけの札（作っているあいだとつながっていないあいだ。フォーカスを残すため無効にしない）も同じに薄くする */
 .segment:is([data-disabled], [data-readonly]) {
   opacity: 0.5;
   cursor: not-allowed;
@@ -960,18 +965,36 @@ button {
 }
 
 .timer[data-urgent] {
+  position: relative;
   color: #ff5a4f;
   animation: urgent 0.5s ease-in-out infinite alternate;
 }
 
-.timer[data-zero] {
+.timer[data-urgent]::after {
+  content: attr(data-sec);
+  position: absolute;
+  top: 0;
+  left: 0;
+  color: transparent;
+  text-shadow: 0 0 14px rgb(255 90 79 / 0.85);
+  opacity: 0;
+  animation: urgent-glow 0.5s ease-in-out infinite alternate;
+}
+
+.timer[data-zero],
+.timer[data-zero]::after {
   animation: none;
 }
 
 @keyframes urgent {
   to {
     transform: scale(1.2);
-    text-shadow: 0 0 14px rgb(255 90 79 / 0.85);
+  }
+}
+
+@keyframes urgent-glow {
+  to {
+    opacity: 1;
   }
 }
 
@@ -1451,10 +1474,11 @@ button {
   max-width: 960px;
   margin: 0 auto;
   padding: 14px 14px 22px;
+  overflow-x: clip;
   transition: filter 0.3s;
 }
 
-/* 盤面の足もとの山。下の端を下の帯の上の辺で切り、帯の後ろから顔を出して見せる。カードより先に描いてカードの後ろに敷き、タップを通す */
+/* 盤面の足もとの山。下の帯の後ろから顔を出す。カードより先に描いて後ろに敷き、タップを通す */
 .board {
   position: relative;
 }
@@ -1485,7 +1509,7 @@ button {
 }
 
 /*
- * 象牙の札。上にワードとオッズ、下の帯にチップの山。チップの大きさをカードの幅から決めるので、カードを幅の基準（container）にする。
+ * 象牙の札。上にワードとオッズ、下の帯にチップの山。チップの大きさをカードの幅から決めるので、カードを container にする。
  * 帯の高さは決まっているので、チップを置いてもカードの大きさは変わらない
  */
 .card {
@@ -1563,11 +1587,6 @@ button {
   opacity: 0;
   pointer-events: none;
   animation: hot 1.6s ease-in-out infinite alternate;
-}
-
-/* 当たりの点灯に替わる */
-.card[data-hit="true"]::before {
-  display: none;
 }
 
 @keyframes hot {
@@ -1736,19 +1755,30 @@ button {
   animation-delay: calc(var(--order) * var(--dur-hit-stagger));
 }
 
+.card[data-hit="true"]::before {
+  content: "";
+  position: absolute;
+  inset: -1.5px;
+  border: 1.5px solid #fff7c2;
+  border-radius: inherit;
+  box-shadow:
+    0 0 0 3px var(--gold),
+    var(--glow-gold);
+  opacity: 1;
+  pointer-events: none;
+  animation: lit var(--dur-hit) ease-out both;
+  animation-delay: calc(var(--order) * var(--dur-hit-stagger));
+}
+
 @keyframes light-up {
-  0% {
-    transform: scale(1);
-  }
   40% {
     transform: scale(1.12);
   }
-  100% {
-    transform: scale(1);
-    border-color: #fff7c2;
-    box-shadow:
-      0 0 0 3px var(--gold),
-      var(--glow-gold);
+}
+
+@keyframes lit {
+  from {
+    opacity: 0;
   }
 }
 
@@ -1900,8 +1930,30 @@ button {
   animation: sung-b var(--dur-glow) ease-out var(--glow-delay);
 }
 
+.card[data-beat] {
+  z-index: 3;
+}
+
 .card[data-beat] .pile {
   transform-origin: 50% 100%;
+}
+
+.card[data-beat] .pile::after {
+  content: "";
+  position: absolute;
+  inset: -20% -10% 0;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--gold-light), transparent);
+  opacity: 0;
+  mix-blend-mode: screen;
+}
+
+.card[data-beat="1"] .pile::after {
+  animation: sung-shine-a var(--dur-glow) ease-out var(--glow-delay);
+}
+
+.card[data-beat="0"] .pile::after {
+  animation: sung-shine-b var(--dur-glow) ease-out var(--glow-delay);
 }
 
 .card[data-beat="1"] .pile {
@@ -1915,7 +1967,6 @@ button {
 @keyframes sung-a {
   0%,
   30% {
-    z-index: 3;
     scale: 1;
   }
   36% {
@@ -1923,7 +1974,6 @@ button {
   }
   46%,
   88% {
-    z-index: 3;
     scale: 1.04;
   }
 }
@@ -1931,7 +1981,6 @@ button {
 @keyframes sung-b {
   0%,
   30% {
-    z-index: 3;
     scale: 1;
   }
   36% {
@@ -1939,7 +1988,6 @@ button {
   }
   46%,
   88% {
-    z-index: 3;
     scale: 1.04;
   }
 }
@@ -1948,16 +1996,27 @@ button {
   0%,
   30% {
     scale: 1;
-    filter: none;
   }
   37% {
     scale: 1.3;
-    filter: drop-shadow(0 0 6px var(--gold-light)) brightness(1.25);
   }
   48%,
   86% {
     scale: 1.14;
-    filter: drop-shadow(0 0 4px var(--gold-light)) brightness(1.15);
+  }
+}
+
+@keyframes sung-shine-a {
+  0%,
+  30% {
+    opacity: 0;
+  }
+  37% {
+    opacity: 0.7;
+  }
+  48%,
+  86% {
+    opacity: 0.45;
   }
 }
 
@@ -1965,16 +2024,27 @@ button {
   0%,
   30% {
     scale: 1;
-    filter: none;
   }
   37% {
     scale: 1.3;
-    filter: drop-shadow(0 0 6px var(--gold-light)) brightness(1.25);
   }
   48%,
   86% {
     scale: 1.14;
-    filter: drop-shadow(0 0 4px var(--gold-light)) brightness(1.15);
+  }
+}
+
+@keyframes sung-shine-b {
+  0%,
+  30% {
+    opacity: 0;
+  }
+  37% {
+    opacity: 0.7;
+  }
+  48%,
+  86% {
+    opacity: 0.45;
   }
 }
 
@@ -2321,7 +2391,7 @@ button {
 
 /*
  * パチンコの下皿のように、結果の画面のいちばん下に置く。床（::before）に金貨の柱と寝た金貨を並べ、手前の縁（::after）で足もとを隠す。
- * 上には払い出し口の分（金貨 1 枚分）を空ける。画面の下の端には貼りつけない（貼りつけると、最初の画面で盤面や順位の下の行を隠す）。
+ * 上には払い出し口の分（金貨 1 枚分）を空ける。画面の下の端には貼りつけない（盤面や順位を隠す）。
  * 金貨はほかの飾りより小さくする。飾りなのでタップを通す
  */
 .spill {
@@ -2330,7 +2400,8 @@ button {
   --floor: calc(0.3 * var(--coin) + env(safe-area-inset-bottom));
   position: relative;
   height: calc((var(--spill-height) + 1) * var(--coin) + var(--floor));
-  overflow: hidden;
+  overflow: clip;
+  contain: paint;
   pointer-events: none;
   background: linear-gradient(to top, rgb(0 0 0 / 0.55), rgb(0 0 0 / 0.25) 45%, transparent);
 }
@@ -2402,7 +2473,7 @@ button {
  * 注ぐ動き。柱の金貨は --at 秒から、払い出し口から --coin-fall 秒で落ちるのを --drops 回繰り返す。
  * 柱は1枚目が着いたとき（--at + --coin-fall 秒）から --grow 秒で、1枚の厚みずつ伸ばす（steps）。着くまでは隠し（visibility）、
  * 着いたらすぐ1枚を見せる（jump-start。始まる前は、止めた形でも 0 枚で隠れている）。
- * 寝た金貨は --at 秒に上から落ちて、少し跳ねて --coin-drop 秒で止まる。前の演出を待つあいだ（waiting）は、どれも始めの形で止めておく
+ * 寝た金貨は --at 秒に上から落ちて、少し跳ねて --coin-drop 秒で止まる。待つあいだ（waiting）は始めの形で止める
  */
 .spill[data-pour] > .spill-pillar {
   animation: spill-grow calc(var(--grow) * 1s) steps(var(--n), jump-start) calc((var(--at) + var(--coin-fall)) * 1s)
@@ -2424,7 +2495,7 @@ button {
 }
 
 /*
- * 柱は1枚目が着くまで隠れている（visibility）ので、注いでいるあいだは、落ちる金貨はそれを受け継がずに見せる（落ちていないときは opacity で隠れている）。
+ * 柱は1枚目が着くまで隠れている（visibility）。注いでいるあいだ、落ちる金貨はそれを受け継がずに見せる。
  * 待つあいだは受け継いで隠れたまま（--at が 0 の柱の金貨は、止めた形でも落ち始めの形で見えてしまう）
  */
 .spill[data-pour="pouring"] > .spill-pillar::before {
@@ -2897,6 +2968,8 @@ button {
 
 .result .grid {
   padding-top: 14px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 640px;
 }
 
 /* 結果発表と最終結果の演出の canvas。コインが上の帯の残高へ流れ込むので、帯（.top）より上に出す */
@@ -2904,6 +2977,8 @@ button {
   position: fixed;
   inset: 0;
   z-index: 35;
+  overflow: clip;
+  contain: paint;
   pointer-events: none;
 }
 
@@ -3733,6 +3808,9 @@ html:active-view-transition-type(reveal, final)::view-transition-new(.stage):onl
   .card[data-hit],
   .card[data-beat],
   .card[data-beat] .pile,
+  .card[data-beat] .pile::after,
+  .card[data-hit="true"]::before,
+  .timer[data-urgent]::after,
   .card > .card-glow::after,
   .card-count,
   .pile-chip,
@@ -3778,11 +3856,6 @@ html:active-view-transition-type(reveal, final)::view-transition-new(.stage):onl
   .coin-layer[data-tier="jackpot"]::before {
     animation: none;
     opacity: 0;
-  }
-
-  .card[data-hit="true"] {
-    border-color: #fff7c2;
-    box-shadow: 0 0 0 3px var(--gold);
   }
 
   /* 歌唱中の発光は、動かさず明滅させずに、光ったまま保ってから消す */
