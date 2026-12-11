@@ -85,7 +85,6 @@ export function linkRoom(
   { socket, after, clock, show, report }: LinkDeps,
   store: Store = createRoomStore(memberId),
 ): RoomLink {
-  store.set(atoms.myId, memberId);
   store.set(atoms.outbox, {
     post: (message: ClientMessage) => {
       socket.send(JSON.stringify(message));
