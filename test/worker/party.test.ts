@@ -114,7 +114,7 @@ async function meterStorage(code: string) {
 /** サーバー関数のリクエスト ID（本番では cf-ray）の代わり。 */
 const requestId = "ray-test";
 
-/** 部屋番号 `code` のルームを作る。 */
+/** 部屋番号 `code` のルームを作成。 */
 async function createRoom(code: string, settings: Settings) {
   const room = await roomOf(code, requestId);
   await room.create(settings, requestId);

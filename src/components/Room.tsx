@@ -62,14 +62,14 @@ export function Room({ pass, perf, onRefused }: { pass: Pass; perf: boolean; onR
 }
 
 function Connecting() {
-  return <p className="connecting">つないでいます…</p>;
+  return <p className="connecting">接続中…</p>;
 }
 
 function Unreachable() {
   return (
-    <Stop text="ルームにつながりませんでした。電波のよいところで、もう一度試してください">
+    <Stop text="ルームに接続できませんでした。電波のよいところで、もう一度試してください">
       <Button className="button plain" onPress={() => location.reload()}>
-        もう一度つなぐ
+        再接続
       </Button>
     </Stop>
   );
@@ -98,7 +98,7 @@ function Game() {
           <TopBar />
           {connection === "reconnecting" && (
             <p className="banner warn" role="status">
-              つなぎ直しています
+              再接続中…
             </p>
           )}
         </div>

@@ -10,7 +10,7 @@ export const REPORTS_PATH = "/reports";
 /**
  * 知らせの種類。
  * - `error`、`unhandledrejection`: window のイベント。
- * - `route`: 経路の「うまく表示できませんでした」の画面（loader か描画で投げた）。
+ * - `route`: 経路の「画面を表示できませんでした」の画面（loader か描画で投げた）。
  * - `react`: React の入口（hydrateRoot）の onCaughtError、onUncaughtError、onRecoverableError（`detail.phase` で分ける）。
  * - `resource`: JS、CSS、絵の読み込みの失敗（`detail.tag` が要素の種類）。
  * - `chunk`: 遅れて読み込む JS（`import()`）の失敗。

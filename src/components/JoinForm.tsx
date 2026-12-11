@@ -17,9 +17,9 @@ import { NICKNAME_FIELD, NO_TEAM, TEAM_FIELD, teamIdOf } from "./team";
 /** 参加できなかった理由ごとの文言。 */
 const JOIN_ERROR: Record<Extract<JoinRoomResult, { error: string }>["error"], string> = {
   notFound: "ルームが見つかりません",
-  started: "ゲームが始まっているので参加できません",
+  started: "ゲーム開始後のため参加できません",
   full: "このルームは満員です",
-  invalid: "参加できませんでした。ニックネームとチームを確かめてください",
+  invalid: "参加できませんでした。ニックネームとチームを確認してください",
 };
 
 /**
@@ -34,7 +34,7 @@ export function JoinForm({ code, room, onJoined, onRefresh }: Props): JSX.Elemen
   if (room.phase !== "lobby") {
     return (
       <Stop text={JOIN_ERROR.started}>
-        <Retry onRetry={onRefresh}>もう一度確かめる</Retry>
+        <Retry onRetry={onRefresh}>再試行</Retry>
         <HomeLink />
       </Stop>
     );
@@ -75,7 +75,7 @@ function Fields({ code, room, onJoined, onRefresh }: Props) {
         await onRefresh();
         return JOIN_ERROR[result.error];
       } catch {
-        return "つながりませんでした。もう一度押してください";
+        return "接続できませんでした。もう一度お試しください";
       }
     }),
     null,
@@ -100,7 +100,7 @@ function Fields({ code, room, onJoined, onRefresh }: Props) {
         </p>
       )}
       <Button type="submit" className="button primary big" isDisabled={!ready} isPending={joining}>
-        {joining ? "参加しています…" : "参加する"}
+        {joining ? "参加中…" : "参加する"}
       </Button>
     </Form>
   );

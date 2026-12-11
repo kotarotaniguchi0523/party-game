@@ -134,7 +134,7 @@ const songId = field("songId");
 export const played = field("played");
 export const playedSongIds = field("playedSongIds");
 export const deadline = field("deadline");
-/** 最終結果（最高配当、1ラウンドでいちばん増えたチーム）。最終結果に進んでから。 */
+/** 最終結果（最高配当、1ラウンド最大獲得）。最終結果に進んでから。 */
 export const final = field("final");
 /** 設定の曲数。 */
 export const songCount = atom((get) => get(settings)?.songCount);
@@ -159,7 +159,7 @@ export const host = atom((get) => get(members)?.find((member) => member.id === g
 const lastShown = <Value>(source: Atom<Value | null>) =>
   selectAtom(source, (now, shown: Value | null = null) => now ?? shown);
 /** 司会者が分からないときの呼び方。 */
-export const HOST_UNKNOWN = "ほかの人";
+export const HOST_UNKNOWN = "他の人";
 /** 代わるかを聞いたときの司会者の名前。閉じる動きのあいだも変えない。 */
 export const askedHostName = lastShown(atom((get) => (get(hostBusy) ? (get(host)?.nickname ?? HOST_UNKNOWN) : null)));
 /** 開示した曲の正解ワード。revealed のときだけ。 */
@@ -539,13 +539,13 @@ const tapsClosed = (get: Getter) => !get(canBet) || pastDeadline(get);
 const BET_REJECTED = {
   insufficient: "コインが足りません",
   closed: "受付は終わりました",
-  notYours: "ほかの人のチップは外せません",
+  notYours: "他の人のチップは取り消せません",
   invalid: "賭けられませんでした",
 } as const;
 const ADMIN_REJECTED = {
-  stale: "ほかの人が先に進めました",
-  invalid: "いまはその操作ができません",
-  notHost: "司会者モードがほかの人に代わりました",
+  stale: "すでに次の状態に進んでいます",
+  invalid: "現在はその操作を行えません",
+  notHost: "司会者が交代しました",
 } as const;
 
 /** 局面を入れる。返事待ちと確認ダイアログ、演出、司会者モードを、届いた局面に合わせる。 */
@@ -713,11 +713,11 @@ export const admin = atom(null, (get, set, action: AdminAction) => {
 
 /** 確認ダイアログを挟む大事な操作と、そこで聞くこと。 */
 export const CONFIRM_QUESTION: Partial<Record<AdminAction["kind"], string>> = {
-  reveal: "答えを開示しますか？",
-  syncEnd: "同期を終えて、残りの出現を光らせないようにしますか？",
+  reveal: "答え合わせを行いますか？",
+  syncEnd: "自動同期を終了し、以降は手動で光らせますか？",
   final: "最終結果へ進みますか？",
   end: "ゲームを終了して、最終結果を出しますか？",
-  playAgain: "いまの結果を消して、同じメンバーでもう一度遊びますか？",
+  playAgain: "現在の結果をリセットして、同じメンバーでもう一度遊びますか？",
   close: "ルームを閉じますか？",
 };
 /** 確認する操作のうち、司会者モードの「取り消し」で戻せないもの。 */

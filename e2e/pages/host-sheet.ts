@@ -32,7 +32,7 @@ export class HostSheet {
     await this.sheet.getByRole("button", { name: action, exact: true }).click();
   }
 
-  /** 確認のある操作（「答えを開示」など）を押し、確認ダイアログで「はい」を押す。 */
+  /** 確認のある操作（「答え合わせ」など）を押し、確認ダイアログで「はい」を押す。 */
   async pressAndConfirm(action: string): Promise<void> {
     await this.press(action);
     await this.confirm.getByRole("button", { name: "はい" }).click();

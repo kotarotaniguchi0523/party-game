@@ -50,7 +50,7 @@ export function TeamRadio({
 export function NoTeamRadio(): JSX.Element {
   return (
     <Radio value={NO_TEAM} className="pick">
-      チームに入らない（司会だけ）
+      チームに入らない（司会専用）
     </Radio>
   );
 }

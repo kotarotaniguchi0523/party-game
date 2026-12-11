@@ -17,7 +17,7 @@ import { formatCoins, formatDelta, teamStyle } from "./team";
 const loadWinner = async () => import("../client/effects/winner");
 
 /**
- * S7 最終結果。優勝チームを大きく出し、順位と最終コイン、最高配当ワード、1ラウンドでいちばん増えたチームを添える。
+ * S7 最終結果。優勝チームを大きく出し、順位と最終コイン、最高配当ワード、1ラウンド最大獲得を添える。
  * 最終結果に進んだのを受けたときは、紙吹雪が終わってから、下の受け皿に金貨を払い出して積み上げる（順位が上ほど多い）。
  */
 export function FinalResult(): JSX.Element {
@@ -34,7 +34,7 @@ export function FinalResult(): JSX.Element {
     <>
       <main className="screen final">
         <StageDressing />
-        {phase === "closed" && <p className="closed-note">このルームは閉じました。結果だけ見られます。</p>}
+        {phase === "closed" && <p className="closed-note">このルームは終了しました（結果のみ閲覧できます）</p>}
         <CoinHoard seed="final" level={level} team={mine?.color}>
           <Winner celebrate={celebrate} />
         </CoinHoard>
@@ -74,7 +74,7 @@ function Winner({ celebrate }: { celebrate: boolean }) {
 }
 
 /**
- * 最高配当ワードと、1ラウンドでいちばん増えたチーム。最高配当が同点なら、当てたチームをみな「、」でつないで出し、
+ * 最高配当ワードと、1ラウンド最大獲得。最高配当が同点なら、当てたチームをみな「、」でつないで出し、
  * 同じオッズの別のワードは行を分ける。
  */
 function Awards(): JSX.Element {
@@ -99,7 +99,7 @@ function Awards(): JSX.Element {
         )}
       </div>
       <div className="award">
-        <h2>1ラウンドでいちばん増えたチーム</h2>
+        <h2>1ラウンド最大獲得</h2>
         {bestRound ? (
           <p>
             <strong>{teamName(bestRound.teamId)}</strong>
@@ -107,7 +107,7 @@ function Awards(): JSX.Element {
             <span>ラウンド {bestRound.round}</span>
           </p>
         ) : (
-          <p>増えたチームはありませんでした</p>
+          <p>該当チームなし</p>
         )}
       </div>
     </section>

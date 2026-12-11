@@ -19,7 +19,7 @@ export function SingControls(): JSX.Element {
     <footer className="tray sing-controls" aria-label="歌唱中の操作">
       <p className="tray-info">
         <span>
-          {seconds === null ? "同期を終えました" : `同期中 ${clockText(seconds)}`}
+          {seconds === null ? "同期終了" : `同期中 ${clockText(seconds)}`}
           {seconds !== null && length !== null && ` / ${clockText(length)}`}
         </span>
         <span>
@@ -37,14 +37,14 @@ export function SingControls(): JSX.Element {
       )}
       <div className="sync-row">
         <ToggleButton className="button plain" isSelected={picking} onChange={setPicking}>
-          {picking ? "カードを押す" : "手動発光"}
+          {picking ? "光らせるカードをタップ" : "手動発光"}
         </ToggleButton>
         {!sync.ended && (
           <>
-            <Act action={{ kind: "syncReset" }} blocked={sync.offsetMs === 0 ? "補正はありません" : undefined}>
+            <Act action={{ kind: "syncReset" }} blocked={sync.offsetMs === 0 ? "補正は0秒です" : undefined}>
               補正リセット
             </Act>
-            <Act action={{ kind: "syncEnd" }}>同期の終了</Act>
+            <Act action={{ kind: "syncEnd" }}>同期を終了</Act>
           </>
         )}
       </div>

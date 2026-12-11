@@ -25,7 +25,7 @@ export const Route = createFileRoute("/")({
   component: Home,
 });
 
-/** S1 トップ。ルームを作る、部屋番号で入る、遊び方。 */
+/** S1 トップ。ルームを作成、部屋番号で入る、遊び方。 */
 function Home() {
   const navigate = useNavigate();
   // 遊び方のアニメの部品を読む関数を入れる（atom の層は部品を読み込まない）。ふだんは store ごとに1回だけ入れるが、開発中に
@@ -86,7 +86,7 @@ function Home() {
           </h1>
           <i className="logo-mic" aria-hidden />
         </div>
-        <p className="hero-kicker">チームで当てる、歌われるワード</p>
+        <p className="hero-kicker">カラオケの歌詞ワードをチームで予想</p>
         <Hoard sides={[TOP_HOARD, TOP_HOARD]} height={2.2} className="hero-hoard">
           <HeroChips />
         </Hoard>
@@ -109,7 +109,7 @@ function Home() {
             <Input inputMode="numeric" autoComplete="off" placeholder="4桁の番号" />
           </TextField>
           <Button type="submit" className="button glossy blue" isDisabled={!room.success} isPending={entering}>
-            {entering ? "確かめています…" : "参加する"}
+            {entering ? "確認中…" : "参加する"}
           </Button>
         </Form>
       </Hoard>
@@ -135,22 +135,20 @@ function Home() {
           </Button>
           {unavailable && (
             <p className="form-error" role="alert">
-              アニメを読み込めませんでした。通信を確かめて、もう一度押してください。それでも出なければ、ページを読み込み直してください。
+              アニメを読み込めませんでした。通信環境を確認してもう一度押してください。改善しない場合はページを再読み込みしてください。
             </p>
           )}
           <ol>
-            <li>司会者が盤面を出すと、歌手の名前とワードのカード、オッズ（×5 など）が出ます。曲名はまだ出ません。</li>
+            <li>司会者が曲を選ぶと、歌手名とワードカード、オッズ（×5 など）が表示されます。曲名はまだ非公開です。</li>
             <li>
-              「BETスタート」から制限時間のあいだに、チップを選んでカードをタップして賭けます。ほかのチームの賭けも見えます。
+              「BETスタート」から制限時間内に、チップを選んでカードをタップして賭けます。他チームの賭けもリアルタイムで見えます。
             </li>
-            <li>締め切ると曲名が出ます。カラオケで曲を流すと、歌われたワードのカードが光ります。</li>
-            <li>
-              答えの開示で、曲に出てきたワードに賭けたコインがオッズの倍率で戻ります。外れたコインはなくなります。
-            </li>
-            <li>決めた曲数を終えて、コインがいちばん多いチームの優勝です。</li>
+            <li>締め切り後に曲名が公開されます。カラオケで曲を流すと、歌われたワードのカードが光ります。</li>
+            <li>答え合わせで、曲に出てきたワードに賭けたコインがオッズ倍で戻ります。外れたコインは没収されます。</li>
+            <li>全曲終了時点で、コインが一番多いチームの優勝です。</li>
           </ol>
           <p>
-            司会者は誰でもなれます。ゲーム画面右上のメニューで「司会者モード」をオンにしてください。コインはゲームの点数で、お金は扱いません。
+            司会者は誰でもなれます。画面右上のメニューから「司会者モード」をオンにできます。（※コインはゲーム内のポイントで、現金は扱いません）
           </p>
         </DisclosurePanel>
       </Disclosure>

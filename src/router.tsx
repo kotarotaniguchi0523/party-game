@@ -37,7 +37,7 @@ function ErrorPage({ error }: ErrorComponentProps) {
   const router = useRouter();
   return (
     <main className="page">
-      <Stop text="うまく表示できませんでした">
+      <Stop text="画面を表示できませんでした">
         <Retry onRetry={async () => router.invalidate()}>もう一度試す</Retry>
         <HomeLink />
       </Stop>

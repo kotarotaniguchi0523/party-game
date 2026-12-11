@@ -29,7 +29,7 @@ export default defineConfig({
   retries: 0,
   reporter: CI ? [["list"], ["html", { open: "never" }]] : [["list"]],
   // CI では、開発サーバーが最初の画面のモジュールを変換し終えるまでに 5秒を超えることがある（最初に流れた 2つのテストだけが
-  // 「ルームを確かめています…」のまま落ちた）。待つ上限だけを延ばす。通るテストは延びない
+  // 「ルームを確認中…」のまま落ちた）。待つ上限だけを延ばす。通るテストは延びない
   expect: {
     timeout: CI ? 20_000 : 5000,
     toHaveScreenshot: { maxDiffPixelRatio: 0.002, animations: "disabled", caret: "hide" },

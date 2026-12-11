@@ -8,7 +8,7 @@ export const BET_SECONDS = [15, 20, 30, 45] as const;
 /** 締切時刻のあとも、サーバーがこの時間だけ賭けを受け付ける（画面には出さない）。 */
 export const GRACE_MS = 3000;
 /** 締め切るまで、見出しで曲名の代わりに出す。 */
-export const TITLE_LATER = "曲名は締め切りのあとに公開";
+export const TITLE_LATER = "曲名はBET締め切り後に公開";
 /** カードは歌われる2秒前から6秒光る（未決事項36）。 */
 export const GLOW_LEAD_MS = 2000;
 export const GLOW_MS = 6000;

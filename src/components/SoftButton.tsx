@@ -13,7 +13,7 @@ export function SpokenReason({ id, children }: { id: string; children: ReactNode
 }
 
 /** つながっていないので、押しても送れないわけ。 */
-const OFFLINE = "つながっていないので、いまは送れません";
+const OFFLINE = "オフラインのため送信できません";
 
 /** つながっていないので押しても送れないわけ（読み上げにだけ出す）。`id` が undefined（つながっている）なら何も出さない。 */
 export function OfflineReason({ id }: { id: string | undefined }): JSX.Element | null {

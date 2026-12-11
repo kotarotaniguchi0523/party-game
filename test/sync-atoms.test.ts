@@ -10,7 +10,7 @@ import { cardLabel } from "../src/components/card-label";
 import { DEMO_SONG } from "../src/shared/demo";
 import { serverTime } from "../src/shared/protocol";
 import type { ServerMessage } from "../src/shared/protocol";
-import { GLOW_LEAD_MS, GLOW_MS, TITLE_LATER } from "../src/shared/rules";
+import { GLOW_LEAD_MS, GLOW_MS } from "../src/shared/rules";
 import { bettingRoom, FakeNetwork, lobbyRoom, lockedRoom, revealedRoom, startedRoom, Terminal } from "./fixtures";
 import { FakeTicker } from "./fakes";
 import { covers } from "./requirements";
@@ -303,7 +303,7 @@ describe("カードの読み上げ", () => {
 });
 
 describe("盤面の見出し（12/10 指示書 7: 曲名は締め切りのあと）", () => {
-  const hidden = { title: "歌手A", sub: TITLE_LATER, hidden: true };
+  const hidden = { title: "歌手A", sub: "曲名はBET締め切り後に公開", hidden: true };
   const shown = { title: "曲A1", sub: "歌手A", hidden: false };
 
   it.for([

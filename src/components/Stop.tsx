@@ -27,7 +27,7 @@ export function Retry({ onRetry, children }: { onRetry: () => Promise<void>; chi
   const [retrying, startRetrying] = useTransition();
   return (
     <Button className="button plain" isPending={retrying} onPress={() => startRetrying(onRetry)}>
-      {retrying ? "確かめています…" : children}
+      {retrying ? "確認中…" : children}
     </Button>
   );
 }

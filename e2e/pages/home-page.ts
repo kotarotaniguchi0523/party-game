@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 
-/** S1 トップ（`/`）。ルームを作る、部屋番号で入る。 */
+/** S1 トップ（`/`）。ルームを作成、部屋番号で入る。 */
 export class HomePage {
   /** 部屋番号の入力欄。 */
   readonly roomCode: Locator;

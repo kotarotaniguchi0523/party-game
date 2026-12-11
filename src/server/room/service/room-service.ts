@@ -49,7 +49,7 @@ export type RoomService = {
    */
   alarm: () => Promise<void>;
   // ---- サーバー関数から呼ぶ（Durable Object の RPC）。`requestId` はこの呼び出しで書くログに付ける ----
-  /** この部屋番号でルームを作る。使われている番号なら false。書けなければ投げ、前のルームはそのまま残る。 */
+  /** この部屋番号でルームを作成。使われている番号なら false。書けなければ投げ、前のルームはそのまま残る。 */
   create: (settings: Settings, requestId: string) => boolean;
   peek: () => RoomPeek | null;
   /** 参加する。保存できなければ投げる（サーバー関数は 500 を返す）。 */

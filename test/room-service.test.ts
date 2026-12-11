@@ -20,7 +20,7 @@ import savedRooms from "./saved-rooms.json";
 const VERSION = "data-1";
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
-/** ルームを作る時刻（偽物の時計の始まり）。 */
+/** ルームを作成時刻（偽物の時計の始まり）。 */
 const CREATED = 1_000_000;
 
 type Setup = ReturnType<typeof setup>;
