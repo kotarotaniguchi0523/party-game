@@ -28,7 +28,7 @@ export function installReporter(): void {
   addEventListener("vite:preloadError", reload);
 }
 
-// 古いファイルが消えたら読み直す（1 分に 1 度まで）
+// 古いファイルが消えたら読み直す（1 分に 1 度）
 function reload(): void {
   const last = Number(sessionStorage.getItem("reloaded-at"));
   if (Date.now() - last < 60_000) return;

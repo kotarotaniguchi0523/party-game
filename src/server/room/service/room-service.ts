@@ -7,7 +7,7 @@
 import * as v from "valibot";
 import type { Dataset } from "../../../shared/dataset";
 import { ClientMessageSchema, CLOSE_REFUSED } from "../../../shared/protocol";
-import type { ClientMessage, JoinRoomResult, RoomPeek, RoomView, ServerMessage } from "../../../shared/protocol";
+import type { ClientMessage, JoinRoomResult, RoomPeek, RoomView } from "../../../shared/protocol";
 import type { Settings } from "../../../shared/rules";
 import { BURST, spend } from "../../flood";
 import { serializeError } from "../../log.server";
@@ -19,7 +19,8 @@ import type { RoomCore } from "./room-core";
 import { logRejection, logTransitions, markOf, restoredMark, sharedView } from "./room-log";
 import type { RoomMark } from "./room-log";
 import { datasetsOf, parseStored } from "./stored";
-import { patchOf } from "../usecase/view";
+import { prepare } from "./outgoing";
+import type { Prepared } from "./outgoing";
 
 /** 届いたメッセージ。JSON の文字列でなければ捨てる。 */
 const IncomingSchema = v.pipe(v.string(), v.parseJson(), ClientMessageSchema);
@@ -68,9 +69,9 @@ export function createRoomService(ports: RoomPorts): RoomService {
   let live: Live | null = null;
   /** いま入れてあるアラームの時刻（null はなし）。起きた直後は分からないので undefined にし、最初の保存で1回入れ直す。 */
   let alarmAt: number | null | undefined;
-  // 端末が持つ局面と番号。全員へはこの差分で送る
+  // 端末の局面と番号
   let shared: RoomView | null = null;
-  let rev = Math.floor(Math.random() * 2 ** 30);
+  let rev = 0;
 
   const depsFor = (own: readonly Dataset[]) => ({ datasets: own, now: ports.now, newId: ports.newId });
 
@@ -130,7 +131,7 @@ export function createRoomService(ports: RoomPorts): RoomService {
     if (view) logTransitions(log, room.mark, view);
     room.mark = mark;
     deliver(prepared);
-    if (shared !== null) shared = room.core.view();
+    shared = room.core.view();
     // 変わっていなければ、入れてあるアラームは合っている（起きた直後で分からなくても触らない）
     if (dirty || alarmAt !== undefined) schedule(room, log);
     return true;
@@ -314,25 +315,4 @@ export function createRoomService(ports: RoomPorts): RoomService {
       return { pass: result.pass };
     },
   };
-}
-
-type Held = { shared: RoomView | null; rev: number };
-type Prepared = Held & { texts: { to: Outgoing["to"]; text: string }[] };
-
-/** 送る文と、送ったあとの端末の局面と番号 */
-function prepare(out: Outgoing[], held: Held): Prepared {
-  let next = held;
-  const texts = out.flatMap(({ to, message }) => {
-    if (message.type !== "room.snapshot") return [{ to, text: JSON.stringify(message) }];
-    if (to !== "all") return [{ to, text: JSON.stringify({ ...message, rev: next.rev }) }];
-    const patch = next.shared && patchOf(next.shared, message.view);
-    if (next.shared !== null && patch === null) return [];
-    const base = next.rev;
-    next = { shared: message.view, rev: base + 1 };
-    const sent: ServerMessage = patch
-      ? { type: "room.patch", serverNow: message.serverNow, base, rev: next.rev, ...patch }
-      : { ...message, rev: next.rev };
-    return [{ to, text: JSON.stringify(sent) }];
-  });
-  return { texts, ...next };
 }

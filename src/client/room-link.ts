@@ -127,7 +127,7 @@ export function linkRoom(
   };
   const unwatch = store.sub(atoms.awaitingReply, watch);
 
-  // 賭けの知らせはフレームごとにまとめる
+  // 賭けはフレームごとにまとめる
   let bets: Extract<ServerMessage, { type: "bet.applied" }>[] = [];
   const flush = () => {
     const batch = bets;
@@ -150,8 +150,7 @@ export function linkRoom(
   let rev: number | undefined;
   const take = (message: ServerMessage) => {
     if (enter(message)) return;
-    const held = store.get(atoms.snapshot);
-    if (message.type === "room.patch" && (held === null || rev !== message.base)) {
+    if (message.type === "room.patch" && rev !== message.base) {
       wake();
       return;
     }
@@ -160,12 +159,12 @@ export function linkRoom(
         ? ({
             type: "room.snapshot",
             serverNow: message.serverNow,
-            view: patched(held!, message),
+            view: patched(store.get(atoms.snapshot)!, message),
             rev: message.rev,
           } as const)
         : message;
     if (entered.type === "room.snapshot") ({ rev } = entered);
-    // 局面が変わったときだけ、画面の切り替えにする
+    // 局面が変わったら画面を切り替える
     const view = entered.type === "room.snapshot" ? entered.view : null;
     show(view && stageChange(store.get(atoms.stage), stageOf(view)), () => store.set(atoms.receive, entered));
   };

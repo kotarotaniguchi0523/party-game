@@ -28,6 +28,8 @@
  *   ないチームは invalid。合言葉は参加のときに渡したものだけ通す。部屋番号は、閉じたか、誰もいないまま10分、ほかは12時間
  *   操作がなければ使っていない。機械の版が違う保存、終わった局面の保存、機械の印のない保存は戻さない。先の版番号の司会者の
  *   操作は stale。端末に渡すデータセットに答えは入らない。
+ * - 差分を入れると同じ局面: DO と同じく全員への局面を差分にして送ると（src/server/room/service/outgoing.ts）、はじめから
+ *   つないでいる端末が順に入れた局面は、DO が持っている局面といつも同じ。保存から起きたあとも同じ。
  *
  * オラクルの見方: モデルは room-model.ts の純粋なステップ関数（room.oracle.test.ts と同じ）。「戻しても同じ」は2つの本物を
  * 比べる関係の法則で、モデルは戻す場所だけを決める。
@@ -40,6 +42,8 @@ import { differs, oracleProperty, pass } from "@tanstack/oracles";
 import type { Observation } from "@tanstack/oracles";
 import * as fc from "fast-check";
 import type { Outgoing } from "../../src/server/room/usecase/commands";
+import type { applyBet, patched } from "../../src/client/view-update";
+import type { Held, Prepared } from "../../src/server/room/service/outgoing";
 import type { RoomView, ServerMessage, ServerTime } from "../../src/shared/protocol";
 import {
   BETS,
@@ -244,16 +248,95 @@ function runStep(room: Room, action: Plan["steps"][number]): Seen {
   };
 }
 
+/**
+ * 1歩ごとに全員へ送った文と、そのあと DO が持っている局面（端末が持っているはずの局面）。`resent` は、送った最後の局面を
+ * もう一度渡したときに送る文の数。
+ */
+type Patched = { sent: ServerMessage[]; shared: RoomView | null; resent: number; client: Client };
+/** 端末が持っている局面と番号。続かない差分が届いたら、その訳 */
+type Client = { view: RoomView | null; rev: number } | string;
+type ViewUpdate = { applyBet: typeof applyBet; patched: typeof patched };
+type Prepare = (out: readonly Outgoing[], held: Held) => Prepared;
+
+/** 端末と同じく入れる（room-link.ts）。続きでない差分か、局面より先の差分なら、その訳。 */
+function received(client: Client, message: ServerMessage, update: ViewUpdate): Client {
+  if (typeof client === "string") return client;
+  if (message.type === "room.snapshot") return { view: message.view, rev: message.rev ?? -1 };
+  if (message.type === "bet.applied" && client.view !== null) {
+    return { ...client, view: update.applyBet(client.view, message) };
+  }
+  if (message.type !== "room.patch") return client;
+  if (client.view === null) return "局面より先に差分が届いた";
+  if (message.base !== client.rev || message.rev !== message.base + 1) {
+    return `番号が続かない（${client.rev} の次に ${message.base}→${message.rev}）`;
+  }
+  return { view: update.patched(client.view, message), rev: message.rev };
+}
+
+/** DO と同じく送る（room-service.ts）。知らせを差分にし、保存したら持っている局面をいまの局面にする。 */
+function wired(
+  room: Room,
+  { held, client }: { held: Held; client: Client },
+  commits: number,
+  { prepare, update }: { prepare: Prepare; update: ViewUpdate },
+): { held: Held; seen: Patched } {
+  const prepared = prepare(room.raw, held);
+  const sent = prepared.texts.flatMap(({ to, text }) => (to === "all" ? [JSON.parse(text) as ServerMessage] : []));
+  const last = room.raw.findLast(({ to, message }) => to === "all" && message.type === "room.snapshot");
+  const again = last ? prepare([last], { shared: (last.message as { view: RoomView }).view, rev: 0 }).texts : [];
+  const shared = room.commits.length > commits ? room.core.view() : prepared.shared;
+  let next = client;
+  for (const message of sent) next = received(next, message, update);
+  return { held: { shared, rev: prepared.rev }, seen: { sent, shared, resent: again.length, client: next } };
+}
+
 async function driver({ plan, at, upgraded }: CorePlan, observe: (checkpoint: string, value: unknown) => void) {
   const room = await loadProduction();
+  const { prepare } = await import("../../src/server/room/service/outgoing");
+  const update = await import("../../src/client/view-update");
   const kept = new Room(room, plan.settings);
   const restored = new Room(room, plan.settings);
+  // つないだ端末は、そのときの局面を番号 0 で受け取る
+  const first = kept.core.view();
+  const connected: Patched = {
+    sent: [{ type: "room.snapshot", serverNow: 0 as ServerTime, view: first, rev: 0 }],
+    shared: null,
+    resent: 0,
+    client: { view: first, rev: 0 },
+  };
+  observe("wire-kept", connected);
+  observe("wire-restored", connected);
+  const helds: Record<"kept" | "restored", { held: Held; client: Client }> = {
+    kept: { held: { shared: null, rev: 0 }, client: connected.client },
+    restored: { held: { shared: null, rev: 0 }, client: connected.client },
+  };
+  /** 1歩を通して、DO と同じく送る。起きたら、保存した局面を持ち直す（番号は保存したもの） */
+  const relay = (name: "kept" | "restored", target: Room, action: Plan["steps"][number], woke: boolean) => {
+    const commits = target.commits.length;
+    const reloaded = (held: Held): Held => ({ ...held, shared: target.core.savedView() });
+    const before = woke ? reloaded(helds[name].held) : helds[name].held;
+    const seen = runStep(target, action);
+    const held = action.t === "restore" ? reloaded(before) : before;
+    // 大勢の参加は最後の1人の知らせしか残らないので、端末はつなぎ直して局面を受け取ったことにする
+    const view = target.core.view();
+    const client = { view, rev: held.rev };
+    const next =
+      action.t === "crowd"
+        ? {
+            held: { shared: view, rev: held.rev },
+            seen: { sent: [{ ...connected.sent[0]!, view, rev: held.rev }], shared: view, resent: 0, client },
+          }
+        : wired(target, { held, client: helds[name].client }, commits, { prepare, update });
+    helds[name] = { held: next.held, client: next.seen.client };
+    observe(`wire-${name}`, next.seen);
+    return seen;
+  };
   observe("data", kept.core.data());
   for (const [i, action] of plan.steps.entries()) {
     if (i === at) restored.restore(upgraded);
     // 断りと入口は、ほかの操作と同じく戻さなかったほうで見る
-    observe("kept", { ...runStep(kept, action), projection: kept.view() });
-    observe("restored", runStep(restored, action));
+    observe("kept", { ...relay("kept", kept, action, false), projection: kept.view() });
+    observe("restored", relay("restored", restored, action, i === at));
   }
   // ルームを作ったときのデータセット（DO はこれを保存と一緒に置く）。戻したあとも同じ
   observe("datasets", {
@@ -549,6 +632,70 @@ oracleProperty(
 
 /** 断りと入口の操作（room.oracle.test.ts が見ない操作）。 */
 const GATES = new Set(["refuse", "inUse", "auth", "crowd", "restoreBad", "join"]);
+
+/** 局面を持っている歩で、端末の局面から1つめの項目を落とす。 */
+const droppedKey = (trace: readonly Observation[]) => {
+  let done = false;
+  return trace.map((each) => {
+    const seen = each.value as Patched;
+    if (done || each.checkpoint !== "wire-kept" || seen.shared === null || typeof seen.client === "string") return each;
+    done = true;
+    const [, ...rest] = Object.entries(seen.client.view ?? {});
+    return { ...each, value: { ...seen, client: { ...seen.client, view: Object.fromEntries(rest) as RoomView } } };
+  });
+};
+
+/** 2つめの文から、端末に続かない差分が届いたことにする。 */
+const skipped = (trace: readonly Observation[]) => {
+  let count = 0;
+  return trace.map((each) => {
+    if (each.checkpoint !== "wire-kept") return each;
+    count += 1;
+    return count < 2 ? each : { ...each, value: { ...(each.value as Patched), client: "番号が続かない" } };
+  });
+};
+
+/** 1つの端末の側から確かめる。 */
+function wireVerdict(trace: readonly Observation[], checkpoint: string) {
+  for (const [i, each] of trace.filter((observed) => observed.checkpoint === checkpoint).entries()) {
+    const { shared, resent, client } = each.value as Patched;
+    const where = `${checkpoint} の ${i} 番目`;
+    const verdict =
+      (typeof client === "string" ? differs(checkpoint, "続く番号", client, "続く差分", where) : undefined) ??
+      differs(checkpoint, "同じ局面は送らない", resent, 0, where) ??
+      differs(checkpoint, "同じ局面", shared === null ? null : (client as Exclude<Client, string>).view, shared, where);
+    if (verdict) return verdict;
+  }
+  return null;
+}
+
+oracleProperty(
+  guarded({
+    ...common,
+    owns: ["src/server/room/service/outgoing.ts"],
+    id: "room-core: 差分を入れると同じ局面",
+    law: law(
+      "つないだときに番号付きの局面を受け取った端末が、そのあと全員へ届いた文（番号付きの局面、前の番号から1つ進む差分、賭けの知らせ）を順に入れると、DO が局面を持っている歩のあとはいつも、DO が持っている局面（保存したときのいまの局面）と同じになる。保存から起きたあとも（持つのは保存した局面、番号は続き）同じ。同じ局面をもう一度渡しても何も送らない。",
+      "端末は1つで、はじめからつないでいる（途中からつなぐ端末と、1人へ送る局面や断りは扱わない）。大勢の参加（crowd）は最後の1人の知らせしか残らないので、そこでは端末がつなぎ直したことにする。時刻（serverNow）は比べない。起きたときに保存した番号は、DO と同じく最後に送った番号とする。",
+      "docs/requirements.md（例外18、40）と、第2弾の通信の要望（局面を毎回全部送らない）",
+    ),
+    check: (_plan, trace) => wireVerdict(trace, "wire-kept") ?? wireVerdict(trace, "wire-restored") ?? pass,
+    calibrations: [
+      {
+        name: "差分から変わった項目を落とす",
+        law: "同じ局面",
+        history: { constructed: "受付中に戻して続ける" },
+        corrupt: droppedKey,
+      },
+      {
+        name: "差分の番号を飛ばす",
+        law: "続く番号",
+        history: { constructed: "受付中に戻して続ける" },
+        corrupt: skipped,
+      },
+    ],
+  }),
+);
 
 oracleProperty(
   guarded({

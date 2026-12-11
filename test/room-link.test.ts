@@ -712,12 +712,63 @@ describe("差分と賭けの知らせ", () => {
     // Act
     for (const out of applied) terminal.deliver(out.message);
     const waiting = terminal.store.get(atoms.snapshot);
+    const requested = frames.length;
     for (const fire of frames.splice(0)) fire();
 
     // Assert
     expect(applied).toHaveLength(2);
+    expect(requested).toBe(1);
     expect(waiting).toBe(before);
     expect(terminal.store.get(atoms.snapshot)).not.toBe(before);
     expect(frames).toEqual([]);
+  });
+
+  it("賭けの知らせを待っているあいだに局面が届いたら、先に賭けを入れる", () => {
+    // Arrange
+    const frames: (() => void)[] = [];
+    const { room, terminal, first } = numbered((fire) => {
+      frames.push(fire);
+    });
+    const applied = room.core
+      .handle(room.bob, place("b:1", "a-summer", 10))
+      .find((out) => out.message.type === "bet.applied");
+
+    // Act
+    terminal.deliver(applied!.message);
+    terminal.deliver({
+      type: "room.patch",
+      serverNow: first.serverNow,
+      base: 5,
+      rev: 6,
+      view: { version: first.view.version + 1 },
+    });
+    const patched = terminal.store.get(atoms.snapshot);
+    for (const fire of frames.splice(0)) fire();
+
+    // Assert
+    expect(patched).not.toEqual({ ...first.view, version: first.view.version + 1 });
+    expect(patched?.version).toBe(first.view.version + 1);
+    expect(terminal.store.get(atoms.snapshot)).toBe(patched);
+  });
+
+  it("賭けの知らせが1通でも、次のフレームを頼んで入れる", () => {
+    // Arrange
+    const frames: (() => void)[] = [];
+    const { room, terminal } = numbered((fire) => {
+      frames.push(fire);
+    });
+    const before = terminal.store.get(atoms.snapshot);
+    const applied = room.core
+      .handle(room.bob, place("b:1", "a-summer", 10))
+      .find((out) => out.message.type === "bet.applied");
+
+    // Act
+    terminal.deliver(applied!.message);
+    const requested = frames.length;
+    for (const fire of frames.splice(0)) fire();
+
+    // Assert
+    expect(requested).toBe(1);
+    expect(terminal.store.get(atoms.snapshot)).not.toBe(before);
   });
 });
