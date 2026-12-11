@@ -31,7 +31,7 @@ for (const width of WIDTHS) {
     test("遊び方のアニメ: 賭けのコマ", async ({ page, phone }) => {
       // Arrange: 遊び方の「アニメで見る」で開き、賭けのコマ（3コマ目）へ進める
       await phone.home.open();
-      await page.getByRole("button", { name: "遊び方" }).click();
+      await phone.home.openRules();
       await page.getByRole("button", { name: "アニメで見る" }).click();
       const tutorial = tutorialOf(page);
       await tutorial.next.click();

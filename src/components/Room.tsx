@@ -15,6 +15,8 @@ import { Notice } from "./Notice";
 import { RoundResult } from "./RoundResult";
 import { TopBar } from "./TopBar";
 
+const loadPerf = async () => import("../client/perf");
+
 /**
  * 参加証でルームにつなぎ、このルーム用の store を配る。断られたら `onRefused` で参加の画面に戻す。
  * `perf` は URL の `?perf=1`（経路の search）で、計測の表示を出す。
@@ -44,7 +46,7 @@ export function Room({ pass, perf, onRefused }: { pass: Pass; perf: boolean; onR
     let stop: (() => void) | undefined;
     // 読み込みが済む前に画面を離れたら、計測を始めない
     let mounted = true;
-    void import("../client/perf").then(({ startPerf }) => {
+    void loadPerf().then(({ startPerf }) => {
       if (mounted) stop = startPerf();
     });
     return () => {

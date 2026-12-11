@@ -7,6 +7,8 @@ import { playClink, playCoin, playJingle } from "../client/effects/sound";
 import { useReducedMotion } from "../client/hooks";
 import { formatCoins } from "./team";
 
+const loadHit = async () => import("../client/effects/hit");
+
 /** 段階ごとのジャラジャラの長さ（秒）と、1秒あたりのコインの音の数。噴き出して積もるあいだ鳴らす。 */
 const JINGLE: Record<Exclude<WinTier, "none">, [number, number]> = {
   small: [1.2, 14],
@@ -67,7 +69,7 @@ export function CoinRain({
     let leaving = false;
     const effect = runEffect(
       `hit-${tier}`,
-      async () => import("../client/effects/hit").then(async ({ hitScene }) => hitScene(layer, tier, target)),
+      async () => loadHit().then(async ({ hitScene }) => hitScene(layer, tier, target)),
       () => {
         credit(1);
         if (!leaving) settled();

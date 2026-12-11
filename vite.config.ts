@@ -39,7 +39,10 @@ export default defineConfig({
       // *.server.ts のほかに、Worker でしか使わないモジュールも画面から読めないようにする
       importProtection: { client: { specifiers: ["cloudflare:workers", "virtual:datasets", "partyserver"] } },
     }),
-    viteReact(),
+    // React Compiler の Oxc 版（oxc-transform-react）で、部品とフックを自動でメモ化する（https://oxc.rs/blog/2026-08-18-react-compiler-support）。
+    // TS と JSX と Fast Refresh も同じ1回の変換で済む。React Compiler と Fast Refresh は端末側だけ。
+    // 最適化を見送った部品は build の出力に出す（logDiagnostics。import() を部品の中に書くと見送られるので、外の関数にする）
+    viteReact({ compiler: { logDiagnostics: true } }),
   ],
   // 絵（src/assets）は小さくても data: URL にして CSS や JS に埋め込まない。CSS と PixiJS が同じファイルを指し、差し替えも絵だけで済むように
   build: { assetsInlineLimit: (file) => (file.includes("/src/assets/") ? false : undefined) },

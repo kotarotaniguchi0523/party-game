@@ -20,6 +20,20 @@ export class HomePage {
     await this.page.waitForLoadState("networkidle");
   }
 
+  /**
+   * 遊び方を開く。動き出す（hydration）前に押した遊び方は開かない。開発サーバーが最初の画面を変換し終えるまでは、
+   * 読み込みが落ち着いても動き出さないことがあるので、React が遊び方のボタンを受け持つ（props を付ける）まで待ってから押す。
+   */
+  async openRules(): Promise<void> {
+    const toggle = this.page.getByRole("button", { name: "遊び方" });
+    const button = await toggle.elementHandle();
+    await this.page.waitForFunction(
+      (element) => Object.keys(element).some((key) => key.startsWith("__reactProps$")),
+      button,
+    );
+    await toggle.click();
+  }
+
   /** 部屋番号の欄に、1文字ずつ打つ。 */
   async type(text: string): Promise<void> {
     await this.roomCode.pressSequentially(text);
