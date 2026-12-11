@@ -125,7 +125,7 @@ describe("外す行の読み方", () => {
 });
 
 describe("要件の注記の検査（scripts/check-requirements-note.ts）", () => {
-  const body = "## 1. 遊び方\n- ルームを作る\n";
+  const body = "## 1. 遊び方\n- ルームを作成\n";
   const note = "- 2026-12-10 谷口さんが決定: 司会者はルームに1人\n";
   const idOf = (error: string | undefined) => /\[(?<id>[^\]]+)\]/u.exec(error ?? "")?.groups?.id;
 

@@ -30,7 +30,7 @@ describe("動き出す前に押した設定の札", () => {
     expect(settings).toEqual({ initialCoins: 1500, songCount: 5, betSeconds: 30 });
   });
 
-  it("選ばれていない項目は、いまの設定のまま", () => {
+  it("選ばれていない項目は、現在の設定のまま", () => {
     // Act
     const settings = chosenIn(page({ songCount: "15" }), DEFAULT_SETTINGS);
 
@@ -46,7 +46,7 @@ describe("動き出す前に押した設定の札", () => {
     expect(settings).toEqual(DEFAULT_SETTINGS);
   });
 
-  it("どの項目もいまの設定と同じなら、いまの設定をそのまま返す（描き直さない）", () => {
+  it("どの項目も現在の設定と同じなら、現在の設定をそのまま返す（描き直さない）", () => {
     // Arrange
     const now = { ...DEFAULT_SETTINGS };
 
@@ -70,7 +70,7 @@ describe("動き出す前に押した設定の札", () => {
   });
 });
 
-describe("ルームを作るときに送った設定のフォーム", () => {
+describe("ルームを作成ときに送った設定のフォーム", () => {
   it("フォームで選ばれている札で作る（動き出す前に押した札を拾いそこねても）", () => {
     // Arrange
     const form = new FormData();

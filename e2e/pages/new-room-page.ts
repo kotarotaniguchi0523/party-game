@@ -3,14 +3,14 @@ import type { Locator, Page } from "@playwright/test";
 /** 選べる設定。項目の名前（初期コイン、曲数、制限時間）と、選ぶ札の文字（「15秒」など）。 */
 export type Choice = { label: "初期コイン" | "曲数" | "制限時間"; option: string };
 
-/** S2 ゲーム設定（`/new`）。設定を選んでルームを作る。 */
+/** S2 ゲーム設定（`/new`）。設定を選んでルームを作成。 */
 export class NewRoomPage {
   readonly create: Locator;
   private readonly page: Page;
 
   constructor(page: Page) {
     this.page = page;
-    this.create = page.getByRole("button", { name: "ルームを作る" });
+    this.create = page.getByRole("button", { name: "ルームを作成" });
   }
 
   /** 開いて、画面が動き出す（hydration）まで待つ。動き出す前に押しても何も起きない。 */

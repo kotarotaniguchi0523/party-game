@@ -10,7 +10,7 @@ export class RoomPage {
   readonly timer: Locator;
   /** 司会者の操作のシートを開くボタン（司会者モードのときだけ出る）。 */
   readonly hostOpen: Locator;
-  /** 司会者モードをオンにしようとしたら、ほかの人がオンだったときに出る「司会者を代わりますか？」。 */
+  /** 司会者モードをオンにしようとしたら、ほかの人がオンだったときに出る「司会者を交代しますか？」。 */
   readonly takeOver: Locator;
   /** 切れてつなぎ直しているあいだの知らせ。 */
   readonly reconnecting: Locator;
@@ -20,7 +20,7 @@ export class RoomPage {
   // ロビー
   /** ロビーのチームとメンバーの一覧。 */
   readonly lobbyTeams: Locator;
-  /** ロビーのいまの設定の値（初期コイン、曲数、制限時間の順）。 */
+  /** ロビーの現在の設定の値（初期コイン、曲数、制限時間の順）。 */
   readonly settingValues: Locator;
 
   // 盤面
@@ -52,16 +52,16 @@ export class RoomPage {
     const topbar = page.getByRole("banner");
     this.timer = page.getByRole("timer");
     this.hostOpen = topbar.getByRole("button", { name: "司会", exact: true });
-    this.takeOver = page.getByRole("alertdialog", { name: "司会者を代わりますか？" });
-    this.reconnecting = page.getByRole("status").filter({ hasText: "つなぎ直しています" });
+    this.takeOver = page.getByRole("alertdialog", { name: "司会者を交代しますか？" });
+    this.reconnecting = page.getByRole("status").filter({ hasText: "再接続中…" });
     // 残高の数字は札（listitem）の中の名前のない数字なので、画面のクラスで探す
     this.myCoins = topbar.locator(".standing[data-mine] .standing-coins");
     this.lobbyTeams = page.getByRole("region", { name: "チーム" });
     this.settingValues = page.getByRole("main").getByRole("definition");
-    this.waiting = page.getByRole("main").getByText("曲を待っています");
+    this.waiting = page.getByRole("main").getByText("次の曲を待っています");
     this.songTitle = page.getByRole("main").getByRole("heading", { level: 1 });
     this.cards = page.getByRole("main").getByRole("button", { name: /倍/u });
-    this.beforeBet = page.getByText("BETスタートまでチップは置けません");
+    this.beforeBet = page.getByText("BETスタートまでお待ちください");
     this.closed = page.getByRole("status").filter({ hasText: "BET受付終了" });
     this.answers = page.getByRole("list", { name: "正解ワード" });
     this.winnerCoins = page.getByText("最終コイン");

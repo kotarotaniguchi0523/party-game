@@ -8,7 +8,7 @@ import { routeTree } from "./routeTree.gen";
 export function getRouter() {
   return createRouter({
     routeTree,
-    scrollRestoration: true,
+    scrollRestoration: false,
     // リンクに指が乗ったら（スマホでは触れたら）、先に読み込んでおく
     defaultPreload: "intent",
     // 経路の移動を View Transitions で見せる。向きは種類（styles の :active-view-transition-type）で分ける。
@@ -37,7 +37,7 @@ function ErrorPage({ error }: ErrorComponentProps) {
   const router = useRouter();
   return (
     <main className="page">
-      <Stop text="うまく表示できませんでした">
+      <Stop text="画面を表示できませんでした">
         <Retry onRetry={async () => router.invalidate()}>もう一度試す</Retry>
         <HomeLink />
       </Stop>

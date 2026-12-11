@@ -462,7 +462,7 @@ describe("手動発光（F27）", () => {
   });
 });
 
-describe("同期の終了（F28）", () => {
+describe("同期を終了（F28）", () => {
   it("同期を終えると、残りの予定（アラーム）を消し、時間がたっても残りの出現を光らせない", covers("F28"), () => {
     // Arrange: 最初の2つを光らせた
     const room = singing();
@@ -537,7 +537,7 @@ describe("同期の終了（F28）", () => {
     expect(types(out)).toEqual(["admin.rejected"]);
   });
 
-  it("歌唱中に答えを開示すると、残りの予定を消す。光った記録は開示のあとも残す", covers("F28"), () => {
+  it("歌唱中に答え合わせすると、残りの予定を消す。光った記録は開示のあとも残す", covers("F28"), () => {
     // Arrange
     const room = singing();
     room.ring();

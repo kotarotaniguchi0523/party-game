@@ -38,7 +38,7 @@ const ARTIST = DEMO_DATASET.artist.name;
 const SONG_TITLE = DEMO_SONG.title;
 const CODE = "4821";
 
-/** 設定は、ルームを作るときの既定（初期コイン、曲数、制限時間）。 */
+/** 設定は、ルームを作成ときの既定（初期コイン、曲数、制限時間）。 */
 const { initialCoins: START, songCount: SONGS, betSeconds: LIMIT } = DEFAULT_SETTINGS;
 /** 自チーム（チーム1）が約束（当たり）と冷蔵庫（外れ）に置くチップ。 */
 const HIT_CHIP = 100;
@@ -206,7 +206,7 @@ function Title() {
     <>
       <Bar round={FIRST_ROUND}>
         <Shown to={0.8}>
-          <span className="phase-label">曲を待っています</span>
+          <span className="phase-label">選曲中</span>
         </Shown>
         <Shown from={0.8} to={3.2}>
           <span className="phase-label">まもなくBETスタート</span>
@@ -254,7 +254,7 @@ function Tray() {
     <div className="tut-tray">
       <p className="tray-info">
         <span>
-          このラウンドで賭けた額{" "}
+          このラウンドのBET{" "}
           <strong className="tut-swap">
             <Shown to={2.4}>0</Shown>
             <Shown from={2.4} to={4.4}>

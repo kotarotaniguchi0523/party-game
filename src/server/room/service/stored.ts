@@ -12,13 +12,18 @@ import type { StoredMark } from "./room-log";
 
 /**
  * 局面（`room`）。`touchedAt` は部屋番号を空けるかの目安にする最後の操作の時刻、`mark` は最後にログに書いた局面
- * （room-log.ts。置くようにする前に保存したルームにはない）。
+ * （room-log.ts。置くようにする前に保存したルームにはない）、`rev` は配った局面の番号。
  */
-export type Stored = { saved: SavedRoom; touchedAt: number; mark?: StoredMark };
-/** ルームを作ったときのデータセットとその版（`data`）。作るときに1回だけ置き、新しい版を上げてもこのルームはこれを使い続ける。 */
+export type Stored = { saved: SavedRoom; touchedAt: number; mark?: StoredMark; rev?: number };
+/** ルームを作ったときのデータセットとその版（`data`）。作るときに1回だけ置き、新しい版が出てもこれを使う。 */
 export type StoredData = { version: string; datasets: readonly Dataset[] };
 
-const StoredSchema = v.object({ saved: SavedRoomSchema, touchedAt: v.number(), mark: v.optional(StoredMarkSchema) });
+const StoredSchema = v.object({
+  saved: SavedRoomSchema,
+  touchedAt: v.number(),
+  mark: v.optional(StoredMarkSchema),
+  rev: v.optional(v.number()),
+});
 const StoredDataSchema = v.object({ version: v.string(), datasets: v.array(v.unknown()) });
 
 /** 置いてある局面。形が合わなければ null。 */

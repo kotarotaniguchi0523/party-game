@@ -47,12 +47,12 @@ test("ルームを作り、2人が部屋番号で参加して、1曲を賭けて
     await expect(chips).not.toHaveAccessibleDescription(/使えません/u);
   });
 
-  await test.step("締め切りのあとに司会者が答えを開示すると、司会者とはなこにラウンド1の結果が出る", async () => {
+  await test.step("締め切りのあとに司会者が答え合わせすると、司会者とはなこにラウンド1の結果が出る", async () => {
     // Arrange: ルームの時計で締め切られる
     await hanako.room.closed.waitFor();
 
     // Act
-    await host.host.pressAndConfirm("答えを開示");
+    await host.host.pressAndConfirm("答え合わせ");
 
     // Assert
     await expect(hanako.room.roundResult(1)).toBeVisible();
@@ -75,7 +75,7 @@ test("ルームを作り、2人が部屋番号で参加して、1曲を賭けて
 
   await test.step("司会者が盤面を取り消してゲームを終了すると、はなこに最終結果が出る", async () => {
     // Arrange: 盤面を取り消して、曲を待つ局面に戻す
-    await host.host.press("取り消し（曲を選ぶ前に戻す）");
+    await host.host.press("元に戻す（選曲前へ）");
     await hanako.room.waiting.waitFor();
 
     // Act

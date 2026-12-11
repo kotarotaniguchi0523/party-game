@@ -1,6 +1,6 @@
 /**
  * この画面の知らせの送り手（report.ts）を、ブラウザ（navigator.sendBeacon、navigator.onLine、location、setTimeout、
- * window のイベント）とビルドの ID につなぐだけ。判断は report.ts にある。ブラウザの中でだけ動く（Node のテストは report.ts を確かめる）。
+ * window のイベント）とビルドの ID につなぐだけ。判断は report.ts にある（Node のテストもそちら）。
  * 入れるのは端末の入口（src/client.tsx）で、hydration より前。
  */
 import { REPORTS_PATH } from "../shared/report";
@@ -25,6 +25,15 @@ export function installReporter(): void {
     build: CLIENT_BUILD_ID,
   });
   listenPage(page);
+  addEventListener("vite:preloadError", reload);
+}
+
+// 古いファイルが消えたら読み直す（1 分に 1 度）
+function reload(): void {
+  const last = Number(sessionStorage.getItem("reloaded-at"));
+  if (Date.now() - last < 60_000) return;
+  sessionStorage.setItem("reloaded-at", String(Date.now()));
+  location.reload();
 }
 
 /**

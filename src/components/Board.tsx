@@ -18,9 +18,9 @@ const GLOW_STYLE = { "--dur-glow": `${GLOW_MS}ms` } as CSSProperties;
 
 /** 見出しの下に添える一言。 */
 const NOTE: Partial<Record<Stage, string>> = {
-  titleShown: "BETスタートまでチップは置けません",
-  practicing: "時間制限なし。チップを置いてみましょう",
-  practiceRevealed: "練習の答えです。点数には数えません",
+  titleShown: "BETスタートまでお待ちください",
+  practicing: "練習モード（時間制限なし）：チップを置いて試せます",
+  practiceRevealed: "練習の結果です（本番のスコアには影響しません）",
 };
 
 /**
@@ -45,7 +45,7 @@ export function Board(): JSX.Element {
   return (
     <>
       <main className="screen board" data-locked={locked || undefined} data-demo={table.demo || undefined}>
-        <SongHeading note={singing ? "カラオケ歌唱中" : NOTE[stage]} />
+        <SongHeading note={singing ? "歌唱中" : NOTE[stage]} />
         {phase === "lobby" && (
           <div className="member-row">
             <MemberButtons />
@@ -129,8 +129,8 @@ function Waiting({ artist }: { artist?: string }) {
   return (
     <main className="screen">
       <div className="waiting-head">
-        <p className="waiting-title">曲を待っています</p>
-        <p className="waiting-artist">{artist ? `いまの歌手: ${artist}` : "司会者が歌手と曲を選びます"}</p>
+        <p className="waiting-title">次の曲を待っています</p>
+        <p className="waiting-artist">{artist ? `現在の歌手: ${artist}` : "司会者が曲を選んでいます"}</p>
       </div>
       <RankingTable />
     </main>

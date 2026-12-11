@@ -32,7 +32,7 @@ function showChange(change: StageChange | null, update: () => void): void {
   });
 }
 
-/** 参加証でルームにつなぎ、届いたものをルームの `store` に入れる。つないでいるあいだは、タップで音を出せるようにする。返す関数で切る。 */
+/** 参加証でルームにつなぎ、届いたものを `store` に入れる。つないでいるあいだはタップで音を出せるようにする。返す関数で切る。 */
 export function openRoom(pass: Pass, store: Store): () => void {
   const socket = new PartySocket({
     host: location.host,
@@ -41,6 +41,8 @@ export function openRoom(pass: Pass, store: Store): () => void {
     query: { memberId: pass.memberId, token: pass.token },
     // 切れている間の操作はためない。つなぎ直したら、届いた局面に合わせる
     maxEnqueuedMessages: 0,
+    minReconnectionDelay: 250 + Math.random() * 250,
+    reconnectionDelayGrowFactor: 2,
   });
   const link = linkRoom(
     pass.memberId,
@@ -53,6 +55,9 @@ export function openRoom(pass: Pass, store: Store): () => void {
       clock: () => performance.now(),
       show: showChange,
       report: reportProblem,
+      frame: (fire) => {
+        requestAnimationFrame(fire);
+      },
     },
     store,
   );

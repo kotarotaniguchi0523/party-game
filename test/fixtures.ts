@@ -31,7 +31,7 @@ type HostGo = (action: AdminAction, by?: string) => Outgoing[];
 /** アリス（司会者）とボブが入ったルーム。 */
 type SeatedRoom = CreatedRoom & { alice: string; bob: string; host: string; go: HostGo };
 
-/** 部屋番号 1234 のルームを作る。時計と ID は偽物、データセットは検査を通したもの。 */
+/** 部屋番号 1234 のルームを作成。時計と ID は偽物、データセットは検査を通したもの。 */
 export function createRoom(settings: Settings = DEFAULT_SETTINGS, sets: readonly Dataset[] = datasets): CreatedRoom {
   const { deps, clock } = roomDeps(sets);
   const core = createRoomCore(deps, { code: "1234", settings });
@@ -225,7 +225,8 @@ export class Terminal {
 
   /** 届いた文字を、本番と同じく JSON として読んで store に入れる。 */
   receive(text: string): void {
-    const message = JSON.parse(text) as ServerMessage;
+    // RoomCore は差分を作らない（差分にするのはサービス）
+    const message = JSON.parse(text) as Exclude<ServerMessage, { type: "room.patch" }>;
     this.received.push(message);
     this.store.set(atoms.receive, message);
   }

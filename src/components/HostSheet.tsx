@@ -79,7 +79,7 @@ function StartGame({ tone, children }: Pick<ActProps, "tone" | "children">) {
     <Act
       action={{ kind: "startGame" }}
       tone={tone}
-      blocked={noMembers ? "チームに入っている人がいないので、まだ始められません" : undefined}
+      blocked={noMembers ? "参加者が1人もいないため開始できません" : undefined}
     >
       {children}
     </Act>
@@ -90,7 +90,10 @@ function StartGame({ tone, children }: Pick<ActProps, "tone" | "children">) {
 function AddTeam() {
   const teamCount = useAtomValue(atoms.teamIds).length;
   return (
-    <Act action={{ kind: "addTeam" }} blocked={teamCount >= MAX_TEAMS ? `チームは${MAX_TEAMS}つまでです` : undefined}>
+    <Act
+      action={{ kind: "addTeam" }}
+      blocked={teamCount >= MAX_TEAMS ? `チームは最大${MAX_TEAMS}つまでです` : undefined}
+    >
       チームを追加
     </Act>
   );
@@ -98,8 +101,8 @@ function AddTeam() {
 
 /** チームを減らせない訳の読み上げ。 */
 const REMOVE_TEAM_BLOCKED = {
-  fewest: `チームは${MIN_TEAMS}つより減らせません`,
-  occupied: "最後のチームに人がいるので減らせません。先にチームを変えてもらってください",
+  fewest: `チームは最小${MIN_TEAMS}つ必要です`,
+  occupied: "最後のチームにメンバーがいるため減らせません。先に移動してもらってください",
 } as const;
 
 /** 最後のチームを外す。誰もいないチームだけ（入っている人がいれば、先にチームを変えてもらう）。 */
@@ -113,7 +116,7 @@ function RemoveTeam() {
 }
 
 function UndoReveal() {
-  return <Act action={{ kind: "undo" }}>取り消し（開示の前に戻す）</Act>;
+  return <Act action={{ kind: "undo" }}>元に戻す（答え合わせ前へ）</Act>;
 }
 
 /** デモ中の操作。デモを始めた局面（ロビーか開示のあと）の操作も残す。 */
@@ -121,24 +124,24 @@ function PracticeActions({ revealed }: { revealed: boolean }) {
   const phase = useAtomValue(atoms.phase);
   return (
     <div className="actions">
-      <p className="sheet-note">練習中です。本番の点数には数えません。</p>
+      <p className="sheet-note">練習モードです（本番のスコアには影響しません）</p>
       {revealed ? (
         <Act action={{ kind: "demoRetry" }} tone="primary">
           やり直す
         </Act>
       ) : (
         <Act action={{ kind: "demoReveal" }} tone="primary">
-          答えを開示（デモ）
+          答え合わせ（練習）
         </Act>
       )}
       {phase === "lobby" && (
         <>
-          <StartGame>デモを終了して開始</StartGame>
+          <StartGame>練習を終えて本番を開始</StartGame>
           <AddTeam />
         </>
       )}
       {phase === "revealed" && <UndoReveal />}
-      <Act action={{ kind: "demoEnd" }}>デモ終了</Act>
+      <Act action={{ kind: "demoEnd" }}>練習を終了</Act>
     </div>
   );
 }
@@ -165,7 +168,7 @@ function LobbyActions() {
         <AddTeam />
         <RemoveTeam />
       </div>
-      <Act action={{ kind: "demoStart" }}>デモ（ルール説明）</Act>
+      <Act action={{ kind: "demoStart" }}>練習モード（ルール説明）</Act>
       <StartGame tone="primary">ゲームを開始</StartGame>
     </div>
   );
@@ -192,9 +195,9 @@ function HostActions() {
               <SongPicker kind="showTitle" label="盤面を出す" />
             </>
           ) : (
-            <p className="sheet-note">設定の曲数を流し終えました。「終了」で最終結果に進みます。</p>
+            <p className="sheet-note">設定した曲数をすべて終了しました。「終了」で最終結果へ進みます。</p>
           )}
-          <Act action={{ kind: "demoStart" }}>デモ（ルール説明）</Act>
+          <Act action={{ kind: "demoStart" }}>練習モード（ルール説明）</Act>
           <Act action={{ kind: "end" }} tone="danger">
             終了
           </Act>
@@ -207,7 +210,7 @@ function HostActions() {
           <Act action={{ kind: "betStart" }} tone="primary">
             BETスタート
           </Act>
-          <Act action={{ kind: "undo" }}>取り消し（曲を選ぶ前に戻す）</Act>
+          <Act action={{ kind: "undo" }}>元に戻す（選曲前へ）</Act>
         </div>
       );
     case "betting":
@@ -215,7 +218,7 @@ function HostActions() {
         <div className="actions">
           <PickedSong />
           <Act action={{ kind: "abort" }} tone="danger">
-            中断（賭けを全部戻す）
+            この曲を中断（賭けを全額返還）
           </Act>
         </div>
       );
@@ -224,10 +227,10 @@ function HostActions() {
         <div className="actions">
           <SyncStart />
           <Act action={{ kind: "reveal" }} tone="primary">
-            答えを開示
+            答え合わせ
           </Act>
           <Act action={{ kind: "abort" }} tone="danger">
-            中断（賭けを全部戻す）
+            この曲を中断（賭けを全額返還）
           </Act>
         </div>
       );
@@ -245,7 +248,7 @@ function HostActions() {
             </Act>
           )}
           <UndoReveal />
-          <Act action={{ kind: "demoStart" }}>デモ（ルール説明）</Act>
+          <Act action={{ kind: "demoStart" }}>練習モード（ルール説明）</Act>
           {more && (
             <Act action={{ kind: "end" }} tone="danger">
               終了
@@ -259,14 +262,14 @@ function HostActions() {
           <Act action={{ kind: "playAgain" }} tone="primary">
             もう一度遊ぶ
           </Act>
-          <Act action={{ kind: "undo" }}>取り消し（ゲームを続ける）</Act>
+          <Act action={{ kind: "undo" }}>元に戻す（ゲームを続ける）</Act>
           <Act action={{ kind: "close" }} tone="danger">
-            閉じる（結果だけ残す）
+            ルームを閉じる（結果のみ残す）
           </Act>
         </div>
       );
     case "closed":
-      return <p className="sheet-note">このルームは閉じました。</p>;
+      return <p className="sheet-note">このルームは終了しています。</p>;
     case undefined:
       return null;
   }
@@ -275,17 +278,17 @@ function HostActions() {
 /** 選んだ曲。盤面には締め切るまで曲名が出ないので、司会者はここで確かめる。 */
 function PickedSong() {
   const { song } = useAtomValue(atoms.table);
-  return <p className="sheet-note">選んだ曲: {song?.title}（参加者には締め切りのあとに出ます）</p>;
+  return <p className="sheet-note">選択中: {song?.title}（曲名はBET締め切り後に公開）</p>;
 }
 
 /** 同期開始（F24）。始めたあとの操作は盤面の下に出る。 */
 function SyncStart() {
   const sync = useAtomValue(atoms.sync);
-  if (sync?.ended) return <p className="sheet-note">同期を終えました。手動発光は盤面の下にあります。</p>;
-  if (sync !== null) return <p className="sheet-note">同期中です。補正と手動発光は盤面の下にあります。</p>;
+  if (sync?.ended) return <p className="sheet-note">自動同期を終了しました。盤面下から手動で光らせられます。</p>;
+  if (sync !== null) return <p className="sheet-note">同期中です。タイミング補正や手動発光は盤面下で行えます。</p>;
   return (
     <Act action={{ kind: "syncStart" }} tone="primary">
-      同期開始（カラオケを流すのと同時に）
+      同期スタート（曲の再生と同時に押す）
     </Act>
   );
 }
@@ -331,7 +334,7 @@ function Songs({ dataset, kind, label }: { dataset: Dataset; kind: "showTitle" |
   const songId = pick?.artistId === dataset.artist.id ? pick.songId : null;
   const played = new Set(playedSongIds);
   if (songs.every((song) => played.has(song.id))) {
-    return <p className="sheet-note">この歌手の曲はすべて流しました。歌手を変えるか、終了してください。</p>;
+    return <p className="sheet-note">この歌手の曲はすべて使用済みです。別の歌手を選ぶか終了してください。</p>;
   }
   // 選んでいないか、選んだ曲がもう流した曲になったときは押せない
   const noSong = songId === null || played.has(songId);

@@ -10,7 +10,7 @@ export type Host = { code: string; host: Phone };
 
 /**
  * 開発サーバーの本物のルーム（Durable Object）に、何台かの端末（別々のブラウザのコンテキスト）でつなぐ。
- * テストごとに新しいルームを作るので、ほかのテストと同時に流してもぶつからない。端末はテストの終わりに閉じる。
+ * テストごとに新しいルームを作成ので、ほかのテストと同時に流してもぶつからない。端末はテストの終わりに閉じる。
  */
 export class Party {
   private readonly browser: Browser;

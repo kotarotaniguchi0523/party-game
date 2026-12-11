@@ -14,7 +14,7 @@ import { useOfflineReason } from "../client/hooks";
 import { OfflineReason } from "./SoftButton";
 import { choiceOf, formatCoins, NICKNAME_FIELD, teamIdOf } from "./team";
 
-/** S3 ロビー。部屋番号、チームとメンバー、いまの設定。チームとニックネームはここでだけ変えられる。 */
+/** S3 ロビー。部屋番号、チームとメンバー、現在の設定。チームとニックネームはここでだけ変えられる。 */
 export function Lobby(): JSX.Element {
   const code = useAtomValue(atoms.code);
   const teams = useAtomValue(atoms.roomTeams)!;
@@ -25,7 +25,7 @@ export function Lobby(): JSX.Element {
         <section className="room-code">
           <p>部屋番号</p>
           <strong className="gold-text">{code}</strong>
-          <p>この番号で、各自のスマホから入ってもらいます</p>
+          <p>各自のスマホからこの番号で参加してください</p>
         </section>
         <LobbyHost />
         <section className="lobby-teams" aria-label="チーム">
@@ -35,7 +35,7 @@ export function Lobby(): JSX.Element {
         </section>
         <Teamless />
         <section className="lobby-settings">
-          <h2 className="ribbon">いまの設定</h2>
+          <h2 className="ribbon">現在の設定</h2>
           <dl>
             <dt>初期コイン</dt>
             <dd>{formatCoins(initialCoins)}枚</dd>
@@ -71,7 +71,7 @@ function LobbyTeam({ team, color }: { team: Team; color: number }) {
 /** いまの司会者。まだ誰もいなければ、司会者モードのオンのしかた。 */
 function LobbyHost() {
   const host = useAtomValue(atoms.host);
-  if (!host) return <p className="hint">司会者モードをオンにすると進行できます（右上のメニュー）</p>;
+  if (!host) return <p className="hint">右上のメニューから「司会者モード」をオンにすると進行できます</p>;
   return (
     <p className="lobby-host">
       司会者: {host.nickname}
@@ -86,7 +86,7 @@ function Teamless() {
   if (members.length === 0) return null;
   return (
     <section className="lobby-teamless">
-      <h2>チームなし（司会だけ）</h2>
+      <h2>チーム未所属（司会専用）</h2>
       <MemberNames members={members} />
     </section>
   );
@@ -155,7 +155,7 @@ function ChangeTeam() {
               <OfflineReason id={offlineReason} />
             </RadioGroup>
             <Button className="button plain" slot="close">
-              やめる
+              キャンセル
             </Button>
           </>
         )}
@@ -194,7 +194,7 @@ function NicknameForm({ close }: { close: () => void }) {
       <NicknameField value={nickname} onChange={setNickname} />
       <div className="confirm-buttons">
         <Button className="button plain" slot="close">
-          やめる
+          キャンセル
         </Button>
         <Button className="button primary" type="submit" isDisabled={!ready}>
           変更する

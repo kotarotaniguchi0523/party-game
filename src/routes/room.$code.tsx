@@ -39,7 +39,7 @@ export const Route = createFileRoute("/room/$code")({
   remountDeps: ({ params }) => params,
   pendingComponent: () => (
     <Entrance>
-      <p className="page-note">ルームを確かめています…</p>
+      <p className="page-note">ルームを確認中…</p>
     </Entrance>
   ),
   errorComponent: RoomError,
@@ -94,8 +94,8 @@ function RoomError({ error }: ErrorComponentProps) {
   const router = useRouter();
   return (
     <Entrance>
-      <Stop text="つながりませんでした">
-        <Retry onRetry={async () => router.invalidate()}>もう一度確かめる</Retry>
+      <Stop text="接続できませんでした">
+        <Retry onRetry={async () => router.invalidate()}>再試行</Retry>
         <HomeLink />
       </Stop>
     </Entrance>

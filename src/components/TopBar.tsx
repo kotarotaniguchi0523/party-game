@@ -13,7 +13,7 @@ import { formatCoins, teamStyle } from "./team";
 
 const PHASE_LABEL: Record<Phase, string> = {
   lobby: "ロビー",
-  waiting: "曲を待っています",
+  waiting: "選曲中",
   titleShown: "まもなくBETスタート",
   betting: "BET受付中",
   locked: "BET受付終了",
@@ -65,7 +65,13 @@ function StageStatus({ stage }: { stage: Stage }) {
 function Countdown() {
   const seconds = useAtomValue(atoms.remaining)!;
   return (
-    <span className="timer" role="timer" data-urgent={seconds <= 5 || undefined} data-zero={seconds === 0 || undefined}>
+    <span
+      className="timer"
+      role="timer"
+      data-sec={seconds}
+      data-urgent={seconds <= 5 || undefined}
+      data-zero={seconds === 0 || undefined}
+    >
       {seconds}
       <small>秒</small>
     </span>
@@ -142,9 +148,9 @@ function Menu() {
             </Switch>
             <OfflineReason id={offlineReason} />
             <p className="menu-note">
-              オンにすると、ゲームを進める操作が「司会」ボタンから出せます。賭けはそのまま続けられます。司会者はルームに1人だけです。
+              オンにすると「司会」ボタンから進行できます（賭けもそのまま参加可能・同時に1人まで）。
             </p>
-            {host && !hostMode && !hostSwitch && <p className="menu-note">いまの司会者: {host.nickname}</p>}
+            {host && !hostMode && !hostSwitch && <p className="menu-note">現在の司会者: {host.nickname}</p>}
           </Dialog>
         </Popover>
       </DialogTrigger>
@@ -160,12 +166,13 @@ function TakeOverDialog() {
   const takeOver = useSetAtom(atoms.takeOverHost);
   const cancel = useSetAtom(atoms.cancelTakeOver);
   const asked = useAtomValue(atoms.askedHostName) ?? host?.nickname ?? atoms.HOST_UNKNOWN;
+  const who = asked === atoms.HOST_UNKNOWN ? asked : `${asked}さん`;
   return (
     <ConfirmAlert
       isOpen={busy}
-      title="司会者を代わりますか？"
-      description={`いまは${asked}さんが司会者モードです。代わると、${asked}さんの司会者モードはオフになります。`}
-      confirm="代わる"
+      title="司会者を交代しますか？"
+      description={`現在は${who}が司会者モードです。交代すると、${who}の司会者モードはオフになります。`}
+      confirm="交代する"
       onConfirm={takeOver}
       onCancel={cancel}
     />

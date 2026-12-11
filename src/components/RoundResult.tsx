@@ -1,5 +1,5 @@
 import { useAtom, useAtomValue } from "jotai/react";
-import { ViewTransition } from "react";
+import { useDeferredValue } from "react";
 import type { CSSProperties, JSX } from "react";
 import * as atoms from "../client/atoms";
 import { CardGrid } from "./Board";
@@ -29,15 +29,15 @@ export function RoundResult(): JSX.Element {
   const level = HOARD[win?.tier ?? "none"];
   // コインの雨が終わったら払い出す。雨と受け皿は曲ごとに作り直す
   const [rained, setRained] = useAtom(atoms.rainedRound);
+  // 盤面は順位のあとに描く
+  const board = useDeferredValue(true, false);
   return (
     <>
       <main className="screen result">
         <header className="result-head">
           <Sparkles />
           <p className="result-round">ラウンド {round} の結果</p>
-          <ViewTransition name="song-title">
-            <h1 className="song-title">{table.song?.title}</h1>
-          </ViewTransition>
+          <h1 className="song-title">{table.song?.title}</h1>
           <p className="song-artist">{table.dataset?.artist.name}</p>
           {win && win.tier !== "none" && (
             <p className="my-win" data-tier={win.tier}>
@@ -57,7 +57,7 @@ export function RoundResult(): JSX.Element {
           </ul>
         </CoinHoard>
         <ResultPlates deltas={result?.deltas ?? {}} />
-        <CardGrid live={false} />
+        {board && <CardGrid live={false} />}
         {win && fanfare && <CoinRain key={round} tier={win.tier} paid={win.paid} onSettled={() => setRained(round)} />}
       </main>
       <CoinSpill

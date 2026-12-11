@@ -1,5 +1,5 @@
 /**
- * 状態から、端末に見せるもの（局面、のぞいたときの要約、データセット）と、入れておくアラームの時刻を作る。どれも純粋な関数。
+ * 状態から、端末に見せるもの（局面、のぞいたときの要約、データセット）とアラームの時刻を作る。純粋な関数。
  */
 import { datasetOf, songOf, withoutAnswers } from "../../../shared/dataset";
 import type { Dataset } from "../../../shared/dataset";

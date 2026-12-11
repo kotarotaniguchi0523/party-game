@@ -73,7 +73,7 @@ export class Room extends Server<Env> {
 
   // `requestId` は呼んだサーバー関数のリクエスト ID。この呼び出しで書くログに付け、サーバー関数のログと突き合わせられるようにする
 
-  /** この部屋番号でルームを作る。使われている番号なら false。 */
+  /** この部屋番号でルームを作成。使われている番号なら false。 */
   create(settings: Settings, requestId: string): boolean {
     return this.#room.create(settings, requestId);
   }

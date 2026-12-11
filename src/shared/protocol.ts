@@ -136,7 +136,17 @@ export type AdminRejectReason = "stale" | "invalid" | "notHost";
 export type ServerMessage =
   /** ルームが使うデータセット（答えは抜いてある）。つないだときに、最初の局面より先に送る。 */
   | { type: "room.data"; datasets: Dataset[] }
-  | { type: "room.snapshot"; serverNow: ServerTime; view: RoomView }
+  /** `rev` は局面の番号 */
+  | { type: "room.snapshot"; serverNow: ServerTime; view: RoomView; rev?: number }
+  /** `base` からの差分。`glows` は増えた発光 */
+  | {
+      type: "room.patch";
+      serverNow: ServerTime;
+      base: number;
+      rev: number;
+      view: Partial<RoomView>;
+      glows?: GlowView[];
+    }
   | { type: "bet.applied"; op: BetOp; teamId: string; coins: number; demo: boolean }
   | { type: "bet.rejected"; opId: string; reason: BetRejectReason }
   /** 司会者の操作を受け付けた。結果は全員への局面で届くので、送った人にだけ「待たなくてよい」と知らせる。 */

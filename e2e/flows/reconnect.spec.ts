@@ -41,6 +41,6 @@ test("チームを変える札を開いたまま切れたら、札は変えら�
   await teams.getByRole("radio", { name: /^チーム1/u }).click({ force: true });
 
   // Assert
-  await expect(teams).toHaveAccessibleDescription(/つながっていないので/u);
+  await expect(teams).toHaveAccessibleDescription(/オフラインのため/u);
   await expect(teams.getByRole("radio", { name: /^チーム2/u })).toBeChecked();
 });

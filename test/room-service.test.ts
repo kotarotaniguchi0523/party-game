@@ -9,6 +9,7 @@ import type { RoomService } from "../src/server/room/service/room-service";
 import type { Stored } from "../src/server/room/service/stored";
 import type { AdminAction, ClientMessage, Pass, RoomView, ServerMessage } from "../src/shared/protocol";
 import { CLOSE_REFUSED } from "../src/shared/protocol";
+import { applyBet, patched } from "../src/client/view-update";
 import { CHIPS, DEFAULT_SETTINGS, GLOW_LEAD_MS, GRACE_MS } from "../src/shared/rules";
 import type { Dataset } from "../src/shared/dataset";
 import { artistA, datasets } from "./datasets";
@@ -20,7 +21,7 @@ import savedRooms from "./saved-rooms.json";
 const VERSION = "data-1";
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
-/** ルームを作る時刻（偽物の時計の始まり）。 */
+/** ルームを作成時刻（偽物の時計の始まり）。 */
 const CREATED = 1_000_000;
 
 type Setup = ReturnType<typeof setup>;
@@ -84,9 +85,27 @@ function lobby() {
 }
 
 const received = (peer: FakePeer) => peer.received as ServerMessage[];
-/** 端末に最後に届いた局面。 */
-const viewOf = (peer: FakePeer): RoomView =>
-  received(peer).findLast((message) => message.type === "room.snapshot")!.view;
+/** 端末が持っている局面 */
+const viewOf = (peer: FakePeer): RoomView => {
+  let view: RoomView | null = null;
+  for (const message of received(peer)) {
+    if (message.type === "room.snapshot") ({ view } = message);
+    else if (message.type === "room.patch") view = patched(view!, message);
+    else if (message.type === "bet.applied" && view) view = applyBet(view, message);
+  }
+  return view!;
+};
+/** 届いた差分が、どれもその前に持っていた局面の番号からのものか */
+const chained = (peer: FakePeer) => {
+  let rev: number | undefined;
+  return received(peer).every((message) => {
+    if (message.type === "room.snapshot") ({ rev } = message);
+    if (message.type !== "room.patch") return true;
+    const follows = message.base === rev;
+    ({ rev } = message);
+    return follows;
+  });
+};
 const say = (room: Setup, peer: FakePeer, message: ClientMessage) =>
   room.service.message(peer, JSON.stringify(message));
 const go = (room: Setup, peer: FakePeer, action: AdminAction) =>
@@ -1418,6 +1437,22 @@ describe("歌唱中の同期", () => {
     expect(room.alarm.at).toBe(room.t0 + 30_000);
   });
 
+  it("休止から起きたあとも、増えた出現だけを、前の番号から続く差分で配る", async () => {
+    // Arrange
+    const room = await singing();
+    room.clock.now = room.t0 + 1000;
+    await room.service.alarm();
+    room.clock.now = room.t0 + 10_000;
+    const again = reopen(room);
+
+    // Act
+    await again.alarm();
+
+    // Assert
+    expect(received(room.bob.peer).at(-1)).toMatchObject({ type: "room.patch", view: {}, glows: [{ id: "o2" }] });
+    expect(chained(room.bob.peer)).toBe(true);
+  });
+
   it("同期を終えたあとに残っていたアラームが鳴っても、何も光らせず何も配らない", covers("F28"), async () => {
     // Arrange
     const room = await singing();
@@ -1432,5 +1467,22 @@ describe("歌唱中の同期", () => {
     expect(received(room.bob.peer)).toHaveLength(before);
     expect(viewOf(room.bob.peer).sync).toMatchObject({ ended: true, glows: [] });
     expect(room.alarm.at).toBe(room.t0 + 12 * HOUR);
+  });
+});
+
+describe("全員への局面", () => {
+  it("端末が持っている局面からの差分で届き、あとからつないだ端末と同じ局面になる", () => {
+    // Arrange
+    const room = betting();
+    say(room, room.bob.peer, place("b:1"));
+    const peer = room.outbox.attach();
+
+    // Act
+    room.service.connect(peer, room.bob.pass, "req-connect");
+
+    // Assert
+    expect(received(room.bob.peer).filter((message) => message.type === "room.patch").length).toBeGreaterThan(3);
+    expect(chained(room.bob.peer)).toBe(true);
+    expect(viewOf(room.bob.peer)).toEqual(viewOf(peer));
   });
 });

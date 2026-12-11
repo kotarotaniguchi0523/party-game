@@ -86,6 +86,16 @@ export function applyBet(
   return { ...view, bets: withOp(view.bets, op), teams: updated };
 }
 
+/** 差分を局面に入れる */
+export function patched(
+  view: RoomView,
+  { view: changes, glows }: Extract<ServerMessage, { type: "room.patch" }>,
+): RoomView {
+  const next = { ...view, ...changes };
+  if (glows === undefined || next.sync === null) return next;
+  return { ...next, sync: { ...next.sync, glows: [...next.sync.glows, ...glows] } };
+}
+
 /** いまの局面。デモを開いているあいだはデモの局面（practicing、practiceRevealed）。 */
 export const stageOf = (view: RoomView): Stage => view.demo?.phase ?? view.phase;
 

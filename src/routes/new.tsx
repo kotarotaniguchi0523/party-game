@@ -28,7 +28,7 @@ function NewRoom() {
     void router.loadRouteChunk(router.routesByPath["/room/$code"])?.catch(() => null);
   }, [router]);
   const [settings, setSettings] = useAtom(atoms.newRoomSettings);
-  // ルームを作る Action。ルームを作ってから、そのルームの画面が出るまで `creating` で待たせ、作れなかったら知らせる
+  // ルームを作成 Action。ルームを作ってから、そのルームの画面が出るまで `creating` で待たせ、作れなかったら知らせる
   const [error, create, creating] = useActionState(
     async (_previous: string | null, form: FormData): Promise<string | null> => {
       try {
@@ -36,7 +36,7 @@ function NewRoom() {
         await navigate({ to: "/room/$code", params: { code: v.parse(RoomCodeParamSchema, code) } });
         return null;
       } catch {
-        return "ルームを作れませんでした。もう一度押してください";
+        return "ルームを作成できませんでした。もう一度お試しください";
       }
     },
     null,
@@ -52,8 +52,8 @@ function NewRoom() {
           isReadOnly={creating}
           aria-describedby={creating ? creatingWhy : undefined}
         />
-        {creating && <SpokenReason id={creatingWhy}>ルームを作っているあいだは変えられません</SpokenReason>}
-        <p className="page-note">設定はロビーでも司会者モードから変えられます。歌手はゲームの中で選びます。</p>
+        {creating && <SpokenReason id={creatingWhy}>作成中は変更できません</SpokenReason>}
+        <p className="page-note">設定はロビーからでも変更できます（司会者モード）。歌手はゲーム開始後に選びます。</p>
         {/* 押し直したら、返事が届くまで前のわけは消しておく */}
         {error && !creating && (
           <p className="form-error" role="alert">
@@ -66,7 +66,7 @@ function NewRoom() {
           </ButtonLink>
           {/* ルームを作ってから、そのルームの画面が出るまで押せない */}
           <Button type="submit" className="button primary big" isPending={creating}>
-            {creating ? "作っています…" : "ルームを作る"}
+            {creating ? "作成中…" : "ルームを作成"}
           </Button>
         </div>
       </Form>

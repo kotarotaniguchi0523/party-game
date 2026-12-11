@@ -573,7 +573,7 @@ describe("チップを外す", () => {
     alice.receive(JSON.stringify({ type: "bet.rejected", opId: opIdOf(alice, 0), reason: "notYours" }));
 
     // Assert
-    expect(alice.store.get(atoms.notice)?.text).toBe("ほかの人のチップは外せません");
+    expect(alice.store.get(atoms.notice)?.text).toBe("他の人のチップは取り消せません");
   });
 
   it("受付中でなければ外せない", () => {
@@ -724,7 +724,7 @@ describe("ほかの端末の操作", () => {
 
     // Assert
     expect(alice.store.get(atoms.notice)).toBeNull();
-    expect(otherTab.store.get(atoms.notice)?.text).toBe("いまはその操作ができません");
+    expect(otherTab.store.get(atoms.notice)?.text).toBe("現在はその操作を行えません");
   });
 });
 
@@ -1067,7 +1067,7 @@ describe("デモ", () => {
     expect(alice.store.get(atoms.cardStack("d1"))).toMatchObject([{ teamId: "t2", amount: 100, pending: false }]);
   });
 
-  it("司会者がデモの答えを開示すると、参加者の端末にも練習の結果を出す（盤面のまま。きみ 100 × 2 = 200）", () => {
+  it("司会者がデモの答え合わせすると、参加者の端末にも練習の結果を出す（盤面のまま。きみ 100 × 2 = 200）", () => {
     // Arrange: ボブが練習の盤面のきみに 100 を置いた
     const { room, network, bob } = lobbyDemo();
     bob.store.set(atoms.selectedChip, 100);
@@ -1118,7 +1118,7 @@ describe("司会者の操作", () => {
     expect(alice.sent).toEqual([]);
   });
 
-  it("確認する操作のうち、取り消しで戻せないのは、同期の終了ともう一度遊ぶと閉じるだけ", () => {
+  it("確認する操作のうち、取り消しで戻せないのは、同期を終了ともう一度遊ぶと閉じるだけ", () => {
     // Act
     const noUndo = Object.keys(atoms.CONFIRM_QUESTION).filter((kind) => atoms.NO_UNDO.has(kind as AdminAction["kind"]));
 
@@ -1249,7 +1249,7 @@ describe("司会者の操作", () => {
     alice.flush();
 
     // Assert
-    expect(alice.store.get(atoms.notice)?.text).toBe("ほかの人が先に進めました");
+    expect(alice.store.get(atoms.notice)?.text).toBe("すでに次の状態に進んでいます");
     expect(alice.store.get(atoms.adminBusy)).toBe(false);
   });
 
@@ -2424,7 +2424,7 @@ describe("最終結果の最高配当", () => {
 });
 
 describe("最終結果", () => {
-  it("最終結果に進んだら、1ラウンドでいちばん増えたチームを出す（自転車 10 × 14 = 140、差し引き 130）", () => {
+  it("最終結果に進んだら、1ラウンド最大獲得を出す（自転車 10 × 14 = 140、差し引き 130）", () => {
     // Arrange
     const room = revealedRoom([["alice", "a:1", "a-bike", 10]]);
     const network = new FakeNetwork(room);
@@ -2880,7 +2880,7 @@ describe("司会者モード", () => {
 
     // Assert
     expect(store.get(atoms.hostBusy)).toBe(true);
-    expect(store.get(atoms.askedHostName)).toBe("ほかの人");
+    expect(store.get(atoms.askedHostName)).toBe("他の人");
   });
 
   it("まだ聞いていなければ、代わるかを聞く司会者の名前はない", () => {
@@ -3257,7 +3257,7 @@ describe("司会者モード", () => {
     alice.flush();
 
     // Assert
-    expect(alice.store.get(atoms.notice)?.text).toBe("司会者モードがほかの人に代わりました");
+    expect(alice.store.get(atoms.notice)?.text).toBe("司会者が交代しました");
     expect(alice.store.get(atoms.adminBusy)).toBe(false);
   });
 

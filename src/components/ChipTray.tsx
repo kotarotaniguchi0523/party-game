@@ -8,7 +8,7 @@ import { SoftButton, SpokenReason } from "./SoftButton";
 import { CHIPS } from "../shared/rules";
 import { formatCoins } from "./team";
 
-/** 画面の下（親指の届くところ）。チップの選択、取り消し、このラウンドで賭けた額。 */
+/** 画面の下（親指の届くところ）。チップの選択、取り消し、このラウンドのBET。 */
 export function ChipTray({ undoable }: { undoable: boolean }): JSX.Element {
   const selected = useAtomValue(atoms.selectedChip);
   const select = useSetAtom(atoms.selectedChip);
@@ -25,12 +25,12 @@ export function ChipTray({ undoable }: { undoable: boolean }): JSX.Element {
       {/* チームのない人（司会だけ）には賭けた額も手持ちもないので、代わりに賭けられないわけを出す */}
       {teamless ? (
         <p className="tray-info" id={info}>
-          チームに入っていないので、賭けはできません
+          チーム未所属のため賭けられません
         </p>
       ) : (
         <p className="tray-info" id={info}>
           <span>
-            このラウンドで賭けた額 <strong>{formatCoins(stake)}</strong>
+            このラウンドのBET <strong>{formatCoins(stake)}</strong>
           </span>
           <span>
             手持ち <strong>{formatCoins(spendable)}</strong>
@@ -66,7 +66,7 @@ export function ChipTray({ undoable }: { undoable: boolean }): JSX.Element {
             );
           })}
         </ToggleButtonGroup>
-        <SpokenReason id={short}>手持ちより大きいチップは使えません</SpokenReason>
+        <SpokenReason id={short}>手持ちコインが足りません</SpokenReason>
         {/* 最後の1枚を外すと外すチップがなくなる。そこで無効にするとフォーカスが外れるので、押せないことだけ知らせる */}
         <SoftButton
           className="undo"

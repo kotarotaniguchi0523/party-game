@@ -11,12 +11,12 @@ import { CLOSE_REFUSED } from "../src/shared/protocol";
 import type { AdminAction, ServerMessage } from "../src/shared/protocol";
 import { createRoomStore } from "../src/client/room-store";
 import { FakeSocket, FakeTimers } from "./fakes";
-import { bettingRoom, lobbyRoom } from "./fixtures";
+import { bettingRoom, lobbyRoom, place } from "./fixtures";
 
 type Room = ReturnType<typeof lobbyRoom>;
 
-/** `memberId` の端末をつなぐ（まだ何も届いていない）。 */
-function link(memberId = "m1") {
+/** `memberId` の端末をつなぐ（まだ何も届いていない）。`frame` を渡すと、賭けの知らせを次のフレームまで溜める。 */
+function link(memberId = "m1", frame?: (fire: () => void) => void) {
   const socket = new FakeSocket();
   const timers = new FakeTimers();
   const changes: (StageChange | null)[] = [];
@@ -32,6 +32,7 @@ function link(memberId = "m1") {
     report: (problem) => {
       problems.push(problem);
     },
+    frame,
   });
   const deliver = (message: ServerMessage) => room.received(JSON.stringify(message));
   return { ...room, socket, timers, changes, problems, deliver };
@@ -644,5 +645,130 @@ describe("端末とルームのつながり", () => {
       // Assert
       expect(terminal.socket.reconnects).toBe(0);
     });
+  });
+});
+
+describe("差分と賭けの知らせ", () => {
+  /** 番号 5 の局面を持っている端末。 */
+  function numbered(frame?: (fire: () => void) => void) {
+    const room = bettingRoom();
+    const terminal = link(room.alice, frame);
+    terminal.opened();
+    terminal.deliver(room.core.data());
+    const first = room.core.snapshot();
+    if (first.type !== "room.snapshot") throw new Error(first.type);
+    terminal.deliver({ ...first, rev: 5 });
+    return { room, terminal, first };
+  }
+
+  it("持っている局面の番号からの差分は、局面に入れる（つなぎ直さない）", () => {
+    // Arrange
+    const { terminal, first } = numbered();
+
+    // Act
+    terminal.deliver({
+      type: "room.patch",
+      serverNow: first.serverNow,
+      base: 5,
+      rev: 6,
+      view: { version: first.view.version + 1 },
+    });
+
+    // Assert
+    expect(terminal.store.get(atoms.snapshot)).toEqual({ ...first.view, version: first.view.version + 1 });
+    expect(terminal.socket.reconnects).toBe(0);
+  });
+
+  it("持っている局面の続きでない差分は入れず、つなぎ直して局面を取り直す", () => {
+    // Arrange
+    const { terminal, first } = numbered();
+
+    // Act
+    terminal.deliver({
+      type: "room.patch",
+      serverNow: first.serverNow,
+      base: 4,
+      rev: 6,
+      view: { version: first.view.version + 1 },
+    });
+
+    // Assert
+    expect(terminal.store.get(atoms.snapshot)).toEqual(first.view);
+    expect(terminal.socket.reconnects).toBe(1);
+  });
+
+  it("賭けの知らせは、次のフレームでまとめて入れる", () => {
+    // Arrange
+    const frames: (() => void)[] = [];
+    const { room, terminal } = numbered((fire) => {
+      frames.push(fire);
+    });
+    const before = terminal.store.get(atoms.snapshot);
+    const applied = [
+      ...room.core.handle(room.bob, place("b:1", "a-summer", 10)),
+      ...room.core.handle(room.bob, place("b:2", "a-summer", 10)),
+    ].filter((out) => out.message.type === "bet.applied");
+
+    // Act
+    for (const out of applied) terminal.deliver(out.message);
+    const waiting = terminal.store.get(atoms.snapshot);
+    const requested = frames.length;
+    for (const fire of frames.splice(0)) fire();
+
+    // Assert
+    expect(applied).toHaveLength(2);
+    expect(requested).toBe(1);
+    expect(waiting).toBe(before);
+    expect(terminal.store.get(atoms.snapshot)).not.toBe(before);
+    expect(frames).toEqual([]);
+  });
+
+  it("賭けの知らせを待っているあいだに局面が届いたら、先に賭けを入れる", () => {
+    // Arrange
+    const frames: (() => void)[] = [];
+    const { room, terminal, first } = numbered((fire) => {
+      frames.push(fire);
+    });
+    const applied = room.core
+      .handle(room.bob, place("b:1", "a-summer", 10))
+      .find((out) => out.message.type === "bet.applied");
+
+    // Act
+    terminal.deliver(applied!.message);
+    terminal.deliver({
+      type: "room.patch",
+      serverNow: first.serverNow,
+      base: 5,
+      rev: 6,
+      view: { version: first.view.version + 1 },
+    });
+    const patched = terminal.store.get(atoms.snapshot);
+    for (const fire of frames.splice(0)) fire();
+
+    // Assert
+    expect(patched).not.toEqual({ ...first.view, version: first.view.version + 1 });
+    expect(patched?.version).toBe(first.view.version + 1);
+    expect(terminal.store.get(atoms.snapshot)).toBe(patched);
+  });
+
+  it("賭けの知らせが1通でも、次のフレームを頼んで入れる", () => {
+    // Arrange
+    const frames: (() => void)[] = [];
+    const { room, terminal } = numbered((fire) => {
+      frames.push(fire);
+    });
+    const before = terminal.store.get(atoms.snapshot);
+    const applied = room.core
+      .handle(room.bob, place("b:1", "a-summer", 10))
+      .find((out) => out.message.type === "bet.applied");
+
+    // Act
+    terminal.deliver(applied!.message);
+    const requested = frames.length;
+    for (const fire of frames.splice(0)) fire();
+
+    // Assert
+    expect(requested).toBe(1);
+    expect(terminal.store.get(atoms.snapshot)).not.toBe(before);
   });
 });

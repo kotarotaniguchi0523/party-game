@@ -24,7 +24,7 @@ export function useOfflineReason(live: boolean): string | undefined {
 }
 
 /**
- * 経路の「うまく表示できませんでした」の画面に出た例外を、1 回だけ知らせる。ふつうは React の onCaughtError（src/client.tsx）が
+ * 経路の「画面を表示できませんでした」の画面に出た例外を、1 回だけ知らせる。ふつうは React の onCaughtError（src/client.tsx）が
  * 先に同じ例外を `route` で知らせていて、ここから知らせても送り手（report.ts）は同じオブジェクトを数えない。onCaughtError を
  * 通らずにこの画面になったときの備え。
  */

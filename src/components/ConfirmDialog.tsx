@@ -62,7 +62,7 @@ export function ConfirmAlert({ isOpen, title, description, confirm, onConfirm, o
       <div className="confirm-buttons">
         {/* 開くとフォーカスはダイアログそのものに移る（React Aria）。実行のボタンには乗らないので、Enter では実行しない */}
         <Button className="button plain" onPress={() => onCancel()}>
-          やめる
+          キャンセル
         </Button>
         <SoftButton className="button primary" offline={!live} onPress={onConfirm}>
           {confirm}
@@ -86,7 +86,7 @@ export function ConfirmDialog(): JSX.Element {
       description={
         shown && atoms.NO_UNDO.has(shown.kind)
           ? "この操作は取り消せません。"
-          : "押し間違えたら、司会者モードの「取り消し」で1つ前に戻せます。"
+          : "間違えた場合は、司会者モードの「元に戻す」から1つ前に戻せます。"
       }
       confirm="はい"
       onConfirm={() => {

@@ -13,6 +13,8 @@ export default {
     if (pathname.startsWith("/parties/")) return routeParty(request, env);
     // 画面からのエラーの知らせ（sendBeacon と Reporting API）。Start のサーバー関数の形では送れない
     if (pathname === REPORTS_PATH) return receiveReports(request, env);
+    // 無い静的ファイルに HTML を返さない
+    if (pathname.startsWith("/assets/")) return new Response(null, { status: 404 });
     // 画面とサーバー関数は Start へ。2 つめの引数はリクエストの設定として読まれるので、Workers の env は渡さない
     return handler.fetch(request);
   },
