@@ -355,6 +355,30 @@ export const constructed = [
       admin("syncEnd"),
     ]),
   },
+  {
+    // 同じワードを続けて手で光らせる。どちらの発光も別の ID で残る（F27、例外58）
+    name: "同じワードを手で2回光らせる",
+    enters: ["手動発光"],
+    build: build(1, OPENING, BETS, LOCK, [admin("syncStart"), admin("manualGlow", 0), admin("manualGlow", 0)]),
+  },
+  {
+    // 光り始めた2つの出現（山の前）のあとに +5秒、+1秒、+5秒と補正して3つ目を先に山まで進め、すぐ開示して取り消す。
+    // 開示は山の前の2つだけを数えずに戻し、取り消したあとの同期では、その2つが1回ずつ光り、3つ目は光り直さない
+    // （要件定義書の状態の表「開示の取り消し」、例外58、F26）
+    name: "補正で追い越した出現を開示して取り消す",
+    enters: ["開示の取り消し"],
+    build: build(1, OPENING, BETS, LOCK, [
+      admin("syncStart"),
+      intent("go", 1),
+      intent("go", 1),
+      admin("syncAdjust", 3),
+      admin("syncAdjust", 2),
+      admin("syncAdjust", 3),
+      admin("reveal"),
+      admin("undo"),
+      intent("go", 1),
+    ]),
+  },
 ];
 export const states = [
   "置いた",
@@ -864,6 +888,7 @@ oracleProperty(
     ...common,
     owns: [
       "src/server/room/domain/ledger.ts",
+      "src/server/room/domain/karaoke.ts",
       "src/server/room/domain/room.ts",
       "src/server/room/workflow/events.ts",
       "src/server/room/workflow/demo-machine.ts",
@@ -910,6 +935,45 @@ oracleProperty(
         corrupt: corruptStep(
           (obs) => obs.view.phase === "revealed",
           (obs) => ({ ...obs, view: { ...obs.view, version: obs.view.version - 1, peek: obs.view.peek } }),
+        ),
+      },
+    ],
+  }),
+);
+
+oracleProperty(
+  guarded({
+    ...common,
+    owns: [
+      "src/server/room/domain/karaoke.ts",
+      "src/server/room/workflow/room-machine.ts",
+      "src/server/room/usecase/view.ts",
+    ],
+    id: "room: 歌唱の同期",
+    law: law(
+      "どの操作のあとも、歌唱の同期（始めた時刻、補正、曲の長さ、終えたか、発光の並びと時刻、発光の ID が重ならないこと）がモデルと同じ。タイムラインの出現は1回ずつ光り、開示で取り下げた出現は、開示を取り消したあとに1回だけ光り直す。",
+      "発光の ID は作り方を要件が決めていないので、重ならないことだけを見る。",
+      "docs/requirements.md（F24〜F28、状態の表「開示の取り消し」、例外53〜59）",
+    ),
+    check: eachStep(
+      (obs) => obs.view.sync,
+      (exp) => exp.view.sync,
+      "同期",
+    ),
+    calibrations: [
+      {
+        name: "同じ出現を2回光らせる",
+        law: "同期",
+        history: { constructed: "補正で追い越した出現を開示して取り消す" },
+        corrupt: corruptStep(
+          (obs) => (obs.view.sync?.glows.length ?? 0) > 0,
+          (obs) => ({
+            ...obs,
+            view: {
+              ...obs.view,
+              sync: { ...obs.view.sync!, glows: [...obs.view.sync!.glows, obs.view.sync!.glows[0]!] },
+            },
+          }),
         ),
       },
     ],

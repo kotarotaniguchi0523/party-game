@@ -18,6 +18,9 @@ export type Sync = v.InferOutput<typeof SyncSchema>;
 
 const peakOf = (sync: Sync, atMs: number) => sync.startedAt + atMs - sync.offsetMs;
 
+const occurrenceId = (index: number) => `o${index}`;
+const MANUAL_PREFIX = "m";
+
 /** 知らせた出現は、補正で位置を戻しても知らせ直さない（未決事項39）。変わらなければ同じ値を返す。 */
 function advance(sync: Sync, timeline: Timeline | undefined, now: number): Sync {
   if (sync.ended || timeline === undefined) return sync;
@@ -26,7 +29,10 @@ function advance(sync: Sync, timeline: Timeline | undefined, now: number): Sync 
   const due = waiting === -1 ? rest : rest.slice(0, waiting);
   const ended = now >= peakOf(sync, timeline.durationMs);
   if (due.length === 0 && !ended) return sync;
-  const glows = due.map(({ wordId, atMs }, index) => ({ id: `o${sync.next + index}`, wordId, at: peakOf(sync, atMs) }));
+  const alreadyGlowed = new Set(sync.glows.map((glow) => glow.id));
+  const glows = due
+    .map(({ wordId, atMs }, index) => ({ id: occurrenceId(sync.next + index), wordId, at: peakOf(sync, atMs) }))
+    .filter((glow) => !alreadyGlowed.has(glow.id));
   return { ...sync, next: sync.next + due.length, glows: [...sync.glows, ...glows], ended };
 }
 
@@ -57,16 +63,17 @@ export const resetOffset = (sync: Sync | null, timeline: Timeline | undefined, n
 /** 手動発光は、同期を終えたあともできる（例外55）。 */
 export function glowWord(sync: Sync | null, wordId: string, now: number): Sync | null {
   if (sync === null) return null;
-  const manual = sync.glows.length - sync.next;
+  const manual = sync.glows.filter((glow) => glow.id.startsWith(MANUAL_PREFIX)).length;
   return manual >= MANUAL_GLOW_LIMIT
     ? null
-    : { ...sync, glows: [...sync.glows, { id: `m${manual}`, wordId, at: now }] };
+    : { ...sync, glows: [...sync.glows, { id: `${MANUAL_PREFIX}${manual}`, wordId, at: now }] };
 }
 
 export function withdrawUnsung(sync: Sync | null, now: number): Sync | null {
   if (sync === null) return null;
   const sung = sync.glows.filter((glow) => glow.at <= now);
-  return { ...sync, next: sync.next - (sync.glows.length - sung.length), glows: sung };
+  const unsungOccurrences = sync.glows.flatMap((glow) => (glow.at > now ? [Number(glow.id.slice(1))] : []));
+  return { ...sync, next: Math.min(sync.next, ...unsungOccurrences), glows: sung };
 }
 
 export const endSinging = (sync: Sync | null): Sync | null =>

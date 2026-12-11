@@ -4,7 +4,8 @@
  * 要件にない決めごとを実装から取ったところには「（設計）」と書いた。
  * 要件の数（チームの上限、猶予の3秒、救済の100枚、チップの額）は実装から読み込まず、ここに書く。
  */
-import { assertTestCoverage, testPaths } from "@xstate/test";
+import { assertTestCoverage, propertyTest, testPaths } from "@xstate/test";
+import * as fc from "fast-check";
 import * as v from "valibot";
 import type { TestSut } from "@xstate/test";
 import { describe, expect, it } from "vite-plus/test";
@@ -857,4 +858,70 @@ describe("ルームの進行（モデル）", () => {
     expect(coverage.temporal.satisfied).toHaveLength(temporal.length);
     expect(results.every((r) => r.passed)).toBe(true);
   }, 120_000);
+});
+
+/** 受け付けない局面でも送る操作（testPaths の checkUnhandled と同じ種類）。ほかは、モデルが受け付ける局面でだけ送る。 */
+const SENT_ANYWHERE = new Set<ModelEvent["type"]>([
+  "JOIN",
+  "UPDATE_MEMBER",
+  "ADD_TEAM",
+  "REMOVE_TEAM",
+  "START",
+  "UPDATE_SETTINGS",
+  "UNDO",
+  "SHOW_TITLE",
+  "END",
+  "REVEAL",
+  "DEMO_START",
+  "NEXT_SONG",
+  "FINAL",
+]);
+/** 参加は4人まで（モデルは満員を持たない）。 */
+const MAX_JOINED = 4;
+const caseOf = cases as Record<string, (snapshot: ModelSnapshot) => object[]>;
+/** 操作の種類と中身を、いまの局面で選ぶ。受け付ける局面（handled）を重くし、受け付けない局面（refused）は軽く混ぜる。 */
+const choose = (type: ModelEvent["type"], handled: boolean) => ({
+  case: handled ? "handled" : "refused",
+  weight: handled ? 6 : 1,
+  generate: fc.nat(),
+  resolve: ({ generated, snapshot }: { generated: unknown; snapshot: ModelSnapshot }) => {
+    if (type === "JOIN" && snapshot.context.members.length >= MAX_JOINED) return;
+    const payloads = caseOf[type]?.(snapshot) ?? [{}];
+    const payload = payloads[(generated as number) % Math.max(payloads.length, 1)];
+    if (payload === undefined) return;
+    return snapshot.can({ type, ...payload } as ModelEvent) === handled ? payload : undefined;
+  },
+});
+const randomEvents = Object.fromEntries(
+  (Object.keys(roomModel.config.schemas!.events) as ModelEvent["type"][]).map((type) => [
+    type,
+    SENT_ANYWHERE.has(type) ? [choose(type, true), choose(type, false)] : [choose(type, true)],
+  ]),
+);
+
+describe("ルームの進行（ランダムな順の操作）", () => {
+  it("長い操作の列でも、1手ごとに画面に見えるものがモデルと合う", async () => {
+    // Arrange: モデルと SUT は上と同じ。道の数を区切る stopWhen を外し、曲を最後まで、チップを何枚でも置ける列を作る
+
+    // Act: 全部の遷移と状態を通るまで、ランダムな操作の列を流す
+    const { coverage } = await propertyTest(roomModel, {
+      seed: 1,
+      events: randomEvents,
+      sut,
+      maxCommands: 200,
+      batchRuns: 25,
+      maxRuns: 1000,
+      // 先の曲まで進み、チップを多く置いた列を次の列の頭にする
+      target: ({ snapshot }: { snapshot: ModelSnapshot }) =>
+        snapshot.context.played * 4 + snapshot.context.chips.length,
+      frontiers: { strategy: "target" },
+      swarm: true,
+      until: { transitions: 1, stateNodes: 1, unknown: "fail", runs: 200 },
+    });
+
+    // Assert: 全部の遷移と状態を通り、比べた回数がある
+    expect(() =>
+      assertTestCoverage(coverage, { transitions: 1, stateNodes: 1, unknown: "fail", sutComparisons: 1 }),
+    ).not.toThrow();
+  }, 600_000);
 });

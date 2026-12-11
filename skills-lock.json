@@ -1,0 +1,19 @@
+{
+  "skills": {
+    "model-based-testing": {
+      "commit": "ee87a087f8395b06fa07bf72bc8e79104606a400",
+      "computedHash": "7c96d223e8212bccc471580ee718882793d62a0e499bcc40ca0f8e07862ff0a6",
+      "skillPath": "skills/model-based-testing/SKILL.md",
+      "source": "statelyai/skills",
+      "sourceType": "github"
+    },
+    "tear": {
+      "commit": "0ec1fd441f5b0ab795ccaf195c20804da3d31a1a",
+      "computedHash": "d0f4be2d998b57cc9d4268f46489096642b7d7d500cb4fbb5f5f575f8bb4d5be",
+      "skillPath": "skills/tear/SKILL.md",
+      "source": "anomalyco/tear",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

@@ -132,7 +132,8 @@ type Sync = {
   startedAt: number;
   offsetMs: number;
   shown: number;
-  glows: { wordId: string; at: number }[];
+  /** `occurrence` はタイムラインの出現の番号。手動発光には無い。 */
+  glows: { wordId: string; at: number; occurrence?: number }[];
   ended: boolean;
 };
 export type State = {
@@ -341,9 +342,11 @@ function clocked(model: State): State {
   if (model.phase !== "locked" || !sync || sync.ended || !timeline) return model;
   let { shown } = sync;
   const glows = [...sync.glows];
+  // 出現は1回だけ知らせる（要件定義書「歌唱の同期」、例外58）。開示の取り消しで戻した番号より先に、光ったまま残した出現がある
+  const glowed = new Set(sync.glows.map((glow) => glow.occurrence));
   for (const { wordId, atMs } of timeline.occurrences.slice(shown)) {
     if (peak(sync, atMs) - GLOW_LEAD_MS > model.now) break;
-    glows.push({ wordId, at: peak(sync, atMs) });
+    if (!glowed.has(shown)) glows.push({ wordId, at: peak(sync, atMs), occurrence: shown });
     shown += 1;
   }
   const ended = model.now >= peak(sync, timeline.durationMs);
@@ -351,9 +354,16 @@ function clocked(model: State): State {
   return { ...model, sync: { ...sync, shown, glows, ended } };
 }
 
+/**
+ * 開示で、まだ山の来ていない発光を取り下げる。取り下げた出現は、開示を取り消したあとの同期でもう一度知らせる
+ * （要件定義書の状態の表「開示の取り消し」: 発光の記録は保ち、同期を続ける）。山の来た発光は、あとの番号でも残す。
+ */
 function withdrawn(sync: Sync, now: number): Sync {
   const glows = sync.glows.filter((glow) => glow.at <= now);
-  return { ...sync, shown: sync.shown - (sync.glows.length - glows.length), glows };
+  const unsung = sync.glows.flatMap((glow) =>
+    glow.at > now && glow.occurrence !== undefined ? [glow.occurrence] : [],
+  );
+  return { ...sync, shown: Math.min(sync.shown, ...unsung), glows };
 }
 
 /** 歌唱中のアラーム: 次の出現が光り始める時刻か、曲の終わりの早いほう。同期を終えたか、タイムラインがなければ null。 */
@@ -385,7 +395,7 @@ function adminSinging(model: State, action: AdminAction): State | null {
       // 同期を終えたあとも光らせられる（例外55）。盤面にないワードは断る（例外56）
       // 手動発光は1曲50回まで
       if (!sync || !boardOf(model.artistId, model.songId).includes(action.wordId)) return null;
-      if (sync.glows.length - sync.shown >= MANUAL_GLOW_LIMIT) return null;
+      if (sync.glows.filter((glow) => glow.occurrence === undefined).length >= MANUAL_GLOW_LIMIT) return null;
       return { ...model, sync: { ...sync, glows: [...sync.glows, { wordId: action.wordId, at: model.now }] } };
     case "syncEnd":
       if (!sync || sync.ended) return null;
@@ -800,7 +810,7 @@ function project(model: State): ViewProjection {
       durationMs: timelineOf(model)?.durationMs ?? null,
       // 光った記録は開示のあとも見せ、残りの出現は知らせない（払い戻しは発光によらない。例外62）
       ended: model.sync.ended || model.phase === "revealed",
-      glows: model.sync.glows,
+      glows: model.sync.glows.map(({ wordId, at }) => ({ wordId, at })),
       glowIdsDistinct: true,
     },
     alarmAt: model.phase === "betting" ? model.deadline! + GRACE_MS : syncAlarm(model),

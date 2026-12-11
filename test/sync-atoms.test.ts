@@ -303,6 +303,7 @@ describe("カードの読み上げ", () => {
 });
 
 describe("盤面の見出し（12/10 指示書 7: 曲名は締め切りのあと）", () => {
+  // 見出しの下の文は要件定義書の決定（12/11）の言葉どおり
   const hidden = { title: "歌手A", sub: "曲名はBET締め切り後に公開", hidden: true };
   const shown = { title: "曲A1", sub: "歌手A", hidden: false };
 

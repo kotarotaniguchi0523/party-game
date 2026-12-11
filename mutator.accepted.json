@@ -255,6 +255,10 @@
     "reason": "u フラグを外しても、ASCII だけの式（サロゲートペアや \\p{} を使わない）は同じ文字に当たる。u は lint（require-unicode-regexp）で付けている",
     "where": "src/client/report.ts:200:17 /^https?:\\/\\/[^/?#]+(?<path>\\/[^?#]*)?/u -> /^https?:\\/\\/[^/?#]+(?<path>\\/[^?#]*)?/"
   },
+  "es6a2qcz76": {
+    "reason": "pinged を true から始めても、局面が届く前に返事待ちの時計が鳴ると wake は局面がないので何もしない。最初に何か届けば received が pinged を false に戻して時計を外すので、局面を持ったあとの動きは同じ（同じ動き）",
+    "where": "src/client/room-link.ts:107:16 false -> true"
+  },
   "gcxmcet1cl": {
     "reason": "決めていない見た目: 決まった形の山に手で置いた金貨の傾きと高さ（立てかけた金貨の傾きの向き、寝た金貨とチップの沈み）。置くものの種類と数、key、足もとの高さ、チップの傾きの順は test/coin-layout.test.ts で確かめる",
     "where": "src/components/hoards.ts:21:46 -18 -> +18"

@@ -187,6 +187,9 @@ export function fakeMedia(initial: boolean): FakeMedia {
   };
 }
 
+/** `act` を流すあいだだけ、ページ（document）を `document` にする（Node には document がない）。 */
+export const withDocument = <T>(document: unknown, act: () => T): T => withGlobals({ document }, act);
+
 /** `act` を流すあいだだけ、端末の matchMedia を `media` にする（Node には matchMedia がない）。 */
 export function withMedia<T>(media: FakeMedia, act: () => T): T {
   const matchMedia = (condition: string) => {

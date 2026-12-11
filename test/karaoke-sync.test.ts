@@ -876,6 +876,26 @@ describe("開示の時刻にまだ歌われていない出現", () => {
     expect(revealed).toEqual([]);
     expect(glowsOf(room.core)).toEqual(early);
   });
+
+  it("補正であとの出現が先に歌われたあとで開示して取り消しても、どの出現も1回だけ光る", covers("F26", "例外58"), () => {
+    // Arrange: 1回目の出現（2つ）が光り始めたところで +11秒補正し、2回目の出現が先に歌われた
+    const room = singing();
+    room.ring();
+    for (const deltaMs of [5000, 1000, 5000] as const) room.go({ kind: "syncAdjust", deltaMs });
+    const before = glowsOf(room.core).map((glow) => glow.wordId);
+
+    // Act: まだ歌われていない1回目の出現を残したまま開示して、取り消す
+    room.go({ kind: "reveal" });
+    room.go({ kind: "undo" });
+    room.ring();
+
+    // Assert: 1回目の出現（夏と自転車）がまた光り、2回目の出現（夏）は光り直さない
+    const after = glowsOf(room.core);
+
+    expect(before).toEqual(["a-summer", "a-bike", "a-summer"]);
+    expect(after.map((glow) => glow.wordId).toSorted()).toEqual(["a-bike", "a-summer", "a-summer"]);
+    expect(new Set(after.map((glow) => glow.id)).size).toBe(after.length);
+  });
 });
 
 describe("手動発光の上限", () => {
