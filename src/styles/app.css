@@ -1751,7 +1751,10 @@ button {
 
 /* 開示のあと: 当たりは順に点灯し、外れは暗くなってチップが奥へ消える */
 .card[data-hit="true"] {
-  animation: light-up var(--dur-hit) ease-out both;
+  --lit-edge: #fff7c2;
+  animation:
+    light-up var(--dur-hit) ease-out both,
+    lit-edge var(--dur-hit) steps(1, jump-end) both;
   animation-delay: calc(var(--order) * var(--dur-hit-stagger));
 }
 
@@ -1759,15 +1762,24 @@ button {
   content: "";
   position: absolute;
   inset: -1.5px;
-  border: 1.5px solid #fff7c2;
   border-radius: inherit;
   box-shadow:
     0 0 0 3px var(--gold),
     var(--glow-gold);
-  opacity: 1;
+  opacity: 0;
   pointer-events: none;
   animation: lit var(--dur-hit) ease-out both;
   animation-delay: calc(var(--order) * var(--dur-hit-stagger));
+}
+
+/* 光は点灯のあいだ ::before の opacity で出し、終わりに1度だけカードの縁と影に移す */
+@keyframes lit-edge {
+  to {
+    border-color: var(--lit-edge);
+    box-shadow:
+      0 0 0 3px var(--gold),
+      var(--glow-gold);
+  }
 }
 
 @keyframes light-up {
@@ -1777,8 +1789,8 @@ button {
 }
 
 @keyframes lit {
-  from {
-    opacity: 0;
+  99% {
+    opacity: 1;
   }
 }
 
@@ -2968,8 +2980,6 @@ button {
 
 .result .grid {
   padding-top: 14px;
-  content-visibility: auto;
-  contain-intrinsic-size: auto 640px;
 }
 
 /* 結果発表と最終結果の演出の canvas。コインが上の帯の残高へ流れ込むので、帯（.top）より上に出す */
@@ -3856,6 +3866,11 @@ html:active-view-transition-type(reveal, final)::view-transition-new(.stage):onl
   .coin-layer[data-tier="jackpot"]::before {
     animation: none;
     opacity: 0;
+  }
+
+  .card[data-hit="true"] {
+    border-color: var(--lit-edge);
+    box-shadow: 0 0 0 3px var(--gold);
   }
 
   /* 歌唱中の発光は、動かさず明滅させずに、光ったまま保ってから消す */
