@@ -2,7 +2,7 @@ import { createRouter, useRouter } from "@tanstack/react-router";
 import type { ErrorComponentProps } from "@tanstack/react-router";
 import { prefersReducedMotion } from "./client/dom";
 import { useReportedError } from "./client/hooks";
-import { HomeLink, Retry, Stop } from "./components/JoinForm";
+import { HomeLink, Retry, Stop } from "./components/Stop";
 import { routeTree } from "./routeTree.gen";
 
 export function getRouter() {

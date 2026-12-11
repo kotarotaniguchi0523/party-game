@@ -1,7 +1,7 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useAtom } from "jotai/react";
-import { useActionState, useId } from "react";
+import { useActionState, useEffect, useId } from "react";
 import { Button, Form } from "react-aria-components";
 import * as v from "valibot";
 import { chosenInForm } from "../client/chosen-settings";
@@ -23,6 +23,10 @@ export const Route = createFileRoute("/new")({
 function NewRoom() {
   const createOnServer = useServerFn(createRoom);
   const navigate = useNavigate();
+  const router = useRouter();
+  useEffect(() => {
+    void router.loadRouteChunk(router.routesByPath["/room/$code"])?.catch(() => null);
+  }, [router]);
   const [settings, setSettings] = useAtom(atoms.newRoomSettings);
   // ルームを作る Action。ルームを作ってから、そのルームの画面が出るまで `creating` で待たせ、作れなかったら知らせる
   const [error, create, creating] = useActionState(

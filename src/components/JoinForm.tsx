@@ -1,7 +1,7 @@
 import { useServerFn } from "@tanstack/react-start";
 import { useAtom } from "jotai/react";
-import { useActionState, useTransition } from "react";
-import type { JSX, ReactNode } from "react";
+import { useActionState } from "react";
+import type { JSX } from "react";
 import { Button, Form, Label, RadioGroup } from "react-aria-components";
 import * as v from "valibot";
 import * as atoms from "../client/device-atoms";
@@ -10,8 +10,8 @@ import { keepFields, sendOnce, SENT } from "../client/form-action";
 import type { JoinRoomResult, Pass, RoomPeek } from "../shared/protocol";
 import { NicknameSchema } from "../shared/rules";
 import { joinRoom } from "../server/rooms.functions";
-import { ButtonLink } from "./ButtonLink";
 import { NicknameField, NoTeamRadio, TeamRadio } from "./MemberFields";
+import { HomeLink, Retry, Stop } from "./Stop";
 import { NICKNAME_FIELD, NO_TEAM, TEAM_FIELD, teamIdOf } from "./team";
 
 /** 参加できなかった理由ごとの文言。 */
@@ -40,35 +40,6 @@ export function JoinForm({ code, room, onJoined, onRefresh }: Props): JSX.Elemen
     );
   }
   return <Fields code={code} room={room} onJoined={onJoined} onRefresh={onRefresh} />;
-}
-
-/** 先に進めないときの知らせ。そこからどうするかのボタンは呼ぶ側が渡す。 */
-export function Stop({ text, children }: { text: string; children: ReactNode }): JSX.Element {
-  return (
-    <div className="stop">
-      <p role="alert">{text}</p>
-      {children}
-    </div>
-  );
-}
-
-/** トップへ戻るリンク。先に進めないときの知らせに添える。 */
-export function HomeLink(): JSX.Element {
-  return (
-    <ButtonLink to="/" className="button plain">
-      トップへ戻る
-    </ButtonLink>
-  );
-}
-
-/** 読み込み直しのボタン。読み込み直しが済むまで、押したことを見せて待たせる。 */
-export function Retry({ onRetry, children }: { onRetry: () => Promise<void>; children: ReactNode }): JSX.Element {
-  const [retrying, startRetrying] = useTransition();
-  return (
-    <Button className="button plain" isPending={retrying} onPress={() => startRetrying(onRetry)}>
-      {retrying ? "確かめています…" : children}
-    </Button>
-  );
 }
 
 /** 送る前に確かめる形。チームは選んだチームの ID か NO_TEAM。 */

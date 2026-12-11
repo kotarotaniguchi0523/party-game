@@ -9,7 +9,7 @@ import type { Pass } from "../shared/protocol";
 import { Board } from "./Board";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { FinalResult } from "./FinalResult";
-import { Stop } from "./JoinForm";
+import { Stop } from "./Stop";
 import { Lobby } from "./Lobby";
 import { Notice } from "./Notice";
 import { RoundResult } from "./RoundResult";
