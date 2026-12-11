@@ -1,5 +1,5 @@
 /**
- * 状態から、端末に見せるもの（局面、のぞいたときの要約、データセット）と、入れておくアラームの時刻を作る。どれも純粋な関数。
+ * 状態から、端末に見せるもの（局面、のぞいたときの要約、データセット）とアラームの時刻を作る。純粋な関数。
  */
 import { datasetOf, songOf, withoutAnswers } from "../../../shared/dataset";
 import type { Dataset } from "../../../shared/dataset";
@@ -66,6 +66,35 @@ export const snapshotOf = (
   state: RoomState,
   { datasets, now }: { datasets: readonly Dataset[]; now: number },
 ): ServerMessage => ({ type: "room.snapshot", serverNow: serverTime(now), view: viewOf(state, datasets) });
+
+const same = (left: unknown, right: unknown): boolean => {
+  if (left === right) return true;
+  if (typeof left !== "object" || typeof right !== "object" || left === null || right === null) return false;
+  if (Array.isArray(left) !== Array.isArray(right)) return false;
+  const one = left as Record<string, unknown>;
+  const other = right as Record<string, unknown>;
+  const keys = Object.keys(one);
+  return keys.length === Object.keys(other).length && keys.every((key) => same(one[key], other[key]));
+};
+
+type Patch = { view: Partial<RoomView>; glows?: SyncView["glows"] };
+
+function addedGlows(before: SyncView | null, after: SyncView | null): SyncView["glows"] | null {
+  if (before === null || after === null || after.glows.length < before.glows.length) return null;
+  const kept = before.glows.every((glow, i) => same(glow, after.glows[i]));
+  const rest = same({ ...before, glows: [] }, { ...after, glows: [] });
+  return kept && rest ? after.glows.slice(before.glows.length) : null;
+}
+
+/** 変わった項目。なければ null */
+export function patchOf(before: RoomView, after: RoomView): Patch | null {
+  const keys = (Object.keys(after) as (keyof RoomView)[]).filter((key) => !same(before[key], after[key]));
+  const glows = keys.includes("sync") ? addedGlows(before.sync, after.sync) : null;
+  const changed = glows === null ? keys : keys.filter((key) => key !== "sync");
+  if (changed.length === 0 && (glows === null || glows.length === 0)) return null;
+  const view = Object.fromEntries(changed.map((key) => [key, after[key]])) as Partial<RoomView>;
+  return glows === null || glows.length === 0 ? { view } : { view, glows };
+}
 
 /** 端末に渡すデータセット。答えは開示のときに局面（`answers`）で渡す。 */
 export const dataOf = (datasets: readonly Dataset[]): ServerMessage => ({

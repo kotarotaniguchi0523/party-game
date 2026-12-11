@@ -21,7 +21,7 @@ import * as atoms from "./atoms";
 import type { Problem } from "./report";
 import { stageChange } from "./transition";
 import type { StageChange } from "./transition";
-import { stageOf } from "./view-update";
+import { patched, stageOf } from "./view-update";
 
 /** これより長く裏に回っていたら、戻ったときにつなぎ直す。 */
 const SLEEP_MS = 5000;
@@ -57,6 +57,8 @@ export type LinkDeps = {
   show: (change: StageChange | null, update: () => void) => void;
   /** つながりの問題をサーバーへ知らせる（reporter.ts の reportProblem）。 */
   report: (problem: Problem) => void;
+  /** 次の描画の前に `fire` を呼ぶ */
+  frame?: (fire: () => void) => void;
 };
 
 /** つながりに起きたこと。session.ts が WebSocket と document のイベントから呼ぶ。 */
@@ -82,7 +84,7 @@ export type RoomLink = {
 /** `memberId` の端末の store（渡さなければ作る）を、`socket` でルームとつなぐ。 */
 export function linkRoom(
   memberId: string,
-  { socket, after, clock, show, report }: LinkDeps,
+  { socket, after, clock, show, report, frame }: LinkDeps,
   store: Store = createRoomStore(memberId),
 ): RoomLink {
   store.set(atoms.myId, memberId);
@@ -125,6 +127,49 @@ export function linkRoom(
   };
   const unwatch = store.sub(atoms.awaitingReply, watch);
 
+  // 賭けの知らせはフレームごとにまとめる
+  let bets: Extract<ServerMessage, { type: "bet.applied" }>[] = [];
+  const flush = () => {
+    const batch = bets;
+    bets = [];
+    if (batch.length === 0) return;
+    show(null, () => {
+      for (const message of batch) store.set(atoms.receive, message);
+    });
+  };
+  const enter = (message: ServerMessage) => {
+    if (message.type !== "bet.applied" || !frame) {
+      flush();
+      return false;
+    }
+    if (bets.length === 0) frame(flush);
+    bets.push(message);
+    return true;
+  };
+  // 持っている局面の番号
+  let rev: number | undefined;
+  const take = (message: ServerMessage) => {
+    if (enter(message)) return;
+    const held = store.get(atoms.snapshot);
+    if (message.type === "room.patch" && (held === null || rev !== message.base)) {
+      wake();
+      return;
+    }
+    const entered =
+      message.type === "room.patch"
+        ? ({
+            type: "room.snapshot",
+            serverNow: message.serverNow,
+            view: patched(held!, message),
+            rev: message.rev,
+          } as const)
+        : message;
+    if (entered.type === "room.snapshot") ({ rev } = entered);
+    // 局面が変わったときだけ、画面の切り替えにする
+    const view = entered.type === "room.snapshot" ? entered.view : null;
+    show(view && stageChange(store.get(atoms.stage), stageOf(view)), () => store.set(atoms.receive, entered));
+  };
+
   let failures = 0;
   // つながっていた端末が、前につながってから続けて切れた回数と、最初に切れた時刻
   let drops = 0;
@@ -153,10 +198,7 @@ export function linkRoom(
           if (!malformed) report({ kind: "protocol", error: message });
           malformed = true;
         } else {
-          // 局面が変わったときだけ、画面の切り替えにする
-          const change =
-            message.type === "room.snapshot" ? stageChange(store.get(atoms.stage), stageOf(message.view)) : null;
-          show(change, () => store.set(atoms.receive, message));
+          take(message);
         }
       }
       watch();
@@ -206,6 +248,7 @@ export function linkRoom(
 const SERVER_TYPES: Record<ServerMessage["type"], true> = {
   "room.data": true,
   "room.snapshot": true,
+  "room.patch": true,
   "bet.applied": true,
   "bet.rejected": true,
   "admin.accepted": true,
@@ -213,7 +256,7 @@ const SERVER_TYPES: Record<ServerMessage["type"], true> = {
   "host.busy": true,
 };
 
-/** 届いた文の外側の形（JSON のオブジェクトで、知っている `type`）。中の値までは確かめない（局面は大きく、毎回確かめると重い。サーバーが同じ型から作っている）。 */
+/** 届いた文の外側の形（JSON のオブジェクトで、知っている `type`）。中の値は確かめない（重い。サーバーが同じ型から作る）。 */
 const EnvelopeSchema = v.pipe(
   v.string(),
   v.parseJson(),

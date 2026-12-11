@@ -29,6 +29,8 @@ export type RoomCore = {
   /** 保存する形。返したものを書いたとみなす（このあと `dirty` は変わるまで false）。 */
   save: () => SavedRoom;
   view: () => RoomView;
+  /** 保存した局面 */
+  savedView: () => RoomView;
   peek: () => RoomPeek;
   /** 参加する。ニックネームは入口（サーバー関数の検査）で整えてある。 */
   join: (input: {
@@ -81,6 +83,7 @@ function cell(deps: RoomDeps, start: { state: RoomState; written: RoomState | nu
       return toSaved(state, deps.datasets);
     },
     view: () => viewOf(state, deps.datasets),
+    savedView: () => viewOf(written ?? state, deps.datasets),
     peek: () => peekOf(state),
     join: (input) => {
       const result = join(state, input, ctxOf(deps));

@@ -7,7 +7,7 @@
 import * as v from "valibot";
 import type { Dataset } from "../../../shared/dataset";
 import { ClientMessageSchema, CLOSE_REFUSED } from "../../../shared/protocol";
-import type { ClientMessage, JoinRoomResult, RoomPeek } from "../../../shared/protocol";
+import type { ClientMessage, JoinRoomResult, RoomPeek, RoomView, ServerMessage } from "../../../shared/protocol";
 import type { Settings } from "../../../shared/rules";
 import { BURST, spend } from "../../flood";
 import { serializeError } from "../../log.server";
@@ -19,6 +19,7 @@ import type { RoomCore } from "./room-core";
 import { logRejection, logTransitions, markOf, restoredMark, sharedView } from "./room-log";
 import type { RoomMark } from "./room-log";
 import { datasetsOf, parseStored } from "./stored";
+import { patchOf } from "../usecase/view";
 
 /** 届いたメッセージ。JSON の文字列でなければ捨てる。 */
 const IncomingSchema = v.pipe(v.string(), v.parseJson(), ClientMessageSchema);
@@ -35,7 +36,7 @@ function dataTextOf(core: RoomCore): string {
 
 /** Durable Object の入口ごとの処理。 */
 export type RoomService = {
-  /** 休止から起きるたびに呼ぶ。戻さなかった保存は、残しても使わないので消す（終わるまで、ほかの入口を待たせること）。`requestId` は起こしたサーバー関数のリクエスト ID（接続、メッセージ、アラームで起きたときはない）。 */
+  /** 休止から起きるたびに呼ぶ。戻さなかった保存は消す（終わるまでほかの入口を待たせる）。`requestId` は起こしたサーバー関数のリクエスト ID。 */
   start: (requestId?: string) => Promise<void>;
   /** 端末がつないだ。参加証を確かめ、盤面を描くデータを局面より先に送る。`requestId` はつないだリクエストの ID。 */
   connect: (peer: Peer, pass: { memberId: string; token: string }, requestId: string) => void;
@@ -67,6 +68,9 @@ export function createRoomService(ports: RoomPorts): RoomService {
   let live: Live | null = null;
   /** いま入れてあるアラームの時刻（null はなし）。起きた直後は分からないので undefined にし、最初の保存で1回入れ直す。 */
   let alarmAt: number | null | undefined;
+  // 端末が持つ局面と番号。全員へはこの差分で送る
+  let shared: RoomView | null = null;
+  let rev = Math.floor(Math.random() * 2 ** 30);
 
   const depsFor = (own: readonly Dataset[]) => ({ datasets: own, now: ports.now, newId: ports.newId });
 
@@ -85,6 +89,7 @@ export function createRoomService(ports: RoomPorts): RoomService {
     if (stored && core) {
       // 戻すときに締め切った分（休止中に締切を過ぎた）は、保存してあった局面からの移り変わりとして次の保存で書く
       live = { core, mark: restoredMark(stored.mark, core.view()), touchedAt: stored.touchedAt };
+      if (stored.rev !== undefined) ({ shared, rev } = { shared: core.savedView(), rev: stored.rev });
       return false;
     }
     live = null;
@@ -93,9 +98,9 @@ export function createRoomService(ports: RoomPorts): RoomService {
   }
 
   /** 局面を書く。部屋番号を空けるかの目安にする最後の操作の時刻と、ログに書いた局面も一緒に置く（書く行は増えない）。 */
-  function write(room: Live, mark: RoomMark): void {
+  function write(room: Live, mark: RoomMark, sent: number): void {
     const at = ports.now();
-    store.write({ saved: room.core.save(), touchedAt: at, mark });
+    store.write({ saved: room.core.save(), touchedAt: at, mark, rev: sent });
     room.touchedAt = at;
   }
 
@@ -104,7 +109,7 @@ export function createRoomService(ports: RoomPorts): RoomService {
 
   /**
    * 変わったときだけ保存して、配って、アラームを合わせる（schedule）。保存できなかった操作を端末に見せないよう、保存が先。
-   * 却下や重複のように何も変わらない操作は書かない（書き込みは無料枠で1日10万行まで）。そうした操作は最後の操作にも数えない。
+   * 却下や重複のように何も変わらない操作は書かず（無料枠は1日10万行）、最後の操作にも数えない。
    * 書けなければ（無料枠を使い切ったときなど）、覚えている状態を保存してある状態に戻し、何も配らずに false。
    * 局面が移ったら、保存できたあとに `log` で 1 行ずつ書く（room-log.ts）。
    */
@@ -112,9 +117,10 @@ export function createRoomService(ports: RoomPorts): RoomService {
     const view = sharedView(out);
     const mark = view ? markOf(view) : room.mark;
     const { dirty } = room.core;
+    const prepared = prepare(out, { shared, rev });
     if (dirty) {
       try {
-        write(room, mark);
+        write(room, mark, prepared.rev);
       } catch (error) {
         log.error("room save failed", error);
         load(log);
@@ -123,7 +129,8 @@ export function createRoomService(ports: RoomPorts): RoomService {
     }
     if (view) logTransitions(log, room.mark, view);
     room.mark = mark;
-    send(out);
+    deliver(prepared);
+    if (shared !== null) shared = room.core.view();
     // 変わっていなければ、入れてあるアラームは合っている（起きた直後で分からなくても触らない）
     if (dirty || alarmAt !== undefined) schedule(room, log);
     return true;
@@ -134,7 +141,7 @@ export function createRoomService(ports: RoomPorts): RoomService {
     if (!commit(room, out, log)) throw new Error("room save failed");
   }
 
-  /** アラームを、ルームが要る時刻（締切か次の出現）か保存を消す時刻に合わせる。要る時刻がなければ、入れてあるものを残す。 */
+  /** アラームを、ルームが要る時刻（締切か次の出現）か保存を消す時刻に合わせる。要る時刻がなければそのまま。 */
   function schedule(room: Live, log: Log): void {
     const deadline = room.core.alarmAt();
     const kept = deadline === null ? typeof alarmAt === "number" : alarmAt === deadline;
@@ -153,9 +160,9 @@ export function createRoomService(ports: RoomPorts): RoomService {
     }
   }
 
-  function send(out: Outgoing[]): void {
-    for (const { to, message } of out) {
-      const text = JSON.stringify(message);
+  function deliver(prepared: Prepared): void {
+    ({ shared, rev } = prepared);
+    for (const { to, text } of prepared.texts) {
       if (to === "all") outbox.broadcast(text);
       else {
         // 接続の ID や札は端末が決められるので使わず、connect で確かめた参加証で送り先を選ぶ
@@ -166,7 +173,9 @@ export function createRoomService(ports: RoomPorts): RoomService {
     }
   }
 
-  /** 読み直したルームで、送った人にだけ断る（commit が保存に失敗すると core を読み直す）。戻せなければ断る相手のルームもない。 */
+  const send = (out: Outgoing[]): void => deliver(prepare(out, { shared, rev }));
+
+  /** 読み直したルームで、送った人にだけ断る（commit が保存に失敗すると読み直す）。戻せなければ断らない。 */
   const refusal = (memberId: string, message: ClientMessage): Outgoing[] => live?.core.refuse(memberId, message) ?? [];
 
   function receive(peer: Peer, raw: unknown, log: Log): void {
@@ -232,7 +241,7 @@ export function createRoomService(ports: RoomPorts): RoomService {
       if (core?.authenticate(pass.memberId, pass.token)) {
         peer.remember({ ...pass, allowance: BURST, at: ports.now() });
         peer.send(dataTextOf(core));
-        peer.send(JSON.stringify(core.snapshot()));
+        peer.send(JSON.stringify({ ...core.snapshot(), rev }));
         return;
       }
       // 参加証そのものはログに入れない
@@ -280,10 +289,14 @@ export function createRoomService(ports: RoomPorts): RoomService {
       const mark = markOf(core.view());
       // いま入っているデータセットをこのルームのものとして、局面と一緒に置く（データは作るときだけ）
       const touchedAt = ports.now();
-      store.create({ version: current.version, datasets: current.datasets }, { saved: core.save(), touchedAt, mark });
+      store.create(
+        { version: current.version, datasets: current.datasets },
+        { saved: core.save(), touchedAt, mark, rev },
+      );
       if (live) log.info("room replaced", { phase: live.core.phase });
       for (const peer of outbox.peers()) peer.close(CLOSE_REFUSED, "replaced");
       live = { core, mark, touchedAt };
+      shared = null;
       // 誰も入らないままでも保存が消えるように、作ったときにアラームを入れる（前のルームのものは置き換わる）
       schedule(live, log);
       return true;
@@ -301,4 +314,25 @@ export function createRoomService(ports: RoomPorts): RoomService {
       return { pass: result.pass };
     },
   };
+}
+
+type Held = { shared: RoomView | null; rev: number };
+type Prepared = Held & { texts: { to: Outgoing["to"]; text: string }[] };
+
+/** 送る文と、送ったあとの端末の局面と番号 */
+function prepare(out: Outgoing[], held: Held): Prepared {
+  let next = held;
+  const texts = out.flatMap(({ to, message }) => {
+    if (message.type !== "room.snapshot") return [{ to, text: JSON.stringify(message) }];
+    if (to !== "all") return [{ to, text: JSON.stringify({ ...message, rev: next.rev }) }];
+    const patch = next.shared && patchOf(next.shared, message.view);
+    if (next.shared !== null && patch === null) return [];
+    const base = next.rev;
+    next = { shared: message.view, rev: base + 1 };
+    const sent: ServerMessage = patch
+      ? { type: "room.patch", serverNow: message.serverNow, base, rev: next.rev, ...patch }
+      : { ...message, rev: next.rev };
+    return [{ to, text: JSON.stringify(sent) }];
+  });
+  return { texts, ...next };
 }

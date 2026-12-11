@@ -7,6 +7,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env, exports as workerExports } from "cloudflare:workers";
 import { datasets } from "virtual:datasets";
 import { describe, expect, it } from "vite-plus/test";
+import { applyBet, patched } from "../../src/client/view-update";
 import { roomOf } from "../../src/server/room.server";
 import { boardOf } from "../../src/shared/dataset";
 import type { AdminAction, ClientMessage, Pass, RoomView, ServerMessage } from "../../src/shared/protocol";
@@ -36,9 +37,17 @@ async function connect({ code, memberId, token }: Pass, query = "") {
   let wake = () => {
     // 待っている人がいなければ、起こす相手もいない
   };
+  // 差分は局面に入れて受け取る
+  let view: RoomView | null = null;
   socket.addEventListener("message", (event) => {
     if (event.data === "pong") return;
-    const message = JSON.parse(String(event.data)) as ServerMessage;
+    const sent = JSON.parse(String(event.data)) as ServerMessage;
+    const message: ServerMessage =
+      sent.type === "room.patch"
+        ? { type: "room.snapshot", serverNow: sent.serverNow, view: patched(view!, sent), rev: sent.rev }
+        : sent;
+    if (message.type === "room.snapshot") ({ view } = message);
+    if (message.type === "bet.applied" && view) view = applyBet(view, message);
     inbox.push(message);
     received.push(message);
     wake();

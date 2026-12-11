@@ -74,7 +74,7 @@ export const connection = atom<Connection>("connecting");
 export const selectedChip = atom<Chip>(CHIPS[0]);
 /** 送ったが、まだ返事が来ていない操作（trackPending で書き換える）。 */
 export const pendingOps = atomWithReducer<readonly PendingOp[], PendingEvent>([], trackPending);
-/** 司会者モードのオン・オフを送ったのに、つなぎ直した局面でそうならなかったときの知らせ（スイッチは局面のとおりに戻る）。 */
+/** 司会者モードのオン・オフを送ったのに、つなぎ直した局面でそうならなかったときの知らせ。 */
 const HOST_NOT_SWITCHED = "司会者モードを切り替えられませんでした";
 /** 司会者モードのオン・オフ（hostFlow で書き換える）。スイッチに見せる値と、代わるかを聞くかはここから出す。 */
 const hostRequest = atomWithReducer<HostRequest, HostEvent>(HOST_IDLE, hostFlow);
@@ -146,7 +146,7 @@ export const hostId = atom((get) => get(snapshot)?.hostId ?? null);
 const isMe = (host: string | null, me: string | null): boolean => host !== null && host === me;
 /** この端末が司会者モードか。オン・オフはサーバーが持ち、ルームに1人だけ（つなぎ直してもオンのまま）。 */
 export const hostMode = atom((get) => isMe(get(hostId), get(myId)));
-/** メニューの司会者モードのスイッチ。送ったオン・オフの返事を待つあいだは、送った値を見せる（司会の操作はサーバーの値で出す）。 */
+/** メニューの司会者モードのスイッチ。返事を待つあいだは送った値を見せる。 */
 export const hostSwitch = atom((get) => {
   const request = get(hostRequest);
   return request.status === "sending" ? request.on : get(hostMode);
@@ -397,7 +397,7 @@ const ticking = atom(
 );
 ticking.onMount = (start) => start();
 
-/** 締切時刻までの残り秒（切り上げ）。読む画面があるあいだだけ数え直し、秒が変わったときだけ変わる。締切時刻がなければ null。 */
+/** 締切時刻までの残り秒（切り上げ）。読む画面があるあいだだけ数え直す。締切時刻がなければ null。 */
 export const remaining = atom((get) => {
   get(ticking);
   const at = get(deadline);
@@ -561,8 +561,7 @@ function receiveSnapshot(get: Getter, set: Setter, message: Extract<ServerMessag
     if (lost.length > 0) set(returned, (prev) => [...prev, ...lost]);
     set(pendingOps, { type: "lost" });
     set(adminRequest, { type: "settled" });
-    // 司会者モードとチームの変更の返事（host.busy、局面）も失われたかもしれない。つなぎ直した局面で決まるので、待つのをやめる。
-    // 送ったオン・オフにならなかったら（スイッチが戻る）、戻した訳を知らせる
+    // 司会者モードとチームの変更の返事も失われたかもしれないので待つのをやめる。オン・オフが戻ったら訳を知らせる
     const asked = get(hostRequest);
     if (asked.status === "sending" && asked.on !== isMe(view.hostId, get(myId))) set(notify, HOST_NOT_SWITCHED);
     set(hostRequest, { type: "lost" });
@@ -570,7 +569,7 @@ function receiveSnapshot(get: Getter, set: Setter, message: Extract<ServerMessag
   }
   // 局面が進んだら、開いていた確認ダイアログを閉じる
   if (before?.version !== view.version) set(adminRequest, { type: "cancel" });
-  // 送ったチームの変更は、局面でそうなったか、断られる局面になったら待つのをやめる。ロビーを離れて断られたら、戻した訳を知らせる
+  // 送ったチームの変更は、局面でそうなったか断られる局面になったら待つのをやめる。ロビーを離れて断られたら訳を知らせる
   const settled = settleTeams(view, get(myId), get(teamRequests));
   set(teamRequests, settled.pending);
   if (settled.refused) set(notify, "チームを変えられませんでした");
@@ -604,7 +603,7 @@ function followHost(get: Getter, set: Setter, before: string | null, after: stri
  * サーバーから届いたメッセージを入れる。届くメッセージの種類（ServerMessage）ごとの switch にして、局面と返事待ちのチップを
  * 読んで書く順番を1か所で追えるようにする。局面から決める値（届いていないチップ、演出を出すか）は上の関数で決める。
  */
-export const receive = atom(null, (get, set, message: ServerMessage) => {
+export const receive = atom(null, (get, set, message: Exclude<ServerMessage, { type: "room.patch" }>) => {
   const settle = (opId: string) => set(pendingOps, { type: "settled", opId });
   switch (message.type) {
     case "room.data":

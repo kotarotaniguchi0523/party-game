@@ -225,7 +225,8 @@ export class Terminal {
 
   /** 届いた文字を、本番と同じく JSON として読んで store に入れる。 */
   receive(text: string): void {
-    const message = JSON.parse(text) as ServerMessage;
+    // RoomCore は差分を作らない（差分にするのはサービス）
+    const message = JSON.parse(text) as Exclude<ServerMessage, { type: "room.patch" }>;
     this.received.push(message);
     this.store.set(atoms.receive, message);
   }
