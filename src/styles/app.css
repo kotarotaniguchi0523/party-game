@@ -569,6 +569,14 @@ button {
   padding: 0 12px 18px;
 }
 
+.hero-hoard > .hoard > .hoard-side[data-side="left"] {
+  left: calc(0.35 * var(--coin));
+}
+
+.hero-hoard > .hoard > .hoard-side[data-side="right"] {
+  right: calc(0.35 * var(--coin));
+}
+
 .hero-chips > i {
   width: 38px;
 }
