@@ -460,6 +460,63 @@ describe("チップを外す", () => {
     expect(store.set(atoms.undoChip, "c:1")).toBeNull();
   });
 
+  it("返還の演出は自分の操作に対応するチップに限る", () => {
+    // Arrange
+    const { alice, room, network } = withChips();
+    const accepted = alice.store.set(atoms.undoLast, "a:2");
+
+    // Act
+    network.send(room.bob, undoChip("b:2", "b:1"));
+    const before = alice.store.get(atoms.returned);
+    alice.flush();
+
+    // Assert
+    expect(accepted?.opId).toBe("a:2");
+    expect(before).toEqual([]);
+    expect(alice.store.get(atoms.returned)).toMatchObject([{ opId: "a:2", wordId: "a-tears", amount: 50 }]);
+  });
+
+  it("最新のチップの取り消しが断られたら、そのカードだけを揺らす", () => {
+    // Arrange
+    const { alice } = withChips();
+    alice.store.set(atoms.undoLast, "a:2");
+
+    // Act
+    alice.receive(JSON.stringify({ type: "bet.rejected", opId: opIdOf(alice, 0), reason: "closed" }));
+
+    // Assert
+    expect(alice.store.get(atoms.cardRejection("a-tears"))).not.toBeNull();
+    expect(alice.store.get(atoms.cardRejection("a-summer"))).toBeNull();
+    expect(alice.store.get(atoms.lastChip)?.opId).toBe("a:2");
+    expect(alice.store.get(atoms.notice)?.text).toBe("受付は終わりました");
+  });
+
+  it("無効な賭けの拒否は取り消しの失敗と区別する", () => {
+    // Arrange
+    const { alice } = withChips();
+    alice.store.set(atoms.placeBet, "unknown");
+
+    // Act
+    alice.flush();
+
+    // Assert
+    expect(alice.store.get(atoms.notice)?.text).toBe("賭けられませんでした");
+  });
+
+  it("明細で消えたチップと切断中のチップは戻せない", () => {
+    // Arrange
+    const { alice } = withChips();
+
+    // Act
+    const missing = alice.store.set(atoms.undoChip, "missing");
+    alice.drop();
+    const offline = alice.store.set(atoms.undoChip, "a:1");
+
+    // Assert
+    expect([missing, offline]).toEqual([null, null]);
+    expect(alice.sent).toEqual([]);
+  });
+
   it("未確定のチップが見えているとき、前のチップに取り消しを送らない", () => {
     // Arrange
     const { alice } = withChips();
@@ -3540,11 +3597,13 @@ describe("司会者モード", () => {
     bob.flush();
 
     // Act
+    const rows = bob.store.get(atoms.betRows);
     const undone = bob.store.set(atoms.undoLast);
     bob.flush();
 
     // Assert
     expect(undone).not.toBeNull();
+    expect(rows).toMatchObject([{ mine: true, wordId: "d1" }]);
     expect(bob.store.get(atoms.canBet)).toBe(false);
     expect(bob.store.get(atoms.canUndo)).toBe(true);
     expect(bob.store.get(atoms.cardPile("d1")).total).toBe(0);
