@@ -3885,3 +3885,92 @@ html:active-view-transition-type(reveal, final)::view-transition-new(.stage):onl
     opacity: 1;
   }
 }
+
+.host-progress {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 4px 10px;
+  color: var(--gold-light);
+  background: var(--wood-dark);
+  font-size: 13px;
+  font-weight: 700;
+  border-bottom: 1px solid var(--gold-dark);
+}
+.host-progress .button {
+  width: auto;
+  min-height: 42px;
+  padding: 6px 14px;
+  font-size: 15px;
+  flex-shrink: 0;
+}
+.bet-summary {
+  align-items: center;
+  gap: 4px;
+  margin: 0 auto;
+  font-size: 12px;
+}
+.bet-summary strong {
+  display: block;
+  margin: 0;
+  font-size: 16px;
+}
+.bet-details {
+  background: transparent;
+  color: var(--gold-light);
+  border: 1px solid var(--gold-dark);
+  border-radius: var(--radius-m);
+  min-height: 44px;
+  padding: 0 10px;
+  font-weight: 800;
+}
+.bet-rows {
+  list-style: none;
+  padding: 0;
+}
+.bet-rows li {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr 70px;
+  align-items: center;
+  gap: 6px;
+  min-height: 52px;
+  border-bottom: 1px solid var(--gold-dark);
+  overflow-wrap: anywhere;
+}
+.bet-rows .button {
+  min-height: 44px;
+}
+.card[data-sung] .card-mine {
+  display: none;
+}
+.card-mine {
+  position: absolute;
+  top: -6px;
+  z-index: 2;
+  border-radius: var(--radius-pill);
+  padding: 0 4px;
+  background: var(--gold-light);
+  color: var(--ivory-ink);
+  border: 1px solid var(--gold-dark);
+  line-height: 11px;
+  font-size: clamp(9px, 14cqw, 11px);
+  font-weight: 900;
+  white-space: nowrap;
+}
+.tray .undo {
+  width: clamp(84px, 26vw, 128px);
+  font-size: 12px;
+  padding: 3px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+@media (width < 365px) {
+  .tray-row {
+    gap: 5px;
+  }
+  .chips {
+    gap: 4px;
+    --tray-chip: clamp(40px, 13vw, 46px);
+  }
+}

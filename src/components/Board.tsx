@@ -67,6 +67,9 @@ function BoardTray() {
   const timeUp = useAtomValue(atoms.timeUp);
   const singing = useAtomValue(atoms.singing);
   const hostMode = useAtomValue(atoms.hostMode);
+  const teamless = useAtomValue(atoms.teamless);
+  const undoableDemo = useAtomValue(atoms.lastChip);
+  if (hostMode && teamless && !singing && !undoableDemo) return null;
   return singing && hostMode ? <SingControls /> : <ChipTray undoable={canUndo && !timeUp} />;
 }
 

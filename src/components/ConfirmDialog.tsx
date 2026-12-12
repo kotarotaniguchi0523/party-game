@@ -1,3 +1,4 @@
+import { CONFIRM_QUESTION, NO_UNDO } from "../client/messages";
 import { useId } from "react";
 import type { JSX, ReactNode } from "react";
 import { useAtomValue, useSetAtom } from "jotai/react";
@@ -74,6 +75,7 @@ export function ConfirmAlert({ isOpen, title, description, confirm, onConfirm, o
 
 /** 大事な司会の操作の確認。押すと返事待ちになってダイアログが閉じる。 */
 export function ConfirmDialog(): JSX.Element {
+  const refund = useAtomValue(atoms.refundSummary);
   const action = useAtomValue(atoms.confirm);
   const cancel = useSetAtom(atoms.cancelAdmin);
   const admin = useSetAtom(atoms.admin);
@@ -82,13 +84,14 @@ export function ConfirmDialog(): JSX.Element {
   return (
     <ConfirmAlert
       isOpen={action !== null}
-      title={shown && atoms.CONFIRM_QUESTION[shown.kind]}
+      title={shown && CONFIRM_QUESTION[shown.kind]}
       description={
-        shown && atoms.NO_UNDO.has(shown.kind)
+        refund ||
+        (shown && NO_UNDO.has(shown.kind)
           ? "この操作は取り消せません。"
-          : "間違えた場合は、司会者モードの「元に戻す」から1つ前に戻せます。"
+          : "間違えた場合は、司会者モードの「元に戻す」から1つ前に戻せます。")
       }
-      confirm="はい"
+      confirm={refund ? "全員に返還してやり直す" : "はい"}
       onConfirm={() => {
         if (action) admin(action);
       }}

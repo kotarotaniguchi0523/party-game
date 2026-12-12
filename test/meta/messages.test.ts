@@ -66,7 +66,9 @@ describe("meta/message-shape", () => {
   it("検査の ID は「領域/名前」の形", () => {
     // Act
     const ids = SOURCES.flatMap((file) =>
-      [...read(file).matchAll(/(?:say\(\s*|\bid:\s*)"(?<id>[^"]*)"/gu)].map((match) => `${file}: ${match.groups?.id}`),
+      [...read(file).matchAll(/(?:say\(\s*|\bid:\s*)"(?<id>[^"]*)"/gu)].map(
+        (match) => `${file}: ${match.groups?.id ?? ""}`,
+      ),
     );
     const bad = ids.filter((line) => !/: [a-z]+\/[a-z0-9-]+$/u.test(line));
 

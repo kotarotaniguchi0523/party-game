@@ -69,21 +69,23 @@ const SERVER_IO =
   "サーバーとは *.functions.ts のサーバー関数でやり取りする（例: src/server/rooms.functions.ts の createRoom）";
 const STORAGE_IO = "端末に残す値は src/client の atom のファイルか src/client/pass.ts に置き、画面は atoms を読む";
 /** 画面の部品（src/components、src/routes）が直接使わない外の仕組み。 */
-export const DIRECT_IO = [
-  ["fetch", SERVER_IO],
-  ["XMLHttpRequest", SERVER_IO],
-  ["WebSocket", ROOM_IO],
-  ["EventSource", ROOM_IO],
-  ["localStorage", STORAGE_IO],
-  ["sessionStorage", STORAGE_IO],
-  ["matchMedia", "動きの設定は atoms.reducedMotion（src/client/device-atoms.ts）を読む"],
-].map(([name, instead]) => ({
+export const DIRECT_IO = (
+  [
+    ["fetch", SERVER_IO],
+    ["XMLHttpRequest", SERVER_IO],
+    ["WebSocket", ROOM_IO],
+    ["EventSource", ROOM_IO],
+    ["localStorage", STORAGE_IO],
+    ["sessionStorage", STORAGE_IO],
+    ["matchMedia", "動きの設定は atoms.reducedMotion（src/client/device-atoms.ts）を読む"],
+  ] satisfies [string, string][]
+).map(([name, instead]) => ({
   name,
   message: say(
     "ui/no-direct-io",
     `画面の部品で ${name} を直接使った`,
     "画面から外の仕組みを読むと、テストで差し替えられず、同じ値を部品ごとに読み直す",
-    instead ?? "",
+    instead,
   ),
 }));
 

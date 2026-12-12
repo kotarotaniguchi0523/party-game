@@ -3,6 +3,8 @@
  * （store.ts の createRoomStore で参加証ごとに作り、Room が RoomStore で配る）に置く。サーバーから届いたメッセージは `atoms.receive` に渡し、画面からの
  * 操作は `atoms.placeBet`、`atoms.undoLast`、`atoms.requestAdmin` などに渡す。
  */
+import { ADMIN_REJECTED, BET_REJECTED, betFailure, CONFIRM_QUESTION } from "./messages";
+import { personalTotals, refundText, rowsFor, undoTargetOf } from "./bet-details";
 import { atom } from "jotai/vanilla";
 import type { Atom, Getter, Setter } from "jotai/vanilla";
 import { atomWithDefault, atomWithReducer, RESET, selectAtom } from "jotai/vanilla/utils";
@@ -90,10 +92,10 @@ export const notice = atom<{ id: number; text: string } | null>(null);
 /** 却下されたチップを置こうとしたカード。カードを揺らすのに使う。 */
 const rejection = atom<{ id: number; wordId: string } | null>(null);
 /**
- * 却下されたか、つなぎ直しで届いていなかった自分のチップ。カードから手元へ飛ばして戻す。
+ * 取り消しが確定したか、却下されたか、つなぎ直しで届いていなかった自分のチップ。カードから手元へ飛ばして戻す。
  * 1回だけの知らせで、飛ばす側（session.ts）が受けたら空にする。局面が変わったときも空にする（もうカードの上にない）。
  */
-export const returned = atom<readonly PlaceOp[]>([]);
+export const returned = atom<readonly (PlaceOp | Bet)[]>([]);
 /** 開示の演出（コインと音）を出す曲。その曲の開示を初めて受けたときの、開示まで済んだ曲の数。 */
 const fanfareRound = atom<number | null>(null);
 /** 最終結果の演出を出す。最終結果に進んだのを受けたときに立て、最終結果の画面を離れたら下ろす。 */
@@ -491,12 +493,22 @@ export const myWin = atom((get): { coins: number; paid: number; tier: WinTier } 
   return { coins, paid: settled.payouts[teamId] ?? 0, tier: jackpot ? "jackpot" : tierOf(coins) };
 });
 
-/** 取り消しボタンで外すチップ。この端末が最後に置いた1枚。 */
+export const betRows = atom((get) =>
+  rowsFor(get(bets), { own: get(myId), team: get(myTeamId) }, get(undoing), get(pendingOps), get(board)),
+);
+const personal = atom((get) => personalTotals(get(betRows)));
+export const personalStake = atom((get) => get(personal).total);
+export const cardStake = atomFamily((wordId: string) => atom((get) => get(personal).words.get(wordId) ?? 0));
+export const refundSummary = atom((get) => (get(confirmShown)?.kind === "abort" ? refundText(get(bets)) : ""));
+
+/** 送信中は手前の確定済みチップを代わりに外さない。 */
 export const lastChip = atom((get): Bet | null => {
-  if (!get(table).open) return null;
+  if (!get(table).open || get(pendingOps).some((op) => op.kind === "place")) return null;
   const undo = get(undoing);
   return get(bets).findLast((bet) => bet.memberId === get(myId) && !undo.has(bet.opId)) ?? null;
 });
+/** 送信中のチップは押せない（`sending`）。 */
+export const undoTarget = atom((get) => undoTargetOf(get(board), get(pendingOps), get(lastChip)));
 
 /** 局面から出す画面を決める。 */
 export const screen = atom((get): Screen | null => {
@@ -529,24 +541,9 @@ const notify = atom(null, (_get, set, text: string) => set(notice, { id: nextSer
 export const serverNow = (offset: number): ReturnType<typeof serverTime> => serverTime(Date.now() + offset);
 
 /** 端末の時計で締切時刻を過ぎた。サーバーの締め切りが届く前でもタップを受け付けない（要件の例外12）。 */
-const pastDeadline = (get: Getter) => {
-  const at = get(deadline);
-  return typeof at === "number" && serverClock(get) >= at;
-};
+const pastDeadline = (get: Getter) => serverClock(get) >= (get(deadline) ?? Infinity);
 /** いまはタップ（チップを置く、外す）を受け付けない。賭けられないか、端末の時計で締切時刻を過ぎた。 */
 const tapsClosed = (get: Getter) => !get(canBet) || pastDeadline(get);
-
-const BET_REJECTED = {
-  insufficient: "コインが足りません",
-  closed: "受付は終わりました",
-  notYours: "他の人のチップは取り消せません",
-  invalid: "賭けられませんでした",
-} as const;
-const ADMIN_REJECTED = {
-  stale: "すでに次の状態に進んでいます",
-  invalid: "現在はその操作を行えません",
-  notHost: "司会者が交代しました",
-} as const;
 
 /** 局面を入れる。返事待ちと確認ダイアログ、演出、司会者モードを、届いた局面に合わせる。 */
 function receiveSnapshot(get: Getter, set: Setter, message: Extract<ServerMessage, { type: "room.snapshot" }>): void {
@@ -614,6 +611,11 @@ export const receive = atom(null, (get, set, message: Exclude<ServerMessage, { t
       break;
     case "bet.applied": {
       const view = get(snapshot);
+      const { op } = message;
+      if (op.kind === "undo" && get(pendingOps).some((each) => each.opId === op.opId)) {
+        const chip = get(bets).find((each) => each.opId === op.target);
+        if (chip) set(returned, (prev) => [...prev, chip]);
+      }
       if (view) set(snapshot, applyBet(view, message));
       settle(message.op.kind === "place" ? message.op.bet.opId : message.op.opId);
       break;
@@ -624,9 +626,13 @@ export const receive = atom(null, (get, set, message: Exclude<ServerMessage, { t
         set(rejection, { id: nextSerial(), wordId: op.wordId });
         set(returned, (prev) => [...prev, op]);
       }
+      if (op?.kind === "undo") {
+        const chip = get(bets).find((each) => each.opId === op.target);
+        if (chip) set(rejection, { id: nextSerial(), wordId: chip.wordId });
+      }
       settle(message.opId);
       // 本人あての返事は同じ参加証のすべての接続に届く。ほかのタブで送った操作の却下は、ここでは知らせない
-      if (op) set(notify, BET_REJECTED[message.reason]);
+      if (op) set(notify, betFailure(op.kind, message.reason));
       break;
     }
     case "admin.accepted":
@@ -661,14 +667,20 @@ export const placeBet = atom(null, (get, set, wordId: string) => {
   return { opId, amount };
 });
 
-/** この端末が最後に置いたチップを1枚外す。外したチップを返す（外せなければ null）。 */
-export const undoLast = atom(null, (get, set) => {
-  const target = get(lastChip);
-  if (target === null || !get(canUndo) || pastDeadline(get)) return null;
+export const undoChip = atom(null, (get, set, id: string) => {
+  if (!get(canUndo) || pastDeadline(get) || get(undoing).has(id)) return null;
+  const target = get(bets).find((bet) => bet.opId === id);
+  if (!target || target.memberId !== get(myId)) return null;
   const opId = crypto.randomUUID();
   set(pendingOps, { type: "sent", op: { kind: "undo", opId, target: target.opId } });
   get(outbox).post({ type: "bet.undo", opId, target: target.opId });
   return target;
+});
+
+export const undoLast = atom(null, (get, set, expectedId?: string) => {
+  const target = get(lastChip);
+  if (!target || (expectedId !== undefined && expectedId !== target.opId)) return null;
+  return set(undoChip, target.opId);
 });
 
 /**
@@ -709,18 +721,6 @@ export const admin = atom(null, (get, set, action: AdminAction) => {
   set(adminRequest, { type: "send", action, removing });
   get(outbox).post({ type: "admin", expectedVersion, action });
 });
-
-/** 確認ダイアログを挟む大事な操作と、そこで聞くこと。 */
-export const CONFIRM_QUESTION: Partial<Record<AdminAction["kind"], string>> = {
-  reveal: "答え合わせを行いますか？",
-  syncEnd: "自動同期を終了し、以降は手動で光らせますか？",
-  final: "最終結果へ進みますか？",
-  end: "ゲームを終了して、最終結果を出しますか？",
-  playAgain: "現在の結果をリセットして、同じメンバーでもう一度遊びますか？",
-  close: "ルームを閉じますか？",
-};
-/** 確認する操作のうち、司会者モードの「取り消し」で戻せないもの。 */
-export const NO_UNDO: ReadonlySet<AdminAction["kind"]> = new Set(["syncEnd", "playAgain", "close"]);
 
 /**
  * 大事な操作は確認ダイアログを挟み、ほかはそのまま送る。

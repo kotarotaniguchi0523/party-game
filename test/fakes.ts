@@ -405,9 +405,10 @@ class ListenerCount extends EventTarget {
     if (listener) this.#added.delete(this.#key(type, listener, options));
   }
   #key(type: string, listener: EventListenerOrEventListenerObject, options?: EventListenerOptions | boolean): string {
-    if (!this.#ids.has(listener)) this.#ids.set(listener, this.#ids.size);
+    const id = this.#ids.get(listener) ?? this.#ids.size;
+    this.#ids.set(listener, id);
     const capture = typeof options === "boolean" ? options : (options?.capture ?? false);
-    return `${type}:${this.#ids.get(listener)}:${capture}`;
+    return `${type}:${id}:${capture}`;
   }
 }
 

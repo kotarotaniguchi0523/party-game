@@ -121,6 +121,8 @@ export const lint: NonNullable<ViteUserConfig["lint"]> = {
     "typescript/no-confusing-void-expression": ["error", { ignoreArrowShorthand: true }],
     // 空文字や「ない」を偽として扱う短い条件は使う（nullable な文字列と真偽値）。数とオブジェクトの和の型など、ほかは比べて書く
     "typescript/strict-boolean-expressions": ["error", { allowNullableBoolean: true, allowNullableString: true }],
+    // テンプレート文字列に undefined と null を入れない（画面や読み上げに「undefined」と出る）。ないときに出すものを ?? で書く
+    "typescript/restrict-template-expressions": ["error", { allowNullish: false }],
     // public は付けない（書かなければ public）。private と protected は必ず書く
     "typescript/explicit-member-accessibility": ["error", { accessibility: "no-public" }],
     // 部品のファイルは部品の名前（PascalCase）、ほかは kebab-case。TanStack Router の経路のファイル（$code、__root）は決まりの名前

@@ -1,20 +1,30 @@
 import { useAtomValue, useSetAtom } from "jotai/react";
 import { useId } from "react";
 import type { JSX } from "react";
-import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
+import {
+  Button,
+  Dialog,
+  DialogTrigger,
+  Heading,
+  Modal,
+  ModalOverlay,
+  ToggleButton,
+  ToggleButtonGroup,
+} from "react-aria-components";
 import * as atoms from "../client/atoms";
-import { flyBack } from "../client/effects/flight";
+
 import { SoftButton, SpokenReason } from "./SoftButton";
 import { CHIPS } from "../shared/rules";
 import { formatCoins } from "./team";
 
-/** 画面の下（親指の届くところ）。チップの選択、取り消し、このラウンドのBET。 */
 export function ChipTray({ undoable }: { undoable: boolean }): JSX.Element {
   const selected = useAtomValue(atoms.selectedChip);
   const select = useSetAtom(atoms.selectedChip);
   const spendable = useAtomValue(atoms.spendable);
   const stake = useAtomValue(atoms.myStake);
   const lastChip = useAtomValue(atoms.lastChip);
+  const personal = useAtomValue(atoms.personalStake);
+  const target = useAtomValue(atoms.undoTarget);
   const undo = useSetAtom(atoms.undoLast);
   const teamless = useAtomValue(atoms.teamless);
   // チップの並びの説明（賭けられないわけか、手持ち）と、手持ちより大きくて使えないチップのわけ。読み上げにつなぐ
@@ -22,20 +32,23 @@ export function ChipTray({ undoable }: { undoable: boolean }): JSX.Element {
   const short = useId();
   return (
     <footer className="tray">
-      {/* チームのない人（司会だけ）には賭けた額も手持ちもないので、代わりに賭けられないわけを出す */}
       {teamless ? (
         <p className="tray-info" id={info}>
           チーム未所属のため賭けられません
         </p>
       ) : (
-        <p className="tray-info" id={info}>
+        <div className="tray-info bet-summary" id={info}>
+          <BetDetails undoable={undoable} />
           <span>
-            このラウンドのBET <strong>{formatCoins(stake)}</strong>
+            自分 <strong>{formatCoins(personal)}</strong>
           </span>
           <span>
-            手持ち <strong>{formatCoins(spendable)}</strong>
+            チームBET <strong>{formatCoins(stake)}</strong>
           </span>
-        </p>
+          <span>
+            共有残高<strong>{formatCoins(spendable)}</strong>
+          </span>
+        </div>
       )}
       <div className="tray-row">
         <ToggleButtonGroup
@@ -73,14 +86,65 @@ export function ChipTray({ undoable }: { undoable: boolean }): JSX.Element {
           isDisabled={!undoable}
           usable={lastChip !== null}
           onPress={() => {
-            // 締切を過ぎたなどで外せなかったときは、飛ばさない
-            const undone = undo();
-            if (undone) flyBack(undone);
+            if (lastChip) undo(lastChip.opId);
           }}
         >
-          取り消し
+          {target ? `${target.text} ${target.amount}枚${target.sending ? " 送信中…" : "を戻す"}` : "戻すチップなし"}
         </SoftButton>
       </div>
     </footer>
+  );
+}
+
+function BetDetails({ undoable }: { undoable: boolean }) {
+  const rows = useAtomValue(atoms.betRows);
+  const members = useAtomValue(atoms.members);
+  const undo = useSetAtom(atoms.undoChip);
+  return (
+    <DialogTrigger>
+      <Button className="bet-details">明細</Button>
+      <ModalOverlay className="sheet-overlay" isDismissable>
+        <Modal className="sheet">
+          <Dialog className="sheet-dialog" aria-label="チームのBET明細">
+            <div className="sheet-head">
+              <Heading slot="title">チームのBET明細</Heading>
+              <Button slot="close" className="button ghost small">
+                閉じる
+              </Button>
+            </div>
+            <p className="sheet-note">
+              {undoable ? "自分が置いたチップだけ、1枚ずつ戻せます。" : "現在はチップを戻せません。"}
+            </p>
+            {rows.length === 0 && <p>まだBETはありません</p>}
+            <ul className="bet-rows">
+              {rows.toReversed().map((row) => (
+                <li key={row.opId}>
+                  <span>{row.mine ? "自分" : members?.find((each) => each.id === row.memberId)?.nickname}</span>
+                  <strong>
+                    {row.text} {formatCoins(row.amount)}枚
+                  </strong>
+                  {row.status ? (
+                    <span role="status">{row.status}</span>
+                  ) : (
+                    row.mine &&
+                    undoable && (
+                      <Button
+                        className="button plain small"
+                        aria-label={`${row.text} ${row.amount}枚を戻す`}
+                        onPress={() => {
+                          undo(row.opId);
+                        }}
+                      >
+                        戻す
+                      </Button>
+                    )
+                  )}
+                </li>
+              ))}
+            </ul>
+          </Dialog>
+        </Modal>
+      </ModalOverlay>
+    </DialogTrigger>
   );
 }

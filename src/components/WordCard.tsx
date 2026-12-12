@@ -12,6 +12,14 @@ import { ChipPile } from "./ChipPile";
 import { heatOf } from "./heat";
 import { formatCoins, teamStyle } from "./team";
 
+function personalLabel(amount: number) {
+  return amount ? `、あなた ${amount}枚` : "";
+}
+
+function PersonalStake({ amount }: { amount: number }) {
+  return amount > 0 ? <span className="card-mine">自分 {formatCoins(amount)}</span> : null;
+}
+
 const SHAKE: Keyframe[] = [
   { transform: "translateX(0)" },
   { transform: "translateX(-6px)" },
@@ -40,6 +48,7 @@ type Props = {
  */
 export const WordCard = memo(function WordCard({ word, live }: Props) {
   const layout = useAtomValue(atoms.cardPile(word.id));
+  const stake = useAtomValue(atoms.cardStake(word.id));
   const shakeId = useAtomValue(atoms.cardRejection(word.id));
   // 開示のあと、当たりは何番目に点灯するか（外れは -1）。開示の前は undefined
   const opened = useAtomValue(atoms.cardOrder(word.id));
@@ -77,7 +86,7 @@ export const WordCard = memo(function WordCard({ word, live }: Props) {
       data-long={chars > 4 || undefined}
       style={style}
       isDisabled={glowTap === null ? !live : !glowTap}
-      aria-label={cardLabel(word, total, glow?.count ?? 0)}
+      aria-label={cardLabel(word, total, glow?.count ?? 0) + personalLabel(stake)}
       onPress={() => {
         // 司会者の手動発光（F27）
         if (glowTap !== null) {
@@ -91,6 +100,7 @@ export const WordCard = memo(function WordCard({ word, live }: Props) {
         if ("vibrate" in navigator) navigator.vibrate(10);
       }}
     >
+      <PersonalStake amount={stake} />
       <span className="card-word">{word.text}</span>
       <span className="card-odds">×{word.odds}</span>
       {/* チップは文字の下の帯に、左下と右下の角から積む（文字には重ねない） */}

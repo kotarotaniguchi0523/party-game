@@ -888,7 +888,7 @@ oracleProperty(
       const firstParts: number[] = [];
       for (const [i] of perColumn.entries()) firstParts.push(i === 0 ? 0 : firstParts[i - 1]! + perColumn[i - 1]!);
       const columnOrder = before.columns.map(
-        (column, i) => column.key === `${column.teamId}:${before.chips[firstParts[i]!]?.key}`,
+        (column, i) => column.key === `${column.teamId}:${before.chips[firstParts[i]!]?.key ?? "-"}`,
       );
       const teamOrder = leftToRight.map((column) => column.team);
       return (
