@@ -2175,6 +2175,20 @@ describe("残り時間", () => {
     },
   );
 
+  it("締め切ったか（timeUp）は、残りの秒が 0 になったときに変わる", () => {
+    // Arrange
+    const { ticker, alice } = timedTerminal();
+    watch(alice);
+
+    // Act
+    ticker.advance(19_999);
+    const before = alice.store.get(atoms.timeUp);
+    ticker.advance(1);
+
+    // Assert
+    expect([before, alice.store.get(atoms.timeUp)]).toEqual([false, true]);
+  });
+
   it("秒が変わったときだけ変わる", () => {
     // Arrange
     const { ticker, alice } = timedTerminal();

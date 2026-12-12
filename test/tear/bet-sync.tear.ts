@@ -53,6 +53,7 @@ type Act =
   | NetAct<Seat>
   | { op: "tap"; seat: Seat; wordId: string; amount: Chip }
   | { op: "undo"; seat: Seat }
+  | { op: "undoChip"; seat: Seat; index: number }
   | { op: "toggleHost"; seat: Seat }
   | { op: "takeover"; seat: Seat }
   | { op: "admin"; seat: Seat; action: AdminAction }
@@ -86,6 +87,10 @@ type Snap = {
       pending: number;
       spendable: number;
       myCoins: number;
+      personalStake: number;
+      ownStake: number;
+      rowStatuses: string[];
+      foreignReturns: string[];
     }
   >;
 };
@@ -110,6 +115,7 @@ const room = host<App, Act, null, Snap>({
       case "admin":
       case "tap":
       case "undo":
+      case "undoChip":
         break;
       default:
         await netAct(app, a);
@@ -134,6 +140,12 @@ const room = host<App, Act, null, Snap>({
       case "undo":
         store.set(atoms.undoLast);
         break;
+      case "undoChip": {
+        // 明細の「戻す」と同じく、まだ戻していない自分のチップから選ぶ（古い順の何枚目か）
+        const row = store.get(atoms.betRows).filter((each) => each.mine && each.status === "")[a.index];
+        if (row) store.set(atoms.undoChip, row.opId);
+        break;
+      }
     }
     return null;
   },
@@ -158,6 +170,20 @@ const room = host<App, Act, null, Snap>({
             pending: store.get(atoms.pendingOps).length,
             spendable: store.get(atoms.spendable),
             myCoins: store.get(atoms.myTeam)?.coins ?? 0,
+            personalStake: store.get(atoms.personalStake),
+            ownStake: (view?.bets ?? [])
+              .filter((bet) => bet.memberId === app.terminals[seat].pass.memberId)
+              .reduce((sum, bet) => sum + bet.amount, 0),
+            rowStatuses: store
+              .get(atoms.betRows)
+              .map((row) => row.status)
+              .filter((status) => status !== ""),
+            // 手元へ飛ばすチップのうち、ほかの人が置いたもの（自分の操作に対応するチップに限るはず）
+            foreignReturns: store
+              .get(atoms.returned)
+              .flatMap((chip) =>
+                "memberId" in chip && chip.memberId !== app.terminals[seat].pass.memberId ? [chip.opId] : [],
+              ),
           },
         ];
       }),
@@ -190,6 +216,7 @@ export const betSync = test<Act, { failing: boolean }, { room: typeof room }>({
         for (const amount of AMOUNTS) out.push(choice<Act>({ op: "tap", seat, wordId, amount }));
       }
       out.push(choice<Act>({ op: "undo", seat }, 2), choice<Act>({ op: "toggleHost", seat }));
+      for (const index of [0, 1, 2]) out.push(choice<Act>({ op: "undoChip", seat, index }, 2));
       // 代わるかを聞かれているときだけ、代わるボタンがある
       if (store.get(atoms.hostBusy)) out.push(choice<Act>({ op: "takeover", seat }, 2));
       for (const action of ADMIN_ACTIONS) out.push(choice<Act>({ op: "admin", seat, action }));
@@ -206,6 +233,7 @@ export const betSync = test<Act, { failing: boolean }, { room: typeof room }>({
     for (const seat of SEATS) {
       const t = snap.terminals[seat];
       assert(t.spendable >= 0, "spendable-not-negative", `${seat}: spendable ${t.spendable}`);
+      expect(t.foreignReturns, `returns-only-own-chips:${seat}`).toEqual([]);
       // 網が空いて、この端末がつながっているときだけ、ルームと同じに見えるはず
       if (snap.quiet && t.connection === "live") {
         expect(t.bets, `bets-match-server:${seat}`).toEqual(snap.server.bets);
@@ -216,6 +244,9 @@ export const betSync = test<Act, { failing: boolean }, { room: typeof room }>({
         expect(t.hostMode, `host-match-server:${seat}`).toEqual(snap.server.hostId === t.memberId);
         expect(t.hostSwitch, `host-switch-settled:${seat}`).toEqual(t.hostMode);
         expect(t.awaiting, `no-reply-awaited:${seat}`).toEqual(false);
+        // 明細の「自分」の合計は、ルームに残っている自分のチップの合計。送信中も返還中も残らない
+        expect(t.personalStake, `personal-stake-matches-server:${seat}`).toEqual(t.ownStake);
+        expect(t.rowStatuses, `rows-settled:${seat}`).toEqual([]);
       }
     }
   },
