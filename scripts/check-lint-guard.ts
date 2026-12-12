@@ -2,7 +2,7 @@
  * エージェントのコミットが lint の守りを変えていないかを見る。CI では流さず、Git のフックだけが流す:
  *   node scripts/check-lint-guard.ts commit <メッセージのファイル>（.vite-hooks/commit-msg）
  *   node scripts/check-lint-guard.ts push <比べる元>（.vite-hooks/pre-push）
- * - Claude と書いた Co-Authored-By のあるコミットが、lint/config-lock.json を変えたら落とす（初めて作るのは通す）
+ * - Claude と書いた Co-Authored-By のあるコミットが、lint/config-lock.json を緩めたら落とす（強めるだけなら通す）
  * - 同じコミットが lint/allowed-disables.ts に行を足したり変えたりしたら落とす（初めて作るのと、行を消すのは通す）
  * - lint の設定を鍵より強めていたら、鍵を作り直すよう知らせる（落とさない）
  */
@@ -42,14 +42,28 @@ function existedBefore(parent: string, file: string): boolean {
   }
 }
 
+function show(commit: string, file: string): string {
+  return execFileSync("git", ["show", commit === ":" ? `:${file}` : `${commit}:${file}`], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+}
+
+/** 鍵を緩めた所。読めなければ、鍵そのものを緩めたものとして挙げる。 */
+function lockLoosenings(parent: string, commit: string): string[] {
+  try {
+    const before = snapshot(JSON.parse(show(parent, LOCK)));
+    return loosenings(before, snapshot(JSON.parse(show(commit, LOCK)))).map((each) => each.key);
+  } catch {
+    return [LOCK];
+  }
+}
+
 /** あるコミットの lint/allowed-disables.ts の行（なければ空）。 */
 async function allowedAt(commit: string, dir: string): Promise<string[]> {
   let text: string;
   try {
-    text = execFileSync("git", ["show", commit === ":" ? `:${ALLOWED}` : `${commit}:${ALLOWED}`], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    });
+    text = show(commit, ALLOWED);
   } catch {
     return [];
   }
@@ -100,13 +114,14 @@ async function checkCommits(commits: readonly Commit[]): Promise<void> {
   );
   for (const [index, { commit, parent, changed }] of commits.entries()) {
     const short = commit === ":" ? "（いま作るもの）" : commit.slice(0, 12);
-    if (changed.includes(LOCK) && existedBefore(parent, LOCK)) {
+    const loose = changed.includes(LOCK) && existedBefore(parent, LOCK) ? lockLoosenings(parent, commit) : [];
+    if (loose.length > 0) {
       error(
         LOCK,
         say(
           "meta/lint-config-lock",
-          `エージェントのコミット ${short} が ${LOCK} を変えた`,
-          "鍵を変えれば lint の設定を黙って緩められる",
+          `エージェントのコミット ${short} が ${LOCK} を緩めた（${loose.join("、")}）`,
+          "鍵を緩めれば lint の設定を黙って緩められる",
           "コミットから鍵の変更を外す。設定を緩めずにコードを直す",
         ),
       );
@@ -134,7 +149,7 @@ function checkLockFresh(): void {
       "meta/lint-config-lock-stale",
       `lint の設定を鍵より強めた（${tightened.map((each) => each.key).join("、")}）`,
       "鍵が前の弱い設定のままだと、あとで強めた所を黙って戻せる",
-      "人が node scripts/lint-lock.ts を流して鍵を作り直す",
+      "pnpm lint-lock で鍵を作り直す",
     )}`,
   );
 }

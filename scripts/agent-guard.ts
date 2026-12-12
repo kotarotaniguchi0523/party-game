@@ -79,16 +79,6 @@ function scriptsRun(command: string): string[] {
   });
 }
 
-/** lint-lock（鍵を作り直すスクリプト）を流すか。読むだけ（cat scripts/lint-lock.ts など）は流さない。 */
-function runsLintLock(command: string): boolean {
-  if (scriptsRun(command).includes("lint-lock")) return true;
-  return segments(command).some((words) => {
-    const head = words.find((word) => !/^\w+=/u.test(word)) ?? "";
-    const runs = words.some((word) => ["node", "tsx", "bun", "deno"].includes(word)) || head.endsWith("lint-lock.ts");
-    return runs && words.some((word) => word.endsWith("lint-lock.ts"));
-  });
-}
-
 /** 値をとる `git commit` の長い旗（次の語はその値）。 */
 const COMMIT_VALUE_FLAGS = new Set([
   "--message",
@@ -253,12 +243,12 @@ function checkHooks(command: string): Verdict {
 }
 
 function checkGuardedFiles(command: string): Verdict {
-  if (runsLintLock(command) || writes(command, LOCK)) {
+  if (writes(command, LOCK)) {
     return say(
       "meta/lint-config-lock",
       `${LOCK} を書き換えようとした`,
       "鍵を変えれば lint の設定を黙って緩められる",
-      "lint の設定を緩めずに、コードを直して規則に合わせる",
+      "鍵は pnpm lint-lock で作り直す（設定が緩ければ作り直さない）",
     );
   }
   if (writes(command, ALLOWED)) {
@@ -348,7 +338,7 @@ export function checkEdit(file: string, before: string, after: string): Verdict 
       "meta/lint-config-lock",
       `${LOCK} を編集しようとした`,
       "鍵を変えれば lint の設定を黙って緩められる",
-      "lint の設定を緩めずに、コードを直して規則に合わせる",
+      "鍵は pnpm lint-lock で作り直す（設定が緩ければ作り直さない）",
     );
   }
   if (file === ALLOWED) {
