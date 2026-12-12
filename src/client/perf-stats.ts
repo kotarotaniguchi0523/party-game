@@ -79,7 +79,8 @@ export function createFrameLog(start: number): FrameLog {
 /** 演出1つの行: 名前、平均 fps、1% low、いちばん長いコマ、落ちたコマ、粒の数（減らしたら「最初→残り」）、描き方。 */
 export function runLine(name: string, detail: Detail, intervals: readonly number[]): string {
   const stats = statsOf(intervals);
-  const particles = detail.particles === detail.kept ? `${detail.particles}` : `${detail.particles}→${detail.kept}`;
+  const first = detail.particles ?? "-";
+  const particles = detail.particles === detail.kept ? `${first}` : `${first}→${detail.kept ?? "-"}`;
   return [
     name,
     fixed(stats.fps),

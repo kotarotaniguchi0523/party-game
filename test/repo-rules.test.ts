@@ -130,7 +130,7 @@ describe("依存", () => {
       setting === undefined || Number(setting) >= 1440,
       explain({
         id: "deps/release-age",
-        what: `pnpm-workspace.yaml の minimumReleaseAge が ${setting} 分`,
+        what: `pnpm-workspace.yaml の minimumReleaseAge が ${setting ?? "なし"} 分`,
         why: "公開から1日以内の版は乗っ取られていることがある",
         instead: "1440 以上に戻す。待ちが明けていない版が要るなら人に確かめる",
       }),
@@ -359,7 +359,7 @@ describe("道具の版", () => {
       local !== undefined && image === local,
       explain({
         id: "tools/versions",
-        what: `jactionlint の版が mise.toml（${local}）と CI のイメージ（${image}）で違う`,
+        what: `jactionlint の版が mise.toml（${local ?? "なし"}）と CI のイメージ（${image ?? "なし"}）で違う`,
         why: "手元と CI で検査の結果がずれる",
         instead: "mise.toml と .github/workflows/ci.yml のイメージの版をそろえる",
       }),
@@ -396,7 +396,7 @@ describe("道具の版", () => {
       images.filter((version) => version !== wanted),
       explain({
         id: "tools/versions",
-        what: `CI の Playwright のイメージの版が @playwright/test（${wanted}）と違う`,
+        what: `CI の Playwright のイメージの版が @playwright/test（${wanted ?? "なし"}）と違う`,
         why: "ブラウザの版がずれると、見た目の基準の画像と合わない",
         instead: "package.json の @playwright/test と、.github/workflows/ci.yml のイメージの版をそろえる",
       }),
@@ -411,7 +411,7 @@ describe("src の決まり", () => {
     // Act
     const imports = [...sources, ...listFiles("test")].flatMap((file) =>
       [...read(file).matchAll(/^import (?!type )(?<what>.+?) from "[^"]*\/(?:[a-z]+-)*atoms";/gmu)].map(
-        (match) => `${file}: ${match.groups?.what}`,
+        (match) => `${file}: ${match.groups?.what ?? ""}`,
       ),
     );
 
@@ -456,7 +456,7 @@ describe("src の決まり", () => {
     // Act
     const calls = sources.flatMap((file) =>
       [...read(file).matchAll(/createServerFn\((?<options>[^)]*)\)/gu)].map(
-        (match) => `${file}: ${match.groups?.options}`,
+        (match) => `${file}: ${match.groups?.options ?? ""}`,
       ),
     );
 
@@ -515,7 +515,7 @@ describe("テストの書き方", () => {
     // Act
     const statics = oracles.flatMap((file) =>
       [...read(file).matchAll(/^import (?!type )[^;]+? from "(?<from>\.\.\/\.\.\/src\/[^"]+)";/gmu)].map(
-        (match) => `${file}: ${match.groups?.from}`,
+        (match) => `${file}: ${match.groups?.from ?? ""}`,
       ),
     );
 

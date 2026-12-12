@@ -1106,7 +1106,7 @@ oracleProperty(
             "司会者は1人",
             hostId === null || (Number.isInteger(hostId) && hostId >= 0 && hostId < members.length),
             true,
-            `${where}: 司会者 ${hostId} がメンバーにいない`,
+            `${where}: 司会者 ${hostId ?? "なし"} がメンバーにいない`,
           ) ??
           (action.t === "admin" && obs.out.some((message) => message.type === "admin.accepted")
             ? differs("step", "司会者は1人", action.member, host, `${where}: 司会者でない人の操作を受け付けた`)

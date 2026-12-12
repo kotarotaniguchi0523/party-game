@@ -2045,14 +2045,20 @@ describe("保存と復元", () => {
       name: "ルームの機械の版が違う",
       broken: (saved) => ({
         ...saved,
-        room: { ...saved.room, machine: { ...saved.room.machine, version: `${saved.room.machine?.version}-old` } },
+        room: {
+          ...saved.room,
+          machine: { ...saved.room.machine, version: `${saved.room.machine?.version ?? ""}-old` },
+        },
       }),
     },
     {
       name: "デモの機械の版が違う",
       broken: (saved) => ({
         ...saved,
-        demo: { ...saved.demo!, machine: { ...saved.demo!.machine, version: `${saved.demo!.machine?.version}-old` } },
+        demo: {
+          ...saved.demo!,
+          machine: { ...saved.demo!.machine, version: `${saved.demo!.machine?.version ?? ""}-old` },
+        },
       }),
     },
     // 版を入れる前の形（局面と context だけ）

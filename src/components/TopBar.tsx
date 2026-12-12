@@ -31,7 +31,7 @@ export function TopBar(): JSX.Element {
   const phase = useAtomValue(atoms.phase)!;
   const stage = useAtomValue(atoms.stage)!;
   const round = useAtomValue(atoms.round);
-  const songCount = useAtomValue(atoms.songCount);
+  const songCount = useAtomValue(atoms.songCount)!;
   const hostMode = useAtomValue(atoms.hostMode);
   const demo = isDemoStage(stage);
   return (

@@ -550,7 +550,7 @@ oracleProperty(
           "数",
           chips.filter((chip) => chip.denom !== denom).map((chip) => chip.key),
           [],
-          `チップの額面が ${denom} でない`,
+          `チップの額面が ${denom ?? "なし"} でない`,
         ) ??
         differs("hoard", "揺らぎの幅", [...pillarOut, ...tiltedOut, ...coinOut, ...chipOut], []) ??
         pass

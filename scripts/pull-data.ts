@@ -20,7 +20,7 @@ const cf = (...args: string[]) => {
   if (run.error) throw run.error;
   if (run.status !== 0) {
     process.stderr.write(run.stderr);
-    throw new Error(`cf kv keys ${args[0]} が失敗しました`);
+    throw new Error(`cf kv keys ${args.join(" ")} が失敗しました`);
   }
   return { stdout: run.stdout, stderr: run.stderr.toString() };
 };

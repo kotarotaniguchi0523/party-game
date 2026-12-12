@@ -164,6 +164,17 @@ describe("計測の数え方", () => {
     });
 
     it.for([
+      { detail: { renderer: "webgl" }, particles: "-" },
+      { detail: { particles: 130, renderer: "webgl" }, particles: "130→-" },
+    ])("粒の数を知らないところは「-」: $particles", ({ detail, particles }) => {
+      // Act
+      const line = runLine("flight", detail, [50]);
+
+      // Assert
+      expect(line).toBe(`flight | 20.0 | 20.0 | 50.0 | 2 | ${particles} | webgl`);
+    });
+
+    it.for([
       ["webgl", "webgpu", "webgpu"],
       ["webgl", "dom", "webgl"],
       ["webgl", undefined, "webgl"],
