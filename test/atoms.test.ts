@@ -476,6 +476,39 @@ describe("チップを外す", () => {
     expect(alice.store.get(atoms.returned)).toMatchObject([{ opId: "a:2", wordId: "a-tears", amount: 50 }]);
   });
 
+  it("データセットが届く前は、取り消すチップと明細をワードの ID で示す", () => {
+    // Arrange
+    const { alice } = withChips();
+    const shown = {
+      target: alice.store.get(atoms.undoTarget),
+      rows: alice.store.get(atoms.betRows).map((row) => row.text),
+    };
+
+    // Act
+    alice.store.set(atoms.data, []);
+
+    // Assert
+    expect(shown).toEqual({
+      target: { text: "涙", amount: 50, sending: false },
+      rows: ["夏", "涙"],
+    });
+    expect(alice.store.get(atoms.undoTarget)).toEqual({ text: "a-tears", amount: 50, sending: false });
+    expect(alice.store.get(atoms.betRows).map((row) => row.text)).toEqual(["a-summer", "a-tears"]);
+  });
+
+  it("送信中のチップがあれば、取り消しボタンはそのチップを送信中として示す", () => {
+    // Arrange
+    const { alice } = withChips();
+
+    // Act
+    alice.store.set(atoms.selectedChip, 100);
+    alice.store.set(atoms.placeBet, "a-summer");
+
+    // Assert
+    expect(alice.store.get(atoms.undoTarget)).toEqual({ text: "夏", amount: 100, sending: true });
+    expect(alice.store.get(atoms.lastChip)).toBeNull();
+  });
+
   it("最新のチップの取り消しが断られたら、そのカードだけを揺らす", () => {
     // Arrange
     const { alice } = withChips();

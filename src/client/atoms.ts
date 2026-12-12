@@ -4,7 +4,7 @@
  * 操作は `atoms.placeBet`、`atoms.undoLast`、`atoms.requestAdmin` などに渡す。
  */
 import { ADMIN_REJECTED, BET_REJECTED, betFailure, CONFIRM_QUESTION } from "./messages";
-import { personalTotals, refundText, rowsFor } from "./bet-details";
+import { personalTotals, refundText, rowsFor, undoTargetOf } from "./bet-details";
 import { atom } from "jotai/vanilla";
 import type { Atom, Getter, Setter } from "jotai/vanilla";
 import { atomWithDefault, atomWithReducer, RESET, selectAtom } from "jotai/vanilla/utils";
@@ -493,19 +493,22 @@ export const myWin = atom((get): { coins: number; paid: number; tier: WinTier } 
   return { coins, paid: settled.payouts[teamId] ?? 0, tier: jackpot ? "jackpot" : tierOf(coins) };
 });
 
-export const betRows = atom((get) => rowsFor(get(bets), get(myId), get(myTeamId), get(undoing), get(pendingOps)));
+export const betRows = atom((get) =>
+  rowsFor(get(bets), { own: get(myId), team: get(myTeamId) }, get(undoing), get(pendingOps), get(board)),
+);
 const personal = atom((get) => personalTotals(get(betRows)));
 export const personalStake = atom((get) => get(personal).total);
 export const cardStake = atomFamily((wordId: string) => atom((get) => get(personal).words.get(wordId) ?? 0));
 export const refundSummary = atom((get) => (get(confirmShown)?.kind === "abort" ? refundText(get(bets)) : ""));
 
-export const placingChip = atom((get) => get(pendingOps).findLast((op) => op.kind === "place"));
 /** 送信中は手前の確定済みチップを代わりに外さない。 */
 export const lastChip = atom((get): Bet | null => {
-  if (!get(table).open || get(placingChip)) return null;
+  if (!get(table).open || get(pendingOps).some((op) => op.kind === "place")) return null;
   const undo = get(undoing);
   return get(bets).findLast((bet) => bet.memberId === get(myId) && !undo.has(bet.opId)) ?? null;
 });
+/** 送信中のチップは押せない（`sending`）。 */
+export const undoTarget = atom((get) => undoTargetOf(get(board), get(pendingOps), get(lastChip)));
 
 /** 局面から出す画面を決める。 */
 export const screen = atom((get): Screen | null => {

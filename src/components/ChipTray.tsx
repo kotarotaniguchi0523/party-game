@@ -24,10 +24,7 @@ export function ChipTray({ undoable }: { undoable: boolean }): JSX.Element {
   const stake = useAtomValue(atoms.myStake);
   const lastChip = useAtomValue(atoms.lastChip);
   const personal = useAtomValue(atoms.personalStake);
-  const board = useAtomValue(atoms.board);
-  const sending = useAtomValue(atoms.placingChip);
-  const target = sending ?? lastChip;
-  const word = board.find((each) => each.id === target?.wordId);
+  const target = useAtomValue(atoms.undoTarget);
   const undo = useSetAtom(atoms.undoLast);
   const teamless = useAtomValue(atoms.teamless);
   // チップの並びの説明（賭けられないわけか、手持ち）と、手持ちより大きくて使えないチップのわけ。読み上げにつなぐ
@@ -92,7 +89,7 @@ export function ChipTray({ undoable }: { undoable: boolean }): JSX.Element {
             if (lastChip) undo(lastChip.opId);
           }}
         >
-          {target ? `${word?.text} ${target.amount}枚${sending ? " 送信中…" : "を戻す"}` : "戻すチップなし"}
+          {target ? `${target.text} ${target.amount}枚${target.sending ? " 送信中…" : "を戻す"}` : "戻すチップなし"}
         </SoftButton>
       </div>
     </footer>
@@ -102,7 +99,6 @@ export function ChipTray({ undoable }: { undoable: boolean }): JSX.Element {
 function BetDetails({ undoable }: { undoable: boolean }) {
   const rows = useAtomValue(atoms.betRows);
   const members = useAtomValue(atoms.members);
-  const words = useAtomValue(atoms.board);
   const undo = useSetAtom(atoms.undoChip);
   return (
     <DialogTrigger>
@@ -121,33 +117,30 @@ function BetDetails({ undoable }: { undoable: boolean }) {
             </p>
             {rows.length === 0 && <p>まだBETはありません</p>}
             <ul className="bet-rows">
-              {rows.toReversed().map((row) => {
-                const word = words.find((each) => each.id === row.wordId)?.text;
-                return (
-                  <li key={row.opId}>
-                    <span>{row.mine ? "自分" : members?.find((each) => each.id === row.memberId)?.nickname}</span>
-                    <strong>
-                      {word} {formatCoins(row.amount)}枚
-                    </strong>
-                    {row.status ? (
-                      <span role="status">{row.status}</span>
-                    ) : (
-                      row.mine &&
-                      undoable && (
-                        <Button
-                          className="button plain small"
-                          aria-label={`${word} ${row.amount}枚を戻す`}
-                          onPress={() => {
-                            undo(row.opId);
-                          }}
-                        >
-                          戻す
-                        </Button>
-                      )
-                    )}
-                  </li>
-                );
-              })}
+              {rows.toReversed().map((row) => (
+                <li key={row.opId}>
+                  <span>{row.mine ? "自分" : members?.find((each) => each.id === row.memberId)?.nickname}</span>
+                  <strong>
+                    {row.text} {formatCoins(row.amount)}枚
+                  </strong>
+                  {row.status ? (
+                    <span role="status">{row.status}</span>
+                  ) : (
+                    row.mine &&
+                    undoable && (
+                      <Button
+                        className="button plain small"
+                        aria-label={`${row.text} ${row.amount}枚を戻す`}
+                        onPress={() => {
+                          undo(row.opId);
+                        }}
+                      >
+                        戻す
+                      </Button>
+                    )
+                  )}
+                </li>
+              ))}
             </ul>
           </Dialog>
         </Modal>
