@@ -1642,6 +1642,12 @@
       }
     ],
     "typescript/prefer-readonly-parameter-types": "off",
+    "typescript/restrict-template-expressions": [
+      "error",
+      {
+        "allowNullish": false
+      }
+    ],
     "typescript/strict-boolean-expressions": [
       "error",
       {
