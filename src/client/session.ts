@@ -73,7 +73,7 @@ export function openRoom(pass: Pass, store: Store): () => void {
     if (socket.readyState === WebSocket.OPEN && document.visibilityState === "visible") link.beat();
   }, PING_MS);
 
-  // 却下されたチップと、つなぎ直しで届いていなかったチップは、カードから手元へ飛ばして戻す。
+  // 取り消しが確定したチップ、却下されたチップと、つなぎ直しで届いていなかったチップは、カードから手元へ飛ばして戻す。
   // 1回だけの知らせなので、受けたらすぐ空にする（局面がまた届いても繰り返さない）。飛ばすのは、カードの山から
   // そのチップを外して描いたあとのコマ（外したあとの山の、次のチップの場所から飛ばす）
   let returning = 0;

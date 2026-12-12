@@ -101,6 +101,7 @@ export const stageOf = (view: RoomView): Stage => view.demo?.phase ?? view.phase
 
 /** みんなが盤面や結果を見る局面。進んだら司会者のシートを閉じる（司会者も賭けて、結果を見られるように）。 */
 const WATCH: ReadonlySet<Stage> = new Set([
+  "titleShown",
   "betting",
   "revealed",
   "finished",

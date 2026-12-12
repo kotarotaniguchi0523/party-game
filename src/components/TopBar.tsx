@@ -6,7 +6,7 @@ import * as atoms from "../client/atoms";
 import { isDemoStage } from "../shared/protocol";
 import type { Phase, Stage } from "../shared/protocol";
 import { ConfirmAlert } from "./ConfirmDialog";
-import { HostSheet } from "./HostSheet";
+import { HostProgress, HostSheet } from "./HostSheet";
 import { useOfflineReason } from "../client/hooks";
 import { OfflineReason } from "./SoftButton";
 import { formatCoins, teamStyle } from "./team";
@@ -35,21 +35,24 @@ export function TopBar(): JSX.Element {
   const hostMode = useAtomValue(atoms.hostMode);
   const demo = isDemoStage(stage);
   return (
-    <header className="topbar">
-      <div className="topbar-row">
-        <div className="room-meta">
-          <span>部屋 {code}</span>
-          <span>{phase === "lobby" ? "ロビー" : `ラウンド ${round}/${songCount}`}</span>
+    <>
+      <header className="topbar">
+        <div className="topbar-row">
+          <div className="room-meta">
+            <span>部屋 {code}</span>
+            <span>{phase === "lobby" ? "ロビー" : `ラウンド ${round}/${songCount}`}</span>
+          </div>
+          <div className="topbar-center">
+            <StageStatus stage={stage} />
+          </div>
+          {hostMode && <HostSheet />}
+          <Menu />
         </div>
-        <div className="topbar-center">
-          <StageStatus stage={stage} />
-        </div>
-        {hostMode && <HostSheet />}
-        <Menu />
-      </div>
-      {/* ロビーでは本番の残高を出さない（コインは開始のときに配り直す）。ロビーのデモでは練習のコインを出す */}
-      {stage !== "lobby" && <Standings demo={demo} />}
-    </header>
+        {/* ロビーでは本番の残高を出さない（コインは開始のときに配り直す）。ロビーのデモでは練習のコインを出す */}
+        {stage !== "lobby" && <Standings demo={demo} />}
+      </header>
+      {hostMode && <HostProgress />}
+    </>
   );
 }
 

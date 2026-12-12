@@ -1,3 +1,4 @@
+import { CONFIRM_QUESTION, NO_UNDO } from "../src/client/messages";
 /**
  * 端末の状態（atoms）。本物の RoomCore で局面を作り、偽の WebSocket（FakeNetwork）で本物の store につなぐ。
  * 確かめるのは画面が読むもの（盤面、カードのチップ、残高、知らせ、確認ダイアログ、演出の印）と、ルームへ送ったメッセージだけ。
@@ -407,6 +408,88 @@ describe("チップを外す", () => {
     return terminal;
   }
 
+  it("明細から自分の古い1枚を選び、本人の端末でだけ成功時に戻す", () => {
+    // Arrange
+    const { alice, network, room } = withChips();
+    const bob = network.connect(room.bob);
+
+    // Act
+    alice.store.set(atoms.undoChip, "a:1");
+    const repeat = alice.store.set(atoms.undoChip, "a:1");
+    const foreign = alice.store.set(atoms.undoChip, "b:1");
+    const stale = alice.store.set(atoms.undoLast, "a:1");
+    const pending = alice.store.get(atoms.betRows);
+    const early = alice.store.get(atoms.returned);
+    alice.flush();
+
+    // Assert
+    expect([repeat, foreign, stale]).toEqual([null, null, null]);
+    expect(pending.find((row) => row.opId === "a:1")?.status).toBe("返還中");
+    expect(early).toEqual([]);
+    expect(alice.store.get(atoms.returned)).toMatchObject([{ opId: "a:1", amount: 10 }]);
+    expect(bob.store.get(atoms.returned)).toEqual([]);
+    expect(alice.store.get(atoms.personalStake)).toBe(50);
+    expect(alice.store.get(atoms.cardStake("a-summer"))).toBe(0);
+  });
+
+  it("明細は他チームを含めず、同じチームのチップを自分の金額に足さない", () => {
+    // Arrange
+    const room = lobbyRoom();
+    const carol = joinAs(room.core, "キャロル", "t1");
+    room.go({ kind: "startGame" });
+    room.go({ kind: "changeArtist", artistId: "artist-a" });
+    room.go({ kind: "showTitle", songId: "a1" });
+    room.go({ kind: "betStart" });
+    const network = new FakeNetwork(room);
+    const { store } = network.connect(room.alice);
+
+    // Act
+    network.send(carol, place("c:1", "a-tears", 100));
+    network.send(room.bob, place("b:1", "a-tears", 500));
+    network.send(room.alice, place("a:1", "a-tears", 50));
+
+    // Assert
+    expect(store.get(atoms.betRows)).toMatchObject([
+      { opId: "c:1", mine: false, status: "" },
+      { opId: "a:1", mine: true, status: "" },
+    ]);
+    expect(store.get(atoms.myStake)).toBe(150);
+    expect(store.get(atoms.cardStake("a-tears"))).toBe(50);
+    expect(store.get(atoms.personalStake)).toBe(50);
+    expect(store.get(atoms.refundSummary)).toBe("");
+    expect(store.set(atoms.undoChip, "c:1")).toBeNull();
+  });
+
+  it("未確定のチップが見えているとき、前のチップに取り消しを送らない", () => {
+    // Arrange
+    const { alice } = withChips();
+    alice.store.set(atoms.placeBet, "a-summer");
+
+    // Act
+    const target = alice.store.set(atoms.undoLast);
+    const rows = alice.store.get(atoms.betRows);
+
+    // Assert
+    expect(target).toBeNull();
+    expect(rows.map((row) => row.status)).toEqual(["", "", "送信中"]);
+    expect(alice.store.get(atoms.personalStake)).toBe(70);
+    expect(alice.store.get(atoms.cardStake("a-summer"))).toBe(20);
+    expect(alice.sent).toHaveLength(1);
+  });
+
+  it("全額返還は確認するまで送らない", () => {
+    // Arrange
+    const { alice } = withChips();
+
+    // Act
+    alice.store.set(atoms.requestAdmin, { kind: "abort" });
+
+    // Assert
+    expect(alice.sent).toEqual([]);
+    expect(alice.store.get(atoms.confirm)).toEqual({ kind: "abort" });
+    expect(alice.store.get(atoms.refundSummary)).toContain("2チーム・2人の合計70枚");
+  });
+
   it("取り消しは自分の最後の1枚で、返事が来るまで取り消し中として見せ、外したチップを返す", () => {
     // Arrange
     const { alice } = withChips();
@@ -558,7 +641,7 @@ describe("チップを外す", () => {
     alice.flush();
 
     // Assert
-    expect(alice.store.get(atoms.notice)?.text).toBe("賭けられませんでした");
+    expect(alice.store.get(atoms.notice)?.text).toBe("このチップはもう戻せません");
   });
 
   it("ほかの人のチップを外せないと断られたら、そう知らせる", () => {
@@ -574,6 +657,9 @@ describe("チップを外す", () => {
 
     // Assert
     expect(alice.store.get(atoms.notice)?.text).toBe("他の人のチップは取り消せません");
+    expect(alice.store.get(atoms.cardRejection("a-summer"))).not.toBeNull();
+    expect(alice.store.get(atoms.returned)).toEqual([]);
+    expect(alice.store.get(atoms.lastChip)?.opId).toBe("a:1");
   });
 
   it("受付中でなければ外せない", () => {
@@ -1114,16 +1200,16 @@ describe("司会者の操作", () => {
 
     // Assert
     expect(alice.store.get(atoms.confirm)).toEqual(action);
-    expect(atoms.CONFIRM_QUESTION[action.kind]).toMatch(/？$/u);
+    expect(CONFIRM_QUESTION[action.kind]).toMatch(/？$/u);
     expect(alice.sent).toEqual([]);
   });
 
-  it("確認する操作のうち、取り消しで戻せないのは、同期を終了ともう一度遊ぶと閉じるだけ", () => {
+  it("確認する操作のうち、取り消しで戻せないのは、中断、同期終了、もう一度遊ぶ、閉じる", () => {
     // Act
-    const noUndo = Object.keys(atoms.CONFIRM_QUESTION).filter((kind) => atoms.NO_UNDO.has(kind as AdminAction["kind"]));
+    const noUndo = Object.keys(CONFIRM_QUESTION).filter((kind) => NO_UNDO.has(kind as AdminAction["kind"]));
 
     // Assert
-    expect(noUndo).toEqual(["syncEnd", "playAgain", "close"]);
+    expect(noUndo).toEqual(["abort", "syncEnd", "playAgain", "close"]);
   });
 
   it("確かめて送るときは版番号を付け、ダイアログを閉じて返事を待つ", () => {
@@ -1161,7 +1247,7 @@ describe("司会者の操作", () => {
   it("返事を待っているあいだにやめる操作をしても、返事を待つのはやめない", () => {
     // Arrange
     const { alice } = lockedTerminal();
-    alice.store.set(atoms.requestAdmin, { kind: "abort" });
+    alice.store.set(atoms.admin, { kind: "abort" });
 
     // Act
     alice.store.set(atoms.cancelAdmin);
@@ -1203,7 +1289,7 @@ describe("司会者の操作", () => {
   it("受け付けた返事が届いたら、返事待ちを終える", () => {
     // Arrange
     const { alice } = lockedTerminal();
-    alice.store.set(atoms.requestAdmin, { kind: "abort" });
+    alice.store.set(atoms.admin, { kind: "abort" });
 
     // Act
     alice.flush();
@@ -1217,7 +1303,7 @@ describe("司会者の操作", () => {
   it("ほかの人の操作で局面が届いても、それは返事ではない", () => {
     // Arrange
     const { room, network, alice } = lockedTerminal();
-    alice.store.set(atoms.requestAdmin, { kind: "abort" });
+    alice.store.set(atoms.admin, { kind: "abort" });
 
     // Act: ボブが司会者を代わって進めた
     network.send(room.bob, { type: "host.claim", takeover: true });
@@ -1234,7 +1320,7 @@ describe("司会者の操作", () => {
   function overtaken() {
     const terminal = lockedTerminal();
     const { network, room } = terminal;
-    terminal.alice.store.set(atoms.requestAdmin, { kind: "abort" });
+    terminal.alice.store.set(atoms.admin, { kind: "abort" });
     network.send(room.bob, { type: "host.claim", takeover: true });
     network.go(room.bob, { kind: "reveal" });
     network.send(room.alice, { type: "host.claim", takeover: true });
@@ -1272,7 +1358,7 @@ describe("司会者の操作", () => {
   it("つなぎ直したら返事は届かないので、つないだ直後の局面で待つのをやめる", () => {
     // Arrange
     const { alice } = lockedTerminal();
-    alice.store.set(atoms.requestAdmin, { kind: "abort" });
+    alice.store.set(atoms.admin, { kind: "abort" });
     alice.drop();
 
     // Act
