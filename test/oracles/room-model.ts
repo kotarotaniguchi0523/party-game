@@ -210,6 +210,7 @@ export type ViewProjection = {
   songId: string | null;
   played: number;
   playedSongIds: string[];
+  playedSongs: { artistId: string; songId: string }[];
   deadline: number | null;
   bets: Bet[];
   answers: string[] | null;
@@ -800,6 +801,7 @@ function project(model: State): ViewProjection {
     songId: model.songId,
     played: model.rounds.length,
     playedSongIds: model.rounds.filter((r) => r.artistId === model.artistId).map((r) => r.songId),
+    playedSongs: model.rounds.map((r) => ({ artistId: r.artistId, songId: r.songId })),
     deadline: model.deadline,
     bets: model.bets,
     answers,
@@ -1329,6 +1331,7 @@ export class Room {
       songId: v.songId,
       played: v.played,
       playedSongIds: v.playedSongIds,
+      playedSongs: v.playedSongs,
       deadline: v.deadline,
       bets: v.bets.map((b) => this.bet(b)),
       answers: v.answers,

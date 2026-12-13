@@ -62,14 +62,13 @@ test("ルームを作り、2人が部屋番号で参加して、1曲を賭けて
     await expect(host.room.roundResult(1)).toBeVisible();
   });
 
-  await test.step("司会者が歌手を変えて次の曲を出すと、はなこに2曲目の盤面が出る", async () => {
-    // Arrange: 歌手ごとの曲は1曲（全3ゲーム・3曲で、各ゲームが別の歌手）なので、流し終えた歌手から次の歌手に変える。
-    // 歌手を変えると、曲を待つ局面に戻る
-    await host.host.pickArtist(1);
-    await hanako.room.waiting.waitFor();
+  await test.step("司会者が結果の画面から別の歌手の曲を選ぶと、はなこに2曲目の盤面が出る", async () => {
+    // Arrange: 歌手ごとの曲は1曲（全3ゲーム・3曲で、各ゲームが別の歌手）。曲の一覧では、流した曲は選べなくなっている
+    await host.host.open();
+    await expect(host.host.songs.getByRole("radio").first()).toBeDisabled();
 
-    // Act
-    await host.host.playNextSong("盤面を出す");
+    // Act: まだ流していない最初の曲（次の歌手の曲）を選ぶ。歌手の切り替えと曲名の表示が続けて送られる
+    await host.host.playSong();
 
     // Assert
     await expect(hanako.room.round("ラウンド 2/5")).toBeVisible();
@@ -82,7 +81,7 @@ test("ルームを作り、2人が部屋番号で参加して、1曲を賭けて
     await hanako.room.waiting.waitFor();
 
     // Act
-    await host.host.pressAndConfirm("終了");
+    await host.host.pressAndConfirm("ゲームを終了");
 
     // Assert
     await expect(hanako.room.winnerCoins).toBeVisible();

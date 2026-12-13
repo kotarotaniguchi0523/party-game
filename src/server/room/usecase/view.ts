@@ -42,6 +42,7 @@ export function viewOf(state: RoomState, datasets: readonly Dataset[]): RoomView
     songId: context.songId,
     played: context.rounds.length,
     playedSongIds: context.rounds.filter((r) => r.artistId === context.artistId).map((r) => r.songId),
+    playedSongs: context.rounds.map((r) => ({ artistId: r.artistId, songId: r.songId })),
     deadline: context.deadline === null ? null : serverTime(context.deadline),
     bets: context.bets,
     answers: room.matches("revealed") ? song!.answers : null,

@@ -1517,6 +1517,247 @@ describe("司会者の操作", () => {
   });
 });
 
+describe("司会者の曲の一覧", () => {
+  /** 歌手A を選んで曲を待っているルームに、アリス（司会者）の端末をつなぐ。 */
+  function waitingTerminal() {
+    const room = startedRoom();
+    const network = new FakeNetwork(room);
+    return { room, network, alice: network.connect(room.alice) };
+  }
+  /** 締め切った曲A1 のルームで司会者の操作を1つ進めてから、アリスの端末をつなぐ。 */
+  function lockedTerminalAfter(action: AdminAction) {
+    const room = lockedRoom();
+    room.go(action);
+    return { room, alice: new FakeNetwork(room).connect(room.alice) };
+  }
+  const songA2 = { artistId: artistA.artist.id, songId: "a2" };
+  const songB1 = { artistId: artistB.artist.id, songId: "b1" };
+
+  it("歌手をまたいで全部の曲を並べ、開示まで済んだ曲に、ほかの歌手を選んだあとも印を付ける", () => {
+    // Arrange: 歌手A の曲A1 を開示してから、歌手B に替える
+    const room = revealedRoom();
+    const network = new FakeNetwork(room);
+    const alice = network.connect(room.alice);
+
+    // Act
+    network.go(room.alice, { kind: "changeArtist", artistId: artistB.artist.id });
+
+    // Assert
+    const songs = alice.store.get(atoms.setlist);
+
+    expect(songs.map((song) => song.key)).toEqual(
+      datasets.flatMap(({ artist, songs: each }) => each.map((song) => `${artist.id}/${song.id}`)),
+    );
+    expect(songs.filter((song) => song.played).map((song) => song.key)).toEqual(["artist-a/a1"]);
+    expect(songs[0]).toMatchObject({ title: artistA.songs[0]!.title, artist: artistA.artist.name });
+  });
+
+  it.for([
+    { name: "曲を待っている", terminal: waitingTerminal, pickable: true },
+    { name: "結果発表", terminal: () => lockedTerminalAfter({ kind: "reveal" }), pickable: true },
+    { name: "受付中", terminal: bettingTerminal, pickable: false },
+    { name: "締め切ったあと", terminal: lockedTerminal, pickable: false },
+  ])("次の曲を選べるのは、曲を待っているあいだと結果発表だけ: $name", ({ terminal, pickable }) => {
+    // Act
+    const { alice } = terminal();
+
+    // Assert
+    expect(alice.store.get(atoms.canPickSong)).toBe(pickable);
+  });
+
+  it("設定の曲数を流し終えたら、結果発表でも次の曲は選べない", () => {
+    // Arrange
+    const room = revealedRoom([], { ...DEFAULT_SETTINGS, songCount: 3 });
+    playSong(room, "a2");
+    room.go({ kind: "changeArtist", artistId: artistB.artist.id });
+    playSong(room, "b1");
+
+    // Act
+    const alice = new FakeNetwork(room).connect(room.alice);
+
+    // Assert
+    expect(alice.store.get(atoms.stage)).toBe("revealed");
+    expect(alice.store.get(atoms.canPickSong)).toBe(false);
+    expect(alice.store.get(atoms.moreSongs)).toBe(false);
+  });
+
+  it("設定の曲数に達するまでは、受付中でも曲が残っている", () => {
+    // Act
+    const { alice } = bettingTerminal();
+
+    // Assert
+    expect(alice.store.get(atoms.moreSongs)).toBe(true);
+  });
+
+  it("いまの歌手の曲は、曲を待っているあいだなら曲名を出す操作を1つ送る", () => {
+    // Arrange
+    const { room, alice } = waitingTerminal();
+    const { version } = room.core.view();
+
+    // Act
+    alice.store.set(atoms.playSong, songA2);
+
+    // Assert
+    expect(alice.sent).toEqual([
+      { type: "admin", expectedVersion: version, action: { kind: "showTitle", songId: "a2" } },
+    ]);
+  });
+
+  it("いまの歌手の曲は、結果発表からなら次の曲の操作を1つ送る", () => {
+    // Arrange
+    const room = revealedRoom();
+    const alice = new FakeNetwork(room).connect(room.alice);
+
+    // Act
+    alice.store.set(atoms.playSong, songA2);
+    alice.flush();
+
+    // Assert
+    expect(alice.sent.map((message) => message.type === "admin" && message.action)).toEqual([
+      { kind: "nextSong", songId: "a2" },
+    ]);
+    expect(alice.store.get(atoms.snapshot)).toMatchObject({ phase: "titleShown", songId: "a2" });
+  });
+
+  it.for([
+    { name: "曲を待っている", terminal: waitingTerminal },
+    { name: "結果発表", terminal: () => lockedTerminalAfter({ kind: "reveal" }) },
+  ])("ほかの歌手の曲は、歌手を変え、受け付けられたら続けて曲名を出す: $name", ({ terminal }) => {
+    // Arrange
+    const { alice } = terminal();
+
+    // Act: 歌手の切り替えが届いて返事が来ると、曲名を出す操作が続けて出る
+    alice.store.set(atoms.playSong, songB1);
+    const first = alice.sent.length;
+    alice.flush();
+    alice.flush();
+
+    // Assert
+    expect(first).toBe(1);
+    expect(alice.sent.map((message) => message.type === "admin" && message.action)).toEqual([
+      { kind: "changeArtist", artistId: "artist-b" },
+      { kind: "showTitle", songId: "b1" },
+    ]);
+    expect(alice.store.get(atoms.snapshot)).toMatchObject({ phase: "titleShown", artistId: "artist-b", songId: "b1" });
+    expect(alice.store.get(atoms.adminBusy)).toBe(false);
+  });
+
+  /** 送った操作の種類を、送った順に並べる。 */
+  function sentKinds(terminal: Terminal) {
+    return terminal.sent.map((message) => message.type === "admin" && message.action.kind);
+  }
+  const toArtistB: AdminAction = { kind: "changeArtist", artistId: artistB.artist.id };
+
+  it("続けて出した曲名を元に戻しても、もう一度は出さない", () => {
+    // Arrange
+    const { alice } = waitingTerminal();
+    alice.store.set(atoms.playSong, songB1);
+    alice.flush();
+    alice.flush();
+
+    // Act
+    alice.store.set(atoms.admin, { kind: "undo" });
+    alice.flush();
+    alice.flush();
+
+    // Assert
+    expect(sentKinds(alice)).toEqual(["changeArtist", "showTitle", "undo"]);
+    expect(alice.store.get(atoms.snapshot)).toMatchObject({ phase: "waiting", artistId: "artist-b" });
+  });
+
+  it("歌手が変わる前に届いた返事では、曲名を出さない", () => {
+    // Arrange
+    const { alice } = waitingTerminal();
+    alice.store.set(atoms.playSong, songB1);
+
+    // Act: ほかのタブで押した操作の返事が先に届く
+    alice.receive(JSON.stringify({ type: "admin.accepted" }));
+
+    // Assert
+    expect(sentKinds(alice)).toEqual(["changeArtist"]);
+  });
+
+  it("歌手の切り替えが断られたら、曲名は出さず、あとの操作の返事でも出さない", () => {
+    // Arrange
+    const { room, alice } = waitingTerminal();
+    alice.store.set(atoms.playSong, songB1);
+
+    // Act: 断りの返事が届いたあとに、歌手を変える操作が受け付けられる
+    alice.receive(JSON.stringify({ type: "admin.rejected", version: room.core.view().version, reason: "stale" }));
+    alice.flush();
+    alice.flush();
+
+    // Assert
+    expect(sentKinds(alice)).toEqual(["changeArtist"]);
+    expect(alice.store.get(atoms.snapshot)).toMatchObject({ phase: "waiting", artistId: "artist-b" });
+  });
+
+  it("歌手の切り替えの返事を待つあいだに切れたら、つなぎ直しても曲名は出さない", () => {
+    // Arrange
+    const { alice } = waitingTerminal();
+    alice.store.set(atoms.playSong, songB1);
+    alice.drop({ reached: 1 });
+
+    // Act
+    alice.reconnect();
+    alice.store.set(atoms.admin, toArtistB);
+    alice.flush();
+    alice.flush();
+
+    // Assert
+    expect(sentKinds(alice)).toEqual(["changeArtist", "changeArtist"]);
+    expect(alice.store.get(atoms.snapshot)).toMatchObject({ phase: "waiting", artistId: "artist-b" });
+  });
+
+  it("歌手の切り替えを待つあいだに司会者が代わったら、また司会者になっても曲名は出さない", () => {
+    // Arrange: アリスが送ったあと届く前に、ボブが代わって歌手を変え、アリスが司会者に戻る
+    const { room, network, alice } = waitingTerminal();
+    alice.store.set(atoms.playSong, songB1);
+    network.send(room.bob, { type: "host.claim", takeover: true });
+    network.go(room.bob, toArtistB);
+    network.send(room.alice, { type: "host.claim", takeover: true });
+    alice.flush();
+
+    // Act
+    alice.store.set(atoms.admin, toArtistB);
+    alice.flush();
+    alice.flush();
+
+    // Assert
+    expect(sentKinds(alice)).toEqual(["changeArtist", "changeArtist"]);
+    expect(alice.store.get(atoms.snapshot)).toMatchObject({ phase: "waiting", artistId: "artist-b" });
+  });
+
+  it("歌手の切り替えの返事を待っているあいだに選んだ曲は、返事が来ても出さない", () => {
+    // Arrange
+    const { alice } = waitingTerminal();
+    alice.store.set(atoms.admin, toArtistB);
+
+    // Act
+    alice.store.set(atoms.playSong, songB1);
+    alice.flush();
+    alice.flush();
+
+    // Assert
+    expect(sentKinds(alice)).toEqual(["changeArtist"]);
+    expect(alice.store.get(atoms.snapshot)).toMatchObject({ phase: "waiting", artistId: "artist-b" });
+  });
+
+  it("返事を待っているあいだは、曲を選んでも送らない", () => {
+    // Arrange
+    const { alice } = waitingTerminal();
+    alice.store.set(atoms.admin, { kind: "end" });
+
+    // Act
+    alice.store.set(atoms.playSong, songB1);
+    alice.flush();
+
+    // Assert
+    expect(alice.sent).toHaveLength(1);
+    expect(alice.store.get(atoms.stage)).toBe("finished");
+  });
+});
+
 describe("開示の結果", () => {
   it("開示の前は結果を出さない", () => {
     // Arrange

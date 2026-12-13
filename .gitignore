@@ -178,3 +178,5 @@ playwright-report/
 .mutator/
 # 抜けの検査（oracle-gaps）が走っているあいだだけ直下に作る写し
 .oracle-gaps-*/
+# 時刻付きの歌詞（盤面を作るときに手元だけで使う）
+lyrics/

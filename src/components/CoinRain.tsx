@@ -1,6 +1,6 @@
 import { useEffectEvent, useLayoutEffect, useRef } from "react";
 import type { JSX } from "react";
-import type { WinTier } from "../client/atoms";
+import type { WinTier } from "../client/results";
 import { centerOf } from "../client/dom";
 import { bindEffect, runEffect } from "../client/effects/runner";
 import { playClink, playCoin, playJingle } from "../client/effects/sound";

@@ -876,6 +876,7 @@ const progressOf = (v: ViewProjection) => ({
   songId: v.songId,
   played: v.played,
   playedSongIds: v.playedSongIds,
+  playedSongs: v.playedSongs,
   deadline: v.deadline,
   answers: v.answers,
   demo: v.demo?.phase ?? null,

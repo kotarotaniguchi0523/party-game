@@ -73,7 +73,7 @@
     {
       "id": "nk-tv",
       "text": "テレビ",
-      "odds": 10
+      "odds": 20
     },
     {
       "id": "nk-dinner",
@@ -83,7 +83,7 @@
     {
       "id": "nk-hoshou",
       "text": "保証",
-      "odds": 20
+      "odds": 10
     }
   ],
   "songs": [

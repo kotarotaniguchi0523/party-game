@@ -1196,6 +1196,21 @@ describe("流した曲は歌手ごとに覚える", () => {
     expect(core.view()).toMatchObject({ phase: "titleShown", artistId: second, songId });
   });
 
+  it("流した曲は、歌手を替えたあとも、歌手と曲の組で局面に残る（その歌手の曲だけの一覧からは消える）", () => {
+    // Arrange
+    const { core, go, first, second, songId } = playedSharedId();
+
+    // Act
+    go({ kind: "changeArtist", artistId: second });
+
+    // Assert
+    expect(core.view()).toMatchObject({
+      artistId: second,
+      playedSongIds: [],
+      playedSongs: [{ artistId: first, songId }],
+    });
+  });
+
   it("流した歌手に戻せば、その曲はもう出せない", () => {
     // Arrange
     const { core, go, first, second, songId } = playedSharedId();

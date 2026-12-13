@@ -73,7 +73,7 @@
     {
       "id": "mga-taiyou",
       "text": "太陽",
-      "odds": 10
+      "odds": 20
     },
     {
       "id": "mga-fuurin",
@@ -83,7 +83,7 @@
     {
       "id": "mga-suika",
       "text": "スイカ",
-      "odds": 20
+      "odds": 10
     }
   ],
   "songs": [
