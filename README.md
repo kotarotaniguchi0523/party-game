@@ -23,6 +23,17 @@ vp run build          # 画面と Worker のビルド（出力は .cloudflare/ou
 
 コミットとプッシュのときに、Vite+ のフックが同じ検査を流します（段は `vite.config.ts` の `staged` と `.vite-hooks/`）。止まったら直してからやり直してください。
 
+## 曲を足す
+
+時刻付きの歌詞（LRC）を `lyrics/` に置き（コミットされません）、盤面を作ります。語、オッズ、当たり外れ、出現の時刻が `src/data/{歌手のID}.json` に入ります。
+
+```sh
+pnpm make-board --artist back-number --name "back number" --song suiheisen --title 水平線 --seconds 283 --lrc lyrics/suiheisen.lrc
+```
+
+- 同じ曲からは同じ盤面ができます。別の盤面にしたいときは `--seed` に好きな文字を渡します。
+- 出てきた語と時刻を見て確かめてから上げてください。「語が足りない」と止まったら、`scripts/word-pool.json` に語を足します。
+
 ## デプロイ
 
 `main` に入ると Cloudflare の GitHub 連携（Workers Builds）が本番（`party-game`）へデプロイします。本番は Workers Builds だけで出し、検証は手元から出します。
