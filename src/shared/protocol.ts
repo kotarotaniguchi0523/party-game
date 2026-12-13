@@ -108,6 +108,8 @@ export type RoomView = {
   played: number;
   /** 開示まで済んだ曲。もう選べない。 */
   playedSongIds: string[];
+  /** 開示まで済んだ曲を、歌手をまたいで流した順に。 */
+  playedSongs: { artistId: string; songId: string }[];
   /** 締切時刻（サーバーの時計、ミリ秒）。betting のときだけ。 */
   deadline: ServerTime | null;
   /** いまの曲に置かれたチップ（betting、locked、revealed）。 */

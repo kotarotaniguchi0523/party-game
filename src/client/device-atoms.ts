@@ -6,7 +6,6 @@
  * （atom は作るだけで読み込みに入り、トップの読み込みが重くなる）。
  */
 import { atom } from "jotai/vanilla";
-import { atomFamily } from "jotai-family";
 import { chosenIn } from "./chosen-settings";
 import { DEFAULT_SETTINGS } from "../shared/rules";
 import type { Settings } from "../shared/rules";
@@ -48,13 +47,8 @@ export const joinNickname = draft("");
 /** ルームの入口で選んだチームの ID か、どのチームにも入らない印（NO_TEAM）。まだ選んでいなければ null。入口を離れたら戻す。 */
 export const joinChoice = draft<string | null>(null);
 
-/**
- * 司会者が曲を選ぶ欄（`kind` は曲名を出すか、次の曲か）で選んでいる曲と、そのときの歌手。歌手を変えたら選びかけの曲は捨てる
- * （曲の ID は歌手ごとに付いている）。欄を閉じたら戻す。
- */
-export const songPick = atomFamily((_kind: "showTitle" | "nextSong") =>
-  draft<{ artistId: string; songId: string } | null>(null),
-);
+/** 司会者の曲の一覧で選んでいる曲（atoms.setlist の `key`）。一覧を閉じたら戻す。 */
+export const songPick = draft<string | null>(null);
 /**
  * 結果の画面で、コインの雨が終わった曲（そこから受け皿に払い出す）。まだなければ null。結果の画面のまま次の曲の開示を受けたら
  * （つなぎ直したとき）、その曲の雨をまた待つので、曲を覚える。結果の画面を離れたら戻す（次のゲームの同じ番号の曲で待たずに注がない）。

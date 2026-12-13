@@ -35,9 +35,14 @@ export function SingControls(): JSX.Element {
           ))}
         </div>
       )}
+      {picking && (
+        <p className="sync-hint" role="status">
+          光らせるカードをタップしてください
+        </p>
+      )}
       <div className="sync-row">
         <ToggleButton className="button plain" isSelected={picking} onChange={setPicking}>
-          {picking ? "光らせるカードをタップ" : "手動発光"}
+          手動発光
         </ToggleButton>
         {!sync.ended && (
           <>

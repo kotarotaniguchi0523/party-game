@@ -7,7 +7,7 @@ import type { Locator, Page } from "@playwright/test";
 export class HostSheet {
   readonly sheet: Locator;
   readonly confirm: Locator;
-  /** 曲を選ぶ一覧（歌手を選んだあとに出る）。 */
+  /** 曲の一覧（歌手をまたいで並ぶ。曲を待っているあいだと結果発表で出る）。 */
   readonly songs: Locator;
   private readonly page: Page;
 
@@ -15,7 +15,7 @@ export class HostSheet {
     this.page = page;
     this.sheet = page.getByRole("dialog", { name: "司会者モード" });
     this.confirm = page.getByRole("alertdialog");
-    this.songs = this.sheet.getByRole("radiogroup", { name: /^曲を選ぶ/u });
+    this.songs = this.sheet.getByRole("radiogroup", { name: "次に流す曲を選ぶ" });
   }
 
   /** シートを開く。閉じる途中なら閉じ終わるのを待ってから開き直す。 */
@@ -39,27 +39,15 @@ export class HostSheet {
   }
 
   /**
-   * 歌手を選ぶ（データセットの並びの `index` 番目）。選んだ歌手はサーバーが受けてから選ばれた形になるので、
-   * 押したら、曲の一覧（その歌手の曲）が出るまで待つ。
+   * 曲の一覧から、まだ流していない曲のうち `index` 番目（0 から）を選び、「この曲の盤面を出す」を押す。一覧は歌手をまたいで
+   * 並ぶので、ほかの歌手の曲を選ぶと、歌手の切り替えと曲名の表示が続けて送られる。
    */
-  async pickArtist(index = 0): Promise<void> {
+  async playSong(index = 0): Promise<void> {
     await this.open();
     // 選択肢の入力は見えない形で置かれていて、押す位置がずれると別の選択肢に当たるので、見えている行を押す
-    const artist = this.sheet
-      .getByRole("radiogroup", { name: /^歌手を/u })
-      .locator(".pick")
-      .nth(index);
-    await artist.click();
-    await artist.and(this.page.locator("[data-selected]")).waitFor();
-    await this.songs.waitFor();
-  }
-
-  /** まだ流していない曲のうち最初の1曲を選び、`action`（「盤面を出す」か「次の曲へ」）を押す。 */
-  async playNextSong(action: "盤面を出す" | "次の曲へ"): Promise<void> {
-    await this.open();
-    const song = this.songs.locator(".pick:not([data-disabled])").first();
+    const song = this.songs.locator(".pick:not([data-disabled])").nth(index);
     await song.click();
     await song.and(this.page.locator("[data-selected]")).waitFor();
-    await this.press(action);
+    await this.press("この曲の盤面を出す");
   }
 }

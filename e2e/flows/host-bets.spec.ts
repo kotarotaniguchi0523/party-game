@@ -10,8 +10,7 @@ test("進行バーで受付を始め、明細から自分の1枚だけを戻し�
   const bar = host.page.getByRole("group", { name: "司会の進行" });
   await bar.getByRole("button", { name: "ゲームを開始" }).click();
   await bar.getByRole("button", { name: "曲を選ぶ" }).click();
-  await host.host.pickArtist();
-  await host.host.playNextSong("盤面を出す");
+  await host.host.playSong();
   await bar.getByRole("button", { name: "BETスタート" }).click();
   await player.room.timer.waitFor();
 

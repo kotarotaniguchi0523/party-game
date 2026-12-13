@@ -15,7 +15,7 @@ test("切れているあいだに司会者が盤面を出しても、つなが�
   await startGame(host, hanako);
   await line.cut();
   await expect(hanako.room.reconnecting).toBeVisible();
-  await host.host.playNextSong("盤面を出す");
+  await host.host.playSong();
   await host.room.beforeBet.waitFor();
   const title = await host.room.songTitle.textContent();
 

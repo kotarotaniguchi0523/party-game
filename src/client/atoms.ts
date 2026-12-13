@@ -27,6 +27,9 @@ import {
   withPending,
 } from "./view-update";
 import type { TeamRequest } from "./view-update";
+import { bestHitsOf, screenOf, winOf } from "./results";
+import { canPickSongAt, setlistOf } from "./setlist";
+import type { SongRef } from "./setlist";
 import type { Dataset } from "../shared/dataset";
 import { DEMO_DATASET, DEMO_SONG } from "../shared/demo";
 import { ranking as rank, settleRound } from "../shared/payout";
@@ -42,15 +45,11 @@ export { finaleSettled, rainedRound, songPick } from "./device-atoms";
 type Connection = "connecting" | "syncing" | "live" | "reconnecting" | "refused" | "unreachable";
 /** カードに積んで見せるチップ1枚。`pending` は返事待ち（置いた直後か、取り消し中）。 */
 type StackChip = { opId: string; wordId: string; teamId: string; amount: number; pending: boolean };
-/** 局面から決める画面。 */
-export type Screen = "lobby" | "board" | "roundResult" | "final";
 /**
  * 端末の時計。`read` はいまの時刻（ミリ秒）、`repeat` は `ms` ミリ秒ごとに `tick` を呼ぶタイマー（返す関数で止める）。
  * 本番は Date.now と setInterval。テストは偽の時計に替える。
  */
 type Clock = { read: () => number; repeat: (ms: number, tick: () => void) => () => void };
-/** 演出の段階（要件の「演出の仕様」）。 */
-export type WinTier = "none" | "small" | "medium" | "large" | "jackpot";
 
 // ---- 元の値 ----
 
@@ -87,6 +86,8 @@ const hostRequest = atomWithReducer<HostRequest, HostEvent>(HOST_IDLE, hostFlow)
 const teamRequests = atom<readonly TeamRequest[]>([]);
 /** 司会者の操作（adminFlow で書き換える）。確認ダイアログ、返事待ち、送れるかはここから出す。 */
 const adminRequest = atomWithReducer<AdminRequest, AdminEvent>(IDLE, adminFlow);
+/** 歌手の切り替えの返事を待っている曲。受け付けられたら続けて曲名を出す。 */
+const queuedSong = atom<SongRef | null>(null);
 /** 画面の上に短く出す知らせ。同じ文でも出し直せるよう番号を付ける。 */
 export const notice = atom<{ id: number; text: string } | null>(null);
 /** 却下されたチップを置こうとしたカード。カードを揺らすのに使う。 */
@@ -134,7 +135,7 @@ export const artistId = field("artistId");
 const songId = field("songId");
 /** 開示まで済んだ曲の数。 */
 export const played = field("played");
-export const playedSongIds = field("playedSongIds");
+const playedSongs = field("playedSongs");
 export const deadline = field("deadline");
 /** 最終結果（最高配当、1ラウンド最大獲得）。最終結果に進んでから。 */
 export const final = field("final");
@@ -180,6 +181,10 @@ export const round = atom((get) => {
   const next = IN_ROUND.has(get(phase)) ? 1 : 0;
   return Math.min((get(played) ?? 0) + next, get(songCount) ?? 0);
 });
+
+export const setlist = atom((get) => setlistOf(get(data), get(playedSongs) ?? []));
+export const moreSongs = atom((get) => canPickSongAt("waiting", get(played) ?? 0, get(settings)));
+export const canPickSong = atom((get) => canPickSongAt(get(stage), get(played) ?? 0, get(settings)));
 
 /** いま賭ける曲。デモ中は練習の盤面。賭けや残高だけが変わったときは同じものを返す。 */
 export const table = atom((get) => {
@@ -273,21 +278,7 @@ export const teamlessMembers = atom((get) => (get(members) ?? []).filter((member
  * 最終結果の最高配当を、ワードごとにまとめたもの。同点のチームはみな、サーバーが送った並び（ワードはデータセットの並び、
  * 同じワードはチームの並び順）で出す。最終結果でなければ空。データセットがまだ届いていなければ、ワードの文字は ID。
  */
-export const bestHits = atom((get) => {
-  const all = get(teams);
-  const byWord = Map.groupBy(get(final)?.bestHits ?? [], (hit) => hit.wordId);
-  return [...byWord].map(([wordId, hits]) => {
-    // ワードの文字とオッズは、そのワードの最初の行から取る
-    const first = hits[0]!;
-    const word = datasetOf(get(data), first.artistId)?.words.find((each) => each.id === wordId);
-    return {
-      wordId,
-      text: word?.text ?? wordId,
-      odds: first.odds,
-      teams: hits.flatMap((hit) => all.filter((team) => team.id === hit.teamId).map((team) => team.name)),
-    };
-  });
-});
+export const bestHits = atom((get) => bestHitsOf(get(final)?.bestHits ?? [], get(teams), get(data)));
 
 /** いまの盤面に並べるワード。曲が変わったときだけ作り直す。 */
 export const board = atom((get) => {
@@ -468,30 +459,11 @@ export const myStake = atom((get) => {
 });
 
 /** 増やしたコインの額から決める演出の段階（大穴のほか）。 */
-function tierOf(coins: number): WinTier {
-  if (coins >= 1000) return "large";
-  if (coins >= 300) return "medium";
-  return coins > 0 ? "small" : "none";
-}
-
 /**
  * 開示した曲で自チームが増やしたコイン（差し引き）と、演出の段階。大穴は盤面でいちばん高いオッズのワードを当てたとき。
  * `paid` は開示で残高に足された額（賭けた分を含む）。
  */
-export const myWin = atom((get): { coins: number; paid: number; tier: WinTier } | null => {
-  const settled = get(result);
-  const words = get(board);
-  const teamId = get(myTeamId);
-  if (!settled || words.length === 0 || !teamId) return null;
-  const coins = Math.max(0, settled.deltas[teamId] ?? 0);
-  // いちばん高いオッズのワードが複数あれば、そのどれを当てても大穴
-  const top = Math.max(...words.map((word) => word.odds));
-  const tops = new Set(words.filter((word) => word.odds === top).map((word) => word.id));
-  const hitIds = new Set(settled.answers);
-  const jackpot =
-    coins > 0 && get(bets).some((bet) => bet.teamId === teamId && tops.has(bet.wordId) && hitIds.has(bet.wordId));
-  return { coins, paid: settled.payouts[teamId] ?? 0, tier: jackpot ? "jackpot" : tierOf(coins) };
-});
+export const myWin = atom((get) => winOf(get(result), get(board), get(bets), get(myTeamId)));
 
 export const betRows = atom((get) =>
   rowsFor(get(bets), { own: get(myId), team: get(myTeamId) }, get(undoing), get(pendingOps), get(board)),
@@ -511,21 +483,9 @@ export const lastChip = atom((get): Bet | null => {
 export const undoTarget = atom((get) => undoTargetOf(get(board), get(pendingOps), get(lastChip)));
 
 /** 局面から出す画面を決める。 */
-export const screen = atom((get): Screen | null => {
-  switch (get(stage)) {
-    case undefined:
-      return null;
-    case "lobby":
-      return "lobby";
-    case "revealed":
-      return "roundResult";
-    case "finished":
-    case "closed":
-      return "final";
-    default:
-      return "board";
-  }
-});
+export const screen = atom((get) => screenOf(get(stage)));
+/** 局面から決める画面。 */
+export type Screen = NonNullable<ReturnType<typeof screenOf>>;
 
 // ---- 操作 ----
 
@@ -558,6 +518,7 @@ function receiveSnapshot(get: Getter, set: Setter, message: Extract<ServerMessag
     if (lost.length > 0) set(returned, (prev) => [...prev, ...lost]);
     set(pendingOps, { type: "lost" });
     set(adminRequest, { type: "settled" });
+    set(queuedSong, null);
     // 司会者モードとチームの変更の返事も失われたかもしれないので待つのをやめる。オン・オフが戻ったら訳を知らせる
     const asked = get(hostRequest);
     if (asked.status === "sending" && asked.on !== isMe(view.hostId, get(myId))) set(notify, HOST_NOT_SWITCHED);
@@ -593,6 +554,25 @@ function followHost(get: Getter, set: Setter, before: string | null, after: stri
     set(hostSheetOpen, false);
     // 送ったオン・オフのとおりに代わったら待つのをやめ、代わるかを聞いていたら聞くのをやめる
     set(hostRequest, { type: "moved", mine: isMe(after, get(myId)) });
+  }
+}
+
+function sendAdmin(get: Getter, set: Setter, action: AdminAction): void {
+  const expectedVersion = get(version);
+  if (expectedVersion === undefined || !get(live) || get(adminBusy)) return;
+  // チームの削減は、送ったときの最後のチームを外して見せる（局面が届いて減ったあとに、もう1つ外さない）
+  const removing = action.kind === "removeTeam" ? (get(snapshot)?.teams.at(-1)?.id ?? null) : null;
+  set(adminRequest, { type: "send", action, removing });
+  get(outbox).post({ type: "admin", expectedVersion, action });
+}
+
+function playQueued(get: Getter, set: Setter): void {
+  const song = get(queuedSong);
+  if (song === null) return;
+  set(queuedSong, null);
+  const view = get(snapshot);
+  if (view?.phase === "waiting" && view.artistId === song.artistId) {
+    sendAdmin(get, set, { kind: "showTitle", songId: song.songId });
   }
 }
 
@@ -637,11 +617,13 @@ export const receive = atom(null, (get, set, message: Exclude<ServerMessage, { t
     }
     case "admin.accepted":
       set(adminRequest, { type: "settled" });
+      playQueued(get, set);
       break;
     case "admin.rejected":
       // 賭けと同じく、知らせるのはこの端末で返事を待っていたときだけ（待っていなければ、ほかのタブで押した分）
       if (get(adminBusy)) {
         set(adminRequest, { type: "settled" });
+        set(queuedSong, null);
         set(notify, ADMIN_REJECTED[message.reason]);
       }
       break;
@@ -713,13 +695,17 @@ export const cancelTakeOver = atom(null, (_get, set) => set(hostRequest, { type:
  * 司会者の操作を送る。版番号を付けるので、2人が同時に押しても片方だけが通る。
  * 前の操作の返事を待っているあいだと、つながっていないあいだは送らない。
  */
-export const admin = atom(null, (get, set, action: AdminAction) => {
-  const expectedVersion = get(version);
-  if (expectedVersion === undefined || !get(live) || get(adminBusy)) return;
-  // チームの削減は、送ったときの最後のチームを外して見せる（局面が届いて減ったあとに、もう1つ外さない）
-  const removing = action.kind === "removeTeam" ? (get(snapshot)?.teams.at(-1)?.id ?? null) : null;
-  set(adminRequest, { type: "send", action, removing });
-  get(outbox).post({ type: "admin", expectedVersion, action });
+export const admin = atom(null, (get, set, action: AdminAction) => sendAdmin(get, set, action));
+
+/** 曲の一覧で選んだ曲の盤面を出す。ほかの歌手の曲なら、先に歌手を変える。 */
+export const playSong = atom(null, (get, set, song: SongRef) => {
+  if (!get(live) || get(adminBusy)) return;
+  if (song.artistId === get(artistId)) {
+    sendAdmin(get, set, { kind: get(phase) === "revealed" ? "nextSong" : "showTitle", songId: song.songId });
+    return;
+  }
+  set(queuedSong, song);
+  sendAdmin(get, set, { kind: "changeArtist", artistId: song.artistId });
 });
 
 /**

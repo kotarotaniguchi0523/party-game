@@ -12,7 +12,7 @@ import { Particle } from "pixi.js";
 import type { ParticleContainer, Texture } from "pixi.js";
 import coinUrl from "../../assets/coin.webp";
 import coinTiltUrl from "../../assets/coin-tilt.webp";
-import type { WinTier } from "../atoms";
+import type { WinTier } from "../results";
 import type { Scene } from "./runner";
 import { openStage } from "./stage";
 import type { EffectStage } from "./stage";

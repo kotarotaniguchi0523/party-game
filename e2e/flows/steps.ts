@@ -17,17 +17,16 @@ export const SHORT: Choice[] = [
   { label: "曲数", option: "5曲" },
 ];
 
-/** 司会者がゲームを始めて歌手を選ぶ。参加者が「曲を待っています」を見るまで待つ。 */
+/** 司会者がゲームを始める。参加者が「曲を待っています」を見るまで待つ。 */
 export async function startGame(host: Phone, player: Phone): Promise<void> {
   await host.host.press("ゲームを開始");
   await player.room.waiting.waitFor();
-  await host.host.pickArtist();
 }
 
-/** さらに司会者が盤面を出し、BETスタートを押す。参加者に残り時間が出るまで待つ。 */
+/** さらに司会者が曲の一覧の最初の曲の盤面を出し、BETスタートを押す。参加者に残り時間が出るまで待つ。 */
 export async function startBetting(host: Phone, player: Phone): Promise<void> {
   await startGame(host, player);
-  await host.host.playNextSong("盤面を出す");
+  await host.host.playSong();
   await player.room.beforeBet.waitFor();
   await host.host.press("BETスタート");
   await player.room.timer.waitFor();

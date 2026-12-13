@@ -5,7 +5,7 @@
  */
 import type { Particle, ParticleContainer } from "pixi.js";
 import { describe, expect, it } from "vite-plus/test";
-import type { WinTier } from "../src/client/atoms";
+import type { WinTier } from "../src/client/results";
 import { coinShower } from "../src/client/effects/hit";
 import type { HitTarget } from "../src/client/effects/hit";
 import { FakeStage } from "./fakes";

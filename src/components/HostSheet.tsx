@@ -12,9 +12,8 @@ import {
   RadioGroup,
 } from "react-aria-components";
 import * as atoms from "../client/atoms";
-import type { Dataset } from "../shared/dataset";
-import type { AdminAction } from "../shared/protocol";
-import { MAX_TEAMS, MIN_TEAMS, songsLeft } from "../shared/rules";
+import type { AdminAction, Stage } from "../shared/protocol";
+import { MAX_TEAMS, MIN_TEAMS } from "../shared/rules";
 import { SettingsFields } from "./SettingsFields";
 import { useOfflineReason } from "../client/hooks";
 import { OfflineReason, SoftButton } from "./SoftButton";
@@ -38,6 +37,7 @@ export function HostSheet(): JSX.Element {
                 閉じる
               </Button>
             </div>
+            <Steps />
             <HostActions />
           </Dialog>
         </Modal>
@@ -73,7 +73,7 @@ export function Act({ action, tone, blocked, children }: ActProps): JSX.Element 
 }
 
 /** ゲームを始める（デモからも）。チームに入っている人がいなければ始められない。 */
-function StartGame({ tone, children }: Pick<ActProps, "tone" | "children">) {
+export function StartGame({ tone, children }: Pick<ActProps, "tone" | "children">): JSX.Element {
   const noMembers = useAtomValue(atoms.noMembers);
   return (
     <Act
@@ -123,325 +123,295 @@ function UndoReveal() {
 function PracticeActions({ revealed }: { revealed: boolean }) {
   const phase = useAtomValue(atoms.phase);
   return (
-    <div className="actions">
-      <p className="sheet-note">練習モードです（本番のスコアには影響しません）</p>
-      {revealed ? (
-        <Act action={{ kind: "demoRetry" }} tone="primary">
-          やり直す
-        </Act>
-      ) : (
-        <Act action={{ kind: "demoReveal" }} tone="primary">
-          答え合わせ（練習）
-        </Act>
-      )}
+    <>
+      <Panel title="練習">
+        <p className="sheet-note">練習モードです（本番のスコアには影響しません）</p>
+        {revealed ? (
+          <Act action={{ kind: "demoRetry" }} tone="primary">
+            やり直す
+          </Act>
+        ) : (
+          <Act action={{ kind: "demoReveal" }} tone="primary">
+            答え合わせ（練習）
+          </Act>
+        )}
+        <Act action={{ kind: "demoEnd" }}>練習を終了</Act>
+      </Panel>
       {phase === "lobby" && (
-        <>
-          <StartGame>練習を終えて本番を開始</StartGame>
+        <Panel title="ゲーム">
           <AddTeam />
-        </>
+          <StartGame>練習を終えて本番を開始</StartGame>
+        </Panel>
       )}
-      {phase === "revealed" && <UndoReveal />}
-      <Act action={{ kind: "demoEnd" }}>練習を終了</Act>
-    </div>
+      {phase === "revealed" && (
+        <Panel title="いまの曲">
+          <UndoReveal />
+        </Panel>
+      )}
+    </>
   );
 }
 
-/** ロビーの操作（設定、チームの増減、デモ、開始）。 */
 function LobbyActions() {
   const settings = useAtomValue(atoms.settings)!;
   const request = useSetAtom(atoms.requestAdmin);
   const live = useAtomValue(atoms.live);
   const offlineReason = useOfflineReason(live);
-  return (
-    <div className="actions">
-      {/* 返事待ちのあいだに選んでも requestAdmin が捨てる。つながっていないあいだも、無効にすると選んだ項目からフォーカスが
-          外れるので、読むだけにしてわけを読み上げる */}
-      <SettingsFields
-        value={settings}
-        isReadOnly={!live}
-        aria-describedby={offlineReason}
-        onChange={(change) => request({ kind: "updateSettings", settings: change })}
-      />
-      <OfflineReason id={offlineReason} />
-      {/* デモ中はチームを減らせない（サーバーが断る）ので、減らすのはロビーでだけ */}
-      <div className="act-pair">
-        <AddTeam />
-        <RemoveTeam />
-      </div>
-      <Act action={{ kind: "demoStart" }}>練習モード（ルール説明）</Act>
-      <StartGame tone="primary">ゲームを開始</StartGame>
-    </div>
-  );
-}
-
-function HostActions() {
-  const stage = useAtomValue(atoms.stage);
-  const settings = useAtomValue(atoms.settings)!;
-  const played = useAtomValue(atoms.played)!;
-
-  const more = songsLeft(played, settings);
-  switch (stage) {
-    case "practicing":
-    case "practiceRevealed":
-      return <PracticeActions revealed={stage === "practiceRevealed"} />;
-    case "lobby":
-      return <LobbyActions />;
-    case "waiting":
-      return (
-        <div className="actions">
-          {more ? (
-            <>
-              <ArtistPicker />
-              <SongPicker kind="showTitle" label="盤面を出す" />
-            </>
-          ) : (
-            <p className="sheet-note">設定した曲数をすべて終了しました。「終了」で最終結果へ進みます。</p>
-          )}
-          <Act action={{ kind: "demoStart" }}>練習モード（ルール説明）</Act>
-          <Act action={{ kind: "end" }} tone="danger">
-            終了
-          </Act>
-        </div>
-      );
-    case "titleShown":
-      return (
-        <div className="actions">
-          <PickedSong />
-          <Act action={{ kind: "betStart" }} tone="primary">
-            BETスタート
-          </Act>
-          <Act action={{ kind: "undo" }}>元に戻す（選曲前へ）</Act>
-        </div>
-      );
-    case "betting":
-      return (
-        <div className="actions">
-          <PickedSong />
-          <Act action={{ kind: "abort" }} tone="danger">
-            この曲を中断（賭けを全額返還）
-          </Act>
-        </div>
-      );
-    case "locked":
-      return (
-        <div className="actions">
-          <SyncStart />
-          <Act action={{ kind: "reveal" }} tone="primary">
-            答え合わせ
-          </Act>
-          <Act action={{ kind: "abort" }} tone="danger">
-            この曲を中断（賭けを全額返還）
-          </Act>
-        </div>
-      );
-    case "revealed":
-      return (
-        <div className="actions">
-          {more ? (
-            <>
-              <SongPicker kind="nextSong" label="次の曲へ" />
-              <ArtistPicker />
-            </>
-          ) : (
-            <Act action={{ kind: "final" }} tone="primary">
-              最終結果へ
-            </Act>
-          )}
-          <UndoReveal />
-          <Act action={{ kind: "demoStart" }}>練習モード（ルール説明）</Act>
-          {more && (
-            <Act action={{ kind: "end" }} tone="danger">
-              終了
-            </Act>
-          )}
-        </div>
-      );
-    case "finished":
-      return (
-        <div className="actions">
-          <Act action={{ kind: "playAgain" }} tone="primary">
-            もう一度遊ぶ
-          </Act>
-          <Act action={{ kind: "undo" }}>元に戻す（ゲームを続ける）</Act>
-          <Act action={{ kind: "close" }} tone="danger">
-            ルームを閉じる（結果のみ残す）
-          </Act>
-        </div>
-      );
-    case "closed":
-      return <p className="sheet-note">このルームは終了しています。</p>;
-    case undefined:
-      return null;
-  }
-}
-
-/** 選んだ曲。盤面には締め切るまで曲名が出ないので、司会者はここで確かめる。 */
-function PickedSong() {
-  const { song } = useAtomValue(atoms.table);
-  return <p className="sheet-note">選択中: {song?.title}（曲名はBET締め切り後に公開）</p>;
-}
-
-/** 同期開始（F24）。始めたあとの操作は盤面の下に出る。 */
-function SyncStart() {
-  const sync = useAtomValue(atoms.sync);
-  if (sync?.ended) return <p className="sheet-note">自動同期を終了しました。盤面下から手動で光らせられます。</p>;
-  if (sync !== null) return <p className="sheet-note">同期中です。タイミング補正や手動発光は盤面下で行えます。</p>;
-  return (
-    <Act action={{ kind: "syncStart" }} tone="primary">
-      同期スタート（曲の再生と同時に押す）
-    </Act>
-  );
-}
-
-function ArtistPicker() {
-  const artistId = useAtomValue(atoms.artistId) ?? null;
-  const datasets = useAtomValue(atoms.data);
-  const request = useSetAtom(atoms.requestAdmin);
-  const live = useAtomValue(atoms.live);
-  const offlineReason = useOfflineReason(live);
-  // 設定と同じく、返事待ちのあいだもつながっていないあいだも無効にしない（選んだ歌手からフォーカスが外れる）
-  return (
-    <RadioGroup
-      className="picker"
-      value={artistId}
-      isReadOnly={!live}
-      aria-describedby={offlineReason}
-      onChange={(next) => request({ kind: "changeArtist", artistId: next })}
-    >
-      <Label>{artistId ? "歌手を変える" : "歌手を選ぶ"}</Label>
-      {datasets.map(({ artist }) => (
-        <Radio key={artist.id} value={artist.id} className="pick">
-          {artist.name}
-        </Radio>
-      ))}
-      <OfflineReason id={offlineReason} />
-    </RadioGroup>
-  );
-}
-
-function SongPicker({ kind, label }: { kind: "showTitle" | "nextSong"; label: string }) {
-  const { dataset } = useAtomValue(atoms.table);
-  if (!dataset) return <p className="sheet-note">先に歌手を選んでください。</p>;
-  // 曲の ID は歌手ごとに付いている。歌手を変えたら、選びかけの曲は捨てる
-  return <Songs key={dataset.artist.id} dataset={dataset} kind={kind} label={label} />;
-}
-
-function Songs({ dataset, kind, label }: { dataset: Dataset; kind: "showTitle" | "nextSong"; label: string }) {
-  const { songs } = dataset;
-  const playedSongIds = useAtomValue(atoms.playedSongIds)!;
-  const [pick, setPick] = useAtom(atoms.songPick(kind));
-  // 歌手を変えたら、選びかけの曲は捨てる（曲の ID は歌手ごとに付いている）
-  const songId = pick?.artistId === dataset.artist.id ? pick.songId : null;
-  const played = new Set(playedSongIds);
-  if (songs.every((song) => played.has(song.id))) {
-    return <p className="sheet-note">この歌手の曲はすべて使用済みです。別の歌手を選ぶか終了してください。</p>;
-  }
-  // 選んでいないか、選んだ曲がもう流した曲になったときは押せない
-  const noSong = songId === null || played.has(songId);
+  const teamCount = useAtomValue(atoms.teamIds).length;
   return (
     <>
-      <RadioGroup
-        className="picker songs"
-        value={songId}
-        onChange={(chosen) => setPick({ artistId: dataset.artist.id, songId: chosen })}
-      >
-        <Label>曲を選ぶ（{dataset.artist.name}）</Label>
-        {songs.map((song) => (
-          <Radio key={song.id} value={song.id} className="pick" isDisabled={played.has(song.id)}>
-            {song.title}
-            {played.has(song.id) && <span className="played">済</span>}
-          </Radio>
-        ))}
-      </RadioGroup>
-      <Act action={{ kind, songId: songId ?? "" }} tone="primary" blocked={noSong ? "曲を選んでください" : undefined}>
-        {label}
-      </Act>
+      <Panel title="ゲーム">
+        <StartGame tone="primary">ゲームを開始</StartGame>
+        <Practice />
+      </Panel>
+      <Panel title={`チーム（${teamCount}）`}>
+        {/* デモ中はチームを減らせない（サーバーが断る）ので、減らすのはロビーでだけ */}
+        <div className="act-pair">
+          <AddTeam />
+          <RemoveTeam />
+        </div>
+      </Panel>
+      <Panel title="設定">
+        {/* 返事待ちのあいだに選んでも requestAdmin が捨てる。つながっていないあいだも、無効にすると選んだ項目からフォーカスが
+            外れるので、読むだけにしてわけを読み上げる */}
+        <SettingsFields
+          value={settings}
+          isReadOnly={!live}
+          aria-describedby={offlineReason}
+          onChange={(change) => request({ kind: "updateSettings", settings: change })}
+        />
+        <OfflineReason id={offlineReason} />
+      </Panel>
     </>
   );
 }
 
-const next = (note: string, button: ReactNode) => (
-  <div className="host-progress" role="group" aria-label="司会の進行">
-    <span>{note}</span>
-    {button}
-  </div>
-);
+/** 司会パネルの1区画。操作する対象ごとに分ける。 */
+function Panel({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="host-panel" aria-label={title}>
+      <h3>{title}</h3>
+      <div className="actions">{children}</div>
+    </section>
+  );
+}
 
-export function HostProgress(): JSX.Element | null {
+const STEPS = ["曲を選ぶ", "BET", "歌う", "結果"] as const;
+const STEP_OF: Partial<Record<Stage, number>> = { waiting: 0, titleShown: 1, betting: 1, locked: 2, revealed: 3 };
+
+function Steps() {
   const stage = useAtomValue(atoms.stage);
-  const settings = useAtomValue(atoms.settings)!;
-  const played = useAtomValue(atoms.played)!;
-  const singing = useAtomValue(atoms.singing);
-  const open = useSetAtom(atoms.hostSheetOpen);
-  switch (stage) {
-    case "lobby":
-      return next("全員がそろったら", <StartGame tone="primary">ゲームを開始</StartGame>);
-    case "waiting":
-    case "revealed":
-      if (!songsLeft(played, settings)) {
-        return next(
-          "全曲終了",
-          <Act action={{ kind: stage === "waiting" ? "end" : "final" }} tone="primary">
+  const round = useAtomValue(atoms.round);
+  const songCount = useAtomValue(atoms.songCount)!;
+  const now = stage === undefined ? undefined : STEP_OF[stage];
+  if (now === undefined) return null;
+  return (
+    <ol className="host-steps" aria-label={`ラウンド ${round}/${songCount} の流れ`}>
+      {STEPS.map((step, index) => (
+        <li key={step} aria-current={index === now ? "step" : undefined} data-done={index < now || undefined}>
+          {step}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+const SONG_STATUS: Partial<Record<Stage, string>> = {
+  titleShown: "盤面を公開中（BETスタート待ち）",
+  betting: "BET受付中（時間が来ると自動で締め切り）",
+  revealed: "答え合わせ済み",
+};
+
+/** いまの曲。曲名は締め切るまで盤面に出ないので、司会者はここで確かめる。 */
+function CurrentSong({ children }: { children: ReactNode }) {
+  const stage = useAtomValue(atoms.stage)!;
+  const { dataset, song } = useAtomValue(atoms.table);
+  const sync = useAtomValue(atoms.sync);
+  const sung =
+    sync === null ? "BET受付終了（同期スタート待ち）" : sync.ended ? "歌唱中（自動同期は終了）" : "歌唱中（同期中）";
+  return (
+    <Panel title="いまの曲">
+      <dl className="host-song">
+        <dt>曲</dt>
+        <dd>
+          <strong>{song?.title}</strong>
+          <small>{dataset?.artist.name}</small>
+        </dd>
+        <dt>状態</dt>
+        <dd>{stage === "locked" ? sung : SONG_STATUS[stage]}</dd>
+      </dl>
+      {children}
+    </Panel>
+  );
+}
+
+function SongList() {
+  const songs = useAtomValue(atoms.setlist);
+  const pickable = useAtomValue(atoms.canPickSong);
+  const [pick, setPick] = useAtom(atoms.songPick);
+  const play = useSetAtom(atoms.playSong);
+  const live = useAtomValue(atoms.live);
+  const busy = useAtomValue(atoms.adminBusy);
+  if (!pickable) return null;
+  // 選んだ曲がもう流した曲になったら、選んでいないのと同じ
+  const chosen = songs.find((song) => song.key === pick && !song.played);
+  const left = songs.some((song) => !song.played);
+  return (
+    <Panel title="曲の一覧">
+      {left ? (
+        <RadioGroup className="picker songs" value={chosen?.key ?? null} onChange={setPick}>
+          <Label>次に流す曲を選ぶ</Label>
+          {songs.map((song) => (
+            <Radio key={song.key} value={song.key} className="pick song-pick" isDisabled={song.played}>
+              <span className="song-pick-title">{song.title}</span>
+              <small>{song.artist}</small>
+              {song.played && <span className="played">済</span>}
+            </Radio>
+          ))}
+        </RadioGroup>
+      ) : (
+        <p className="sheet-note">用意した曲をすべて流しました。「ゲームを終了」で最終結果へ進めます。</p>
+      )}
+      {left && (
+        <SoftButton
+          className="button primary"
+          isPending={busy}
+          offline={!live}
+          reason={chosen ? undefined : "曲を選んでください"}
+          onPress={() => chosen && play(chosen)}
+        >
+          この曲の盤面を出す
+        </SoftButton>
+      )}
+    </Panel>
+  );
+}
+
+function Practice() {
+  return <Act action={{ kind: "demoStart" }}>練習モード（ルール説明）</Act>;
+}
+
+function Abort() {
+  return (
+    <Act action={{ kind: "abort" }} tone="danger">
+      この曲を中断（賭けを全額返還）
+    </Act>
+  );
+}
+
+function WaitingActions() {
+  const more = useAtomValue(atoms.moreSongs);
+  return (
+    <>
+      <SongList />
+      <Panel title="ゲーム">
+        {!more && <p className="sheet-note">設定した曲数をすべて終了しました。</p>}
+        <Practice />
+        <Act action={{ kind: "end" }} tone={more ? "danger" : "primary"}>
+          {more ? "ゲームを終了" : "最終結果へ"}
+        </Act>
+      </Panel>
+    </>
+  );
+}
+
+function TitleActions() {
+  return (
+    <CurrentSong>
+      <Act action={{ kind: "betStart" }} tone="primary">
+        BETスタート
+      </Act>
+      <Act action={{ kind: "undo" }}>元に戻す（選曲前へ）</Act>
+    </CurrentSong>
+  );
+}
+
+function BettingActions() {
+  return (
+    <CurrentSong>
+      <Abort />
+    </CurrentSong>
+  );
+}
+
+function LockedActions() {
+  const synced = useAtomValue(atoms.sync) !== null;
+  return (
+    <CurrentSong>
+      {synced ? (
+        <p className="sheet-note">タイミング補正と手動発光は、盤面の下の帯で行えます。</p>
+      ) : (
+        <Act action={{ kind: "syncStart" }} tone="primary">
+          同期スタート（曲の再生と同時に押す）
+        </Act>
+      )}
+      <Act action={{ kind: "reveal" }} tone={synced ? "primary" : undefined}>
+        答え合わせ
+      </Act>
+      <Abort />
+    </CurrentSong>
+  );
+}
+
+function RevealedActions() {
+  const more = useAtomValue(atoms.moreSongs);
+  return (
+    <>
+      <CurrentSong>
+        <UndoReveal />
+      </CurrentSong>
+      <SongList />
+      <Panel title="ゲーム">
+        {!more && (
+          <Act action={{ kind: "final" }} tone="primary">
             最終結果へ
-          </Act>,
-        );
-      }
-      return next(
-        `残り${settings.songCount - played}曲`,
-        <Button className="button primary" onPress={() => open(true)}>
-          {played ? "次の曲を選ぶ" : "曲を選ぶ"}
-        </Button>,
-      );
-    case "titleShown":
-      return next(
-        "盤面を確認したら",
-        <Act action={{ kind: "betStart" }} tone="primary">
-          BETスタート
-        </Act>,
-      );
-    case "betting":
-      return next(
-        "時間が来ると自動で締め切ります",
-        <Button className="button plain" onPress={() => open(true)}>
-          中断メニュー
-        </Button>,
-      );
-    case "locked":
-      return singing
-        ? next(
-            "歌い終わったら",
-            <Act action={{ kind: "reveal" }} tone="primary">
-              答え合わせ
-            </Act>,
-          )
-        : next(
-            "曲の再生と同時に",
-            <Act action={{ kind: "syncStart" }} tone="primary">
-              同期スタート
-            </Act>,
-          );
-    case "practicing":
-      return next(
-        "練習中",
-        <Act action={{ kind: "demoReveal" }} tone="primary">
-          答え合わせ（練習）
-        </Act>,
-      );
-    case "practiceRevealed":
-      return next(
-        "練習結果",
-        <Act action={{ kind: "demoEnd" }} tone="primary">
-          練習を終了
-        </Act>,
-      );
-    case "finished":
-      return next(
-        "最終結果",
-        <Act action={{ kind: "playAgain" }} tone="primary">
-          もう一度遊ぶ
-        </Act>,
-      );
-    default:
-      return null;
-  }
+          </Act>
+        )}
+        <Practice />
+        {more && (
+          <Act action={{ kind: "end" }} tone="danger">
+            ゲームを終了
+          </Act>
+        )}
+      </Panel>
+    </>
+  );
+}
+
+function FinishedActions() {
+  return (
+    <Panel title="ゲーム">
+      <Act action={{ kind: "playAgain" }} tone="primary">
+        もう一度遊ぶ
+      </Act>
+      <Act action={{ kind: "undo" }}>元に戻す（ゲームを続ける）</Act>
+      <Act action={{ kind: "close" }} tone="danger">
+        ルームを閉じる（結果のみ残す）
+      </Act>
+    </Panel>
+  );
+}
+
+function ClosedNote() {
+  return <p className="sheet-note">このルームは終了しています。</p>;
+}
+
+const ACTIONS: Record<Stage, () => JSX.Element> = {
+  practicing: () => <PracticeActions revealed={false} />,
+  practiceRevealed: () => <PracticeActions revealed />,
+  lobby: LobbyActions,
+  waiting: WaitingActions,
+  titleShown: TitleActions,
+  betting: BettingActions,
+  locked: LockedActions,
+  revealed: RevealedActions,
+  finished: FinishedActions,
+  closed: ClosedNote,
+};
+
+function HostActions() {
+  const stage = useAtomValue(atoms.stage);
+  if (stage === undefined) return null;
+  const Actions = ACTIONS[stage];
+  return <Actions />;
 }
