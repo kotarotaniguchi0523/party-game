@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import words from "../scripts/word-pool.json" with { type: "json" };
-import { makeBoard, occurrences, parseLrc, rareWords } from "../scripts/board";
+import { makeBoard, occurrences, oddsOf, parseLrc, rareWords, scoreOf } from "../scripts/board";
 import type { PoolWord } from "../scripts/board";
 
 const pool = words as PoolWord[];
@@ -197,5 +197,62 @@ describe("盤面を作る", () => {
     expect(make).toThrow(
       "盤面を作れません。×2: 当たり 2語・外れ 12語、×3: 当たり 0語・外れ 25語、×5: 当たり 0語・外れ 30語、×10以上: 当たり 0語・外れ 40語",
     );
+  });
+});
+
+describe("出やすさとオッズ", () => {
+  it.for([
+    { name: "ほかの曲がなければ見込みのまま", sungIn: 0, songs: 0, prior: 0.5, score: 0.5 },
+    { name: "10曲とも歌われれば、見込みが低くても上がる", sungIn: 10, songs: 10, prior: 0.1, score: 0.7 },
+    { name: "20曲で1度も歌われなければ、見込みが高くても下がる", sungIn: 0, songs: 20, prior: 0.5, score: 0.1 },
+  ])("歌われた曲の割合に、見込みを5曲分の重さで混ぜる: $name", ({ sungIn, songs, prior, score }) => {
+    // Act
+    const mixed = scoreOf(sungIn, songs, prior);
+
+    // Assert
+    expect(mixed).toBeCloseTo(score, 10);
+  });
+
+  it("オッズの枠の境目は、となりの枠の「1÷オッズ」の相乗平均", () => {
+    // Act
+    const odds = [0.5, 0.41, 0.4, 0.26, 0.25, 0.15, 0.14, 0.05].map((score) => oddsOf(score));
+
+    // Assert
+    expect(odds).toEqual([2, 2, 3, 3, 5, 5, 10, 10]);
+  });
+
+  it("ほかの曲でよく歌われる語は低いオッズになり、語が足りない枠は次に出やすい語で埋める", () => {
+    // Arrange: 20曲のどれにも「コーヒー」（プールでは ×10）が出て、ほかの語は出ない
+    const others = Array.from({ length: 20 }, () => [{ atMs: 0, text: "コーヒーを飲む" }]);
+
+    // Act
+    const boards = seeds.map((seed) => makeBoard(lines, pool, seed, others));
+    const coffee = boards.flat().filter((word) => word.text === "コーヒー");
+
+    // Assert: ×2 の枠の当たりは「コーヒー」だけになるので、どの盤面にも ×2 で入る
+    expect(coffee.map((word) => word.odds)).toEqual(boards.map(() => 2));
+    expect(new Set(boards.map((board) => board.map((word) => word.odds).join(" ")))).toEqual(
+      new Set(["2 2 2 2 3 3 3 3 5 5 5 5 10 10 10 20"]),
+    );
+    expect(new Set(boards.map((board) => board.filter((word) => word.atMs.length > 0).length))).toEqual(new Set([11]));
+  });
+
+  it("ほかの曲にだけ出るプールにない語も、外れの候補になる", () => {
+    // Arrange
+    const others = [[{ atMs: 0, text: "潜水艦で行く" }]];
+
+    // Act
+    const chosen = seeds.flatMap((seed) => makeBoard(lines, pool, seed, others));
+
+    // Assert
+    expect(chosen.find((word) => word.text === "潜水艦")).toMatchObject({ atMs: [] });
+  });
+
+  it("×20 は、×10 以上の枠でいちばん出にくい語にする", () => {
+    // Act: この歌詞には、プールにない当たりの語（出やすさ 5%）がある
+    const tops = seeds.map((seed) => makeBoard(lines, pool, seed)[15]!).filter((word) => word.atMs.length > 0);
+
+    // Assert
+    expect(new Set(tops.map((word) => word.score))).toEqual(new Set([0.05]));
   });
 });

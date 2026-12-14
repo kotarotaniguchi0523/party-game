@@ -31,7 +31,8 @@ vp run build          # 画面と Worker のビルド（出力は .cloudflare/ou
 pnpm make-board --artist back-number --name "back number" --song suiheisen --title 水平線 --seconds 283 --lrc lyrics/suiheisen.lrc
 ```
 
-- 同じ曲からは同じ盤面ができます。別の盤面にしたいときは `--seed` に好きな文字を渡します。
+- オッズは自動で決まります。LRC と同じフォルダにあるほかの曲のうち、その語が歌われる曲の割合（出やすさ）から枠を決めるので、曲を置くほど実際の傾向に寄ります。ほかの曲がなければ、`scripts/word-pool.json` の見込みのままです。
+- 同じ曲と同じフォルダの中身からは同じ盤面ができます。別の盤面にしたいときは `--seed` に好きな文字を渡します。
 - 出てきた語と時刻を見て確かめてから上げてください。「語が足りない」と止まったら、`scripts/word-pool.json` に語を足します。
 
 ## デプロイ

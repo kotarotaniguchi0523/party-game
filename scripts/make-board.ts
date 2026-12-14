@@ -1,7 +1,7 @@
 // 1曲の盤面を作ってデータセットに入れる:
 //   node scripts/make-board.ts --artist <歌手のID> --name <歌手名> --song <曲のID> --title <曲名> --seconds <曲の長さ> --lrc <LRCファイル> [--seed <種>]
 // LRC は手元だけに置く（lyrics/ はコミットしない）。出来た盤面は、語と時刻を人が見て確かめてから上げる。
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { makeBoard, parseLrc } from "./board.ts";
@@ -29,7 +29,12 @@ if (!artist || !name || !song || !title || !seconds || !lrc) {
 }
 
 const pool = JSON.parse(readFileSync(path.join(import.meta.dirname, "word-pool.json"), "utf8")) as PoolWord[];
-const board = makeBoard(parseLrc(readFileSync(lrc, "utf8")), pool, values.seed ?? `${artist}/${song}`);
+// LRC と同じフォルダのほかの曲から、語の出やすさ（オッズ）を決める
+const folder = path.dirname(lrc);
+const others = readdirSync(folder)
+  .filter((file) => file.endsWith(".lrc") && path.resolve(folder, file) !== path.resolve(lrc))
+  .map((file) => parseLrc(readFileSync(path.join(folder, file), "utf8")));
+const board = makeBoard(parseLrc(readFileSync(lrc, "utf8")), pool, values.seed ?? `${artist}/${song}`, others);
 const file = path.join(DATA_DIR, `${artist}.json`);
 const before: Dataset = existsSync(file)
   ? (JSON.parse(readFileSync(file, "utf8")) as Dataset)
@@ -39,12 +44,13 @@ writeFileSync(file, `${JSON.stringify(withSong(before, board), null, 2)}\n`);
 const result = checkFile(file);
 for (const word of board) {
   const sung = word.atMs.length > 0 ? `♪${word.atMs.length}（${word.atMs.map((at) => clock(at)).join(" ")}）` : "外れ";
-  console.log(`×${word.odds}\t${word.text}\t${sung}`);
+  console.log(`×${word.odds}\t${word.text}\t出やすさ ${Math.round(word.score * 100)}%\t${sung}`);
 }
 if (!result.ok) {
   for (const issue of result.issues) console.error(`NG  ${file}: ${issue}`);
   process.exit(1);
 }
+console.log(`ほかの ${others.length}曲から出やすさを決めました（曲がなければ、プールの見込みのまま）`);
 console.log(`OK  ${file} に「${title}」を入れました。語と時刻を確かめてから上げてください`);
 
 /** 前に作ったこの曲と、その語を外して、作り直した盤面を入れる。 */
