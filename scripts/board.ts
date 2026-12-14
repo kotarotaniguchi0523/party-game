@@ -6,7 +6,8 @@ import { createHash } from "node:crypto";
 export type Line = { atMs: number; text: string };
 /** プールの語。`except` に入れた語の中に出たものは数えない（「愛」の「可愛い」）。 */
 export type PoolWord = { text: string; odds: 2 | 3 | 5 | 10; except?: readonly string[] };
-export type BoardWord = { text: string; odds: number; atMs: number[] };
+/** `score` は出やすさ（0〜1）。 */
+export type BoardWord = { text: string; odds: number; score: number; atMs: number[] };
 
 const TAG = /\[(?<minutes>\d+):(?<seconds>\d+(?:\.\d+)?)\]/gu;
 /** 最後の行の長さの見込み。 */
@@ -15,6 +16,10 @@ const LAST_LINE_MS = 5000;
 const RARE = /[一-鿿々]{2,}|[ァ-ヶー]{3,}/gu;
 /** ×20 が当たりの盤面になる割合。 */
 const JACKPOT_RATE = 1 / 3;
+/** プールにない語の出やすさの見込み。プールの語の見込みは「1÷プールでのオッズ」。 */
+const RARE_PRIOR = 0.05;
+/** 見込みを、何曲分の重さで数えるか。 */
+const PRIOR_SONGS = 5;
 /** オッズの枠（×2・×3・×5・×10・×20）ごとの語の数。 */
 const SLOTS = [4, 4, 4, 3, 1] as const;
 const ODDS = [2, 3, 5, 10, 20] as const;
@@ -86,60 +91,85 @@ function shuffled<T>(items: readonly T[], roll: () => number): T[] {
     .map(({ item }) => item);
 }
 
-type Candidates = { hits: BoardWord[]; misses: BoardWord[] };
+/**
+ * 語の出やすさ（0〜1）。ほかの曲のうち、その語が歌われる曲の割合に、見込みを5曲分の重さで混ぜる。
+ * ほかの曲がなければ見込みのまま、曲が増えるほど実際の割合に寄る。
+ */
+export function scoreOf(sungIn: number, songs: number, prior: number): number {
+  return (sungIn + PRIOR_SONGS * prior) / (songs + PRIOR_SONGS);
+}
+
+/** 出やすさから決まるオッズの枠（×2・×3・×5・×10 以上）。境目は、となりの枠の「1÷オッズ」の相乗平均。 */
+export function oddsOf(score: number): 2 | 3 | 5 | 10 {
+  return ([2, 3, 5] as const).find((odds, index) => score * score >= 1 / (odds * ODDS[index + 1]!)) ?? 10;
+}
 
 /**
- * 盤面の16語を選ぶ。×2・×3・×5 はプールの同じ枠の語から、×10 と ×20 はプールの ×10 の語と、歌詞に出たプールにない語から選ぶ。
- * ×20 が当たりかどうかは種で決め、語が足りなければ足りる形に替える。どの形にもできなければ、足りない枠を言って止める。
+ * 盤面の16語を選ぶ。語は、プールの語と、この曲とほかの曲の歌詞に出たプールにない語。オッズの枠は出やすさで決め、
+ * 語が足りない枠は、次に出やすい語で埋める。×10 と ×20 には、出やすさが ×10 の枠の語だけを使う。
+ * ×20 は、その中でいちばん出にくい語。当たりかどうかは種で決め、語が足りなければ足りる形に替える。
+ * どの形にもできなければ、枠ごとの語の数を言って止める。
  */
-export function makeBoard(lines: readonly Line[], pool: readonly PoolWord[], seed: string): BoardWord[] {
+export function makeBoard(
+  lines: readonly Line[],
+  pool: readonly PoolWord[],
+  seed: string,
+  others: readonly (readonly Line[])[] = [],
+): BoardWord[] {
   const roll = random(seed);
-  const found = pool.map((word) => ({
-    text: word.text,
-    odds: word.odds,
-    atMs: occurrences(lines, word.text, word.except),
-  }));
-  const rare = rareWords(lines, pool).map((text) => ({ text, odds: 10, atMs: occurrences(lines, text) }));
-  const tiers: Candidates[] = [2, 3, 5, 10].map((odds) => {
-    const words = shuffled(
-      [...found, ...rare].filter((word) => word.odds === odds),
-      roll,
-    );
-    return {
-      hits: words.filter((word) => word.atMs.length > 0),
-      misses: words.filter((word) => word.atMs.length === 0),
-    };
+  const rare = rareWords([...lines, ...others.flat()], pool).map((text) => ({ text, prior: RARE_PRIOR, except: [] }));
+  const scored = [...pool.map((word) => ({ ...word, prior: 1 / word.odds })), ...rare].map((word) => {
+    const sungIn = others.filter((song) => occurrences(song, word.text, word.except).length > 0).length;
+    const score = scoreOf(sungIn, others.length, word.prior);
+    return { text: word.text, odds: oddsOf(score), score, atMs: occurrences(lines, word.text, word.except) };
   });
+  // 出やすい順。同じ出やすさの中の順は種で決める
+  const sorted = shuffled(scored, roll).toSorted((a, b) => b.score - a.score);
+  const hits = sorted.filter((word) => word.atMs.length > 0);
+  const misses = sorted.filter((word) => word.atMs.length === 0);
   const jackpot = roll() < JACKPOT_RATE ? 1 : 0;
   const order = shuffled(HIT_PATTERNS, roll).toSorted((a, b) => Math.abs(a[4] - jackpot) - Math.abs(b[4] - jackpot));
-  const fits = (pattern: readonly number[]) =>
-    [0, 1, 2].every((tier) => enough(tiers[tier]!, pattern[tier]!, SLOTS[tier]! - pattern[tier]!)) &&
-    enough(tiers[3]!, pattern[3]! + pattern[4]!, SLOTS[3] + SLOTS[4] - pattern[3]! - pattern[4]!);
-  const pattern = order.find((each) => fits(each));
-  if (!pattern) throw new Error(`盤面を作れません。${shortage(tiers)}`);
-  const high = tiers[3]!;
-  const top = pattern[4] === 1 ? high.hits[pattern[3]]! : high.misses[SLOTS[3] - pattern[3]]!;
-  return [
-    ...[0, 1, 2, 3].flatMap((tier) =>
-      [
-        ...tiers[tier]!.hits.slice(0, pattern[tier]),
-        ...tiers[tier]!.misses.slice(0, SLOTS[tier]! - pattern[tier]!),
-      ].map((word) => ({ ...word, odds: ODDS[tier]! })),
-    ),
-    { ...top, odds: ODDS[4] },
-  ];
+  for (const pattern of order) {
+    const sung = bands(hits, [pattern[0], pattern[1], pattern[2], pattern[3] + pattern[4]], roll);
+    const unsung = bands(
+      misses,
+      [...[0, 1, 2].map((tier) => SLOTS[tier]! - pattern[tier]!), 4 - pattern[3] - pattern[4]],
+      roll,
+    );
+    if (sung && unsung) {
+      // ×10 以上の枠は出にくい順。×20 が当たりなら当たりの先頭を、外れなら外れの先頭を ×20 にする
+      const [top, ...tens] = pattern[4] === 1 ? [...sung[3]!, ...unsung[3]!] : [...unsung[3]!, ...sung[3]!];
+      return [
+        ...[0, 1, 2].flatMap((tier) =>
+          [...sung[tier]!, ...unsung[tier]!].map((word) => ({ ...word, odds: ODDS[tier]! })),
+        ),
+        ...tens,
+        { ...top!, odds: ODDS[4] },
+      ];
+    }
+  }
+  throw new Error(`盤面を作れません。${shortage(hits, misses)}`);
 }
 
-function enough(tier: Candidates, hits: number, misses: number): boolean {
-  return tier.hits.length >= hits && tier.misses.length >= misses;
+/**
+ * 出やすい順の語を、枠ごとに要る数だけ選ぶ。枠の語（出やすさがその枠かそれより上）が足りなければ、次に出やすい語を足す。
+ * 最後の枠（×10 以上）は、残りのうち出やすさが ×10 の枠の語を、出にくい順に選ぶ。足りなければ undefined。
+ */
+function bands(words: readonly BoardWord[], needs: readonly number[], roll: () => number): BoardWord[][] | undefined {
+  const rest = [...words];
+  const chosen = [0, 1, 2].map((tier) => {
+    const natural = rest.filter((word) => word.odds <= ODDS[tier]!).length;
+    return shuffled(rest.splice(0, Math.max(natural, needs[tier]!)), roll).slice(0, needs[tier]);
+  });
+  const high = rest.filter((word) => word.odds === ODDS[3]).toReversed();
+  const enough = high.length >= needs[3]! && chosen.every((band, tier) => band.length === needs[tier]);
+  return enough ? [...chosen, high.slice(0, needs[3])] : undefined;
 }
 
-/** 枠ごとに、歌詞に出た語と出なかった語がいくつあるか。 */
-function shortage(tiers: readonly Candidates[]): string {
-  return tiers
-    .map(
-      (tier, index) =>
-        `×${ODDS[index]!}${index === 3 ? "以上" : ""}: 当たり ${tier.hits.length}語・外れ ${tier.misses.length}語`,
-    )
+/** 出やすさの枠ごとに、歌詞に出た語と出なかった語がいくつあるか。 */
+function shortage(hits: readonly BoardWord[], misses: readonly BoardWord[]): string {
+  const count = (words: readonly BoardWord[], odds: number) => words.filter((word) => word.odds === odds).length;
+  return ODDS.slice(0, 4)
+    .map((odds) => `×${odds}${odds === 10 ? "以上" : ""}: 当たり ${count(hits, odds)}語・外れ ${count(misses, odds)}語`)
     .join("、");
 }
