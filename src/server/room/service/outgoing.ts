@@ -28,6 +28,11 @@ export function patchOf(before: RoomView, after: RoomView): Patch | null {
   return glows === null ? { view } : { view, glows };
 }
 
+export function heldOnWake(saved: RoomView, view: RoomView): RoomView | null {
+  const patch = patchOf(saved, view);
+  return patch === null || Object.keys(patch.view).length === 0 ? saved : null;
+}
+
 /** 送る文と、送ったあとの局面 */
 export function prepare(out: readonly Outgoing[], held: Held): Prepared {
   let next = held;

@@ -19,7 +19,7 @@ import type { RoomCore } from "./room-core";
 import { logRejection, logTransitions, markOf, restoredMark, sharedView } from "./room-log";
 import type { RoomMark } from "./room-log";
 import { datasetsOf, parseStored } from "./stored";
-import { prepare } from "./outgoing";
+import { heldOnWake, prepare } from "./outgoing";
 import type { Prepared } from "./outgoing";
 
 /** 届いたメッセージ。JSON の文字列でなければ捨てる。 */
@@ -90,7 +90,9 @@ export function createRoomService(ports: RoomPorts): RoomService {
     if (stored && core) {
       // 戻すときに締め切った分（休止中に締切を過ぎた）は、保存してあった局面からの移り変わりとして次の保存で書く
       live = { core, mark: restoredMark(stored.mark, core.view()), touchedAt: stored.touchedAt };
-      if (stored.rev !== undefined) ({ shared, rev } = { shared: core.savedView(), rev: stored.rev });
+      if (stored.rev !== undefined) {
+        ({ shared, rev } = { shared: heldOnWake(core.savedView(), core.view()), rev: stored.rev });
+      }
       return false;
     }
     live = null;

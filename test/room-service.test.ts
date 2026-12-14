@@ -646,6 +646,24 @@ describe("つなぐ（connect）", () => {
     ]);
   });
 
+  it("休止中に締切を過ぎてから起きると、つないだ端末はいまの局面を受け取り、次は全員に局面を全部送る", async () => {
+    // Arrange: 受付中のまま休止し、締切 + 猶予のあとに起きる（締めはまだ書いていない）
+    const room = betting();
+    room.clock.now = room.deadline + GRACE_MS;
+    const peer = room.outbox.attach();
+
+    // Act: つないだあと、締めを書く前にもう一度休止して起き、鳴ったアラームで締める
+    reopen(room).connect(peer, room.bob.pass, "req-connect");
+    const connected = received(peer).at(-1);
+    await reopen(room).alarm();
+
+    // Assert
+    expect(connected).toMatchObject({ type: "room.snapshot", view: { phase: "locked" } });
+    expect(received(peer).at(-1)).toMatchObject({ type: "room.snapshot", view: { phase: "locked" } });
+    expect(received(room.alice.peer).at(-1)).toMatchObject({ type: "room.snapshot", view: { phase: "locked" } });
+    expect(viewOf(peer)).toEqual(viewOf(room.alice.peer));
+  });
+
   it("2台目にも同じデータを送る", () => {
     // Arrange
     const room = lobby();
@@ -1419,6 +1437,21 @@ describe("歌唱中の同期", () => {
 
     // Assert
     expect(glowIds(peer)).toEqual(["o0", "o1"]);
+  });
+
+  it("再起動のあとにつないだ端末にも、次の差分で出現が二重に入らない", covers("例外59"), async () => {
+    // Arrange: 休止中に2つ過ぎてから端末がつなぎ、12秒の出現の光り始め（10秒）に鳴る
+    const room = await singing();
+    room.clock.now = room.t0 + 5000;
+    const peer = room.outbox.attach();
+    reopen(room).connect(peer, room.bob.pass, "req-connect");
+    room.clock.now = room.t0 + 10_000;
+
+    // Act
+    await reopen(room).alarm();
+
+    // Assert
+    expect(glowIds(peer)).toEqual(["o0", "o1", "o2"]);
   });
 
   it("再起動しても、知らせた出現は二重に入らない", covers("例外59", "例外58"), async () => {

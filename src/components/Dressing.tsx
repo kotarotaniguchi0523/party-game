@@ -82,6 +82,7 @@ export function Hoard({
       className={`hoard-host ${className}`}
       style={{ "--hoard-height": height, ...(team !== undefined && teamStyle(team)) } as CSSProperties}
     >
+      {children}
       {sides.some((items) => items.length > 0) && (
         <div className="hoard" aria-hidden>
           {sides.map(
@@ -96,7 +97,6 @@ export function Hoard({
           )}
         </div>
       )}
-      {children}
     </div>
   );
 }
