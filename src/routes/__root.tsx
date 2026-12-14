@@ -1,6 +1,7 @@
 import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import appCss from "../styles/app.css?url";
+
+import.meta.glob("../styles/app.css", { eager: true });
 
 /** タブに出す名前。ほかの経路は「画面の名前 | SITE_TITLE」にする */
 export const SITE_TITLE = "歌詞ワード・ベッティング";
@@ -13,7 +14,6 @@ export const Route = createRootRoute({
       { title: SITE_TITLE },
     ],
     links: [
-      { rel: "stylesheet", href: appCss },
       { rel: "icon", href: "/favicon.ico", sizes: "48x48" },
       { rel: "icon", type: "image/png", href: "/favicon-32x32.png", sizes: "32x32" },
       { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },

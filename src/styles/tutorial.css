@@ -36,6 +36,9 @@
   border-radius: var(--radius-l);
   background: linear-gradient(#1a1024, #0b0710);
   box-shadow: var(--shadow-float);
+}
+
+.tut-dialog:is(*, :focus-visible) {
   outline: none;
 }
 

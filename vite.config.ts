@@ -36,6 +36,8 @@ export default defineConfig({
     // 経路（router）やサーバー関数（serverFns）の設定を足すときは、vitest.config.ts の worker の層の tanstackStart() にも足す
     tanstackStart({
       prerender: { enabled: true },
+      // 最初の画面の CSS（app.css）は HTML に埋め、CSS のファイルを待たずに描く（埋めたあとの画面の移動は CSS のファイルを読む）
+      server: { build: { inlineCss: true } },
       // *.server.ts のほかに、Worker でしか使わないモジュールも画面から読めないようにする
       importProtection: { client: { specifiers: ["cloudflare:workers", "virtual:datasets", "partyserver"] } },
     }),
