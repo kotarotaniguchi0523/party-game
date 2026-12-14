@@ -93,7 +93,8 @@ export function patched(
 ): RoomView {
   const next = { ...view, ...changes };
   if (glows === undefined || next.sync === null) return next;
-  return { ...next, sync: { ...next.sync, glows: [...next.sync.glows, ...glows] } };
+  const known = new Set(next.sync.glows.map(({ id }) => id));
+  return { ...next, sync: { ...next.sync, glows: [...next.sync.glows, ...glows.filter(({ id }) => !known.has(id))] } };
 }
 
 /** いまの局面。デモを開いているあいだはデモの局面（practicing、practiceRevealed）。 */

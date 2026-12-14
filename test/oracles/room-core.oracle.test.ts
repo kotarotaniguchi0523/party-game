@@ -116,6 +116,18 @@ const constructed = [
     enters: ["締切を過ぎて戻す"],
     build: build(1, 10, OPENING, BETS, [intent("tick", 0, 4), intent("host", 0, 0), intent("auth", 0, 0, 0, true)]),
   },
+  // 締切 + 猶予を過ぎてから戻し、締めを書く前に端末がつなぎ直し、そのまま休止してもう一度起きる
+  {
+    name: "締めて戻し、つなぎ直してから休止する",
+    enters: ["締切を過ぎて戻す"],
+    build: build(1, 10, OPENING, BETS, [
+      intent("tick", 0, 4),
+      intent("crowd"),
+      intent("restore"),
+      intent("undo", 0, 0, 0, true),
+      intent("alarm"),
+    ]),
+  },
   {
     name: "受付中に戻して続ける",
     enters: ["保存して戻す", "書かない操作"],
@@ -290,9 +302,27 @@ function wired(
   return { held: { shared, rev: prepared.rev }, seen: { sent, shared, resent: again.length, client: next } };
 }
 
+/**
+ * 大勢の参加は最後の1人の知らせしか残らないので、端末はつなぎ直したことにする。参加を書いたなら、DO は全員にいまの局面を
+ * 送ってある。つないだ端末は DO の connect と同じく、いまの局面をいまの番号で受け取る。その局面は、DO が持っている局面と
+ * 発光のほかは同じでなければならない（発光は、次に届く差分で重ならずに入る）。
+ */
+function rejoined(
+  room: Room,
+  held: Held,
+  commits: number,
+  heldOnWake: (saved: RoomView, view: RoomView) => RoomView | null,
+): { held: Held; seen: Patched } {
+  const view = room.core.view();
+  const after = room.commits.length > commits ? { shared: view, rev: held.rev } : held;
+  const expected = after.shared === null || heldOnWake(after.shared, view) === null ? after.shared : view;
+  const sent: ServerMessage[] = [{ type: "room.snapshot", serverNow: 0 as ServerTime, view, rev: after.rev }];
+  return { held: after, seen: { sent, shared: expected, resent: 0, client: { view, rev: after.rev } } };
+}
+
 async function driver({ plan, at, upgraded }: CorePlan, observe: (checkpoint: string, value: unknown) => void) {
   const room = await loadProduction();
-  const { prepare } = await import("../../src/server/room/service/outgoing");
+  const { heldOnWake, prepare } = await import("../../src/server/room/service/outgoing");
   const update = await import("../../src/client/view-update");
   const kept = new Room(room, plan.settings);
   const restored = new Room(room, plan.settings);
@@ -313,19 +343,16 @@ async function driver({ plan, at, upgraded }: CorePlan, observe: (checkpoint: st
   /** 1歩を通して、DO と同じく送る。起きたら、保存した局面を持ち直す（番号は保存したもの） */
   const relay = (name: "kept" | "restored", target: Room, action: Plan["steps"][number], woke: boolean) => {
     const commits = target.commits.length;
-    const reloaded = (held: Held): Held => ({ ...held, shared: target.core.savedView() });
+    const reloaded = (held: Held): Held => ({
+      ...held,
+      shared: heldOnWake(target.core.savedView(), target.core.view()),
+    });
     const before = woke ? reloaded(helds[name].held) : helds[name].held;
     const seen = runStep(target, action);
     const held = action.t === "restore" ? reloaded(before) : before;
-    // 大勢の参加は最後の1人の知らせしか残らないので、端末はつなぎ直して局面を受け取ったことにする
-    const view = target.core.view();
-    const client = { view, rev: held.rev };
     const next =
       action.t === "crowd"
-        ? {
-            held: { shared: view, rev: held.rev },
-            seen: { sent: [{ ...connected.sent[0]!, view, rev: held.rev }], shared: view, resent: 0, client },
-          }
+        ? rejoined(target, held, commits, heldOnWake)
         : wired(target, { held, client: helds[name].client }, commits, { prepare, update });
     helds[name] = { held: next.held, client: next.seen.client };
     observe(`wire-${name}`, next.seen);
