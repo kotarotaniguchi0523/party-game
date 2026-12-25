@@ -4,6 +4,8 @@
   // メジャーとベータは PR を出すところまでにし、マージは人がする。
   // group:nodeJsWithTypes は、Node の型（@types/node）を動かす Node の版と一緒に上げる
   "extends": ["config:recommended", "group:nodeJsWithTypes"],
+  // Renovate のアプリは「すべてのリポジトリ」に入れると silent で動き、PR も Issue も作らない。このリポジトリではいつも作らせる
+  "mode": "full",
   "timezone": "Asia/Tokyo",
   // pnpm-workspace.yaml の minimumReleaseAge（1440 分）と同じ。短くすると pnpm が入れるのを断り、落ちる PR が出る
   "minimumReleaseAge": "1 day",
