@@ -45,6 +45,10 @@ vp run deploy:staging           # 検証（party-game-staging）へデプロイ
 vp run tail                     # 本番のログをリアルタイムで見る
 ```
 
+## 依存の更新
+
+依存は Renovate が PR を出して上げます（設定は `.github/renovate.jsonc`）。公開から1日待ち、マイナーとパッチは CI が全部通ると自動でマージされて、そのまま本番へ出ます。メジャーとベータは人がマージします。待っている更新は、Renovate が作る Issue「Dependency Dashboard」で見られます。
+
 ## 文書
 
 - [docs/requirements.md](docs/requirements.md): 何を作るか（ルール、画面、例外）。外の文書の写し。
