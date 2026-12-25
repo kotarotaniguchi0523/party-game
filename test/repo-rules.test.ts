@@ -19,6 +19,16 @@ const PackageSchema = v.object({
 });
 const pkg = v.parse(PackageSchema, JSON.parse(read("package.json")));
 const allDependencies = { ...pkg.dependencies, ...pkg.devDependencies };
+
+const VersionsSchema = v.optional(v.record(v.string(), v.string()), {});
+const InstalledSchema = v.object({
+  version: v.string(),
+  dependencies: VersionsSchema,
+  peerDependencies: VersionsSchema,
+});
+/** 入っているパッケージの package.json。 */
+const installed = (name: string) => v.parse(InstalledSchema, JSON.parse(read(`node_modules/${name}/package.json`)));
+
 const ci = read(".github/workflows/ci.yml");
 // 入っているパッケージの一覧（最後の packages: から後）。overrides などの行は数えない。改行は \n にそろえて読む
 const lock = read("pnpm-lock.yaml").replaceAll("\r\n", "\n");
@@ -371,6 +381,57 @@ describe("道具の版", () => {
         what: "rhysd/actionlint を使った",
         why: "actionlint は jdx が引き継いだ jactionlint にそろえた",
         instead: "ghcr.io/jdx/jactionlint を使う",
+      }),
+    ).toBe(true);
+  });
+
+  it.for(["vite", "vitest"])("%s は vite-plus が使う版と同じ（package.json と overrides）", (name) => {
+    // Arrange
+    const wanted = installed("vite-plus").dependencies[name];
+    const override = new RegExp(`^  ${name}: "(?<version>[^"]+)"$`, "mu").exec(read("pnpm-workspace.yaml"));
+
+    // Act
+    const versions = [allDependencies[name], override?.groups?.version];
+
+    // Assert
+    expect(
+      versions,
+      explain({
+        id: "tools/versions",
+        what: `${name} の版（package.json、overrides）が ${versions.join("、")} で、vite-plus の ${wanted ?? "なし"} と違う`,
+        why: "overrides が全体をその版に置き換えるので、vite-plus が確かめていない組み合わせでビルドとテストが動く",
+        instead: "package.json と pnpm-workspace.yaml の版を、入っている vite-plus の dependencies に合わせる",
+      }),
+    ).toEqual([wanted, wanted]);
+  });
+
+  // pnpm は peer の食い違いを警告で済ませるので、片方だけが上がって自動でマージされないように、ここで落とす
+  it("oxc-transform-react は @vitejs/plugin-react の peer の範囲の版", () => {
+    // Arrange
+    const range = installed("@vitejs/plugin-react").peerDependencies["oxc-transform-react"] ?? "なし";
+    const { version } = installed("oxc-transform-react");
+
+    // Act
+    const bounds = /^>=0\.(?<from>\d+)\.0 <0\.(?<below>\d+)\.0$/u.exec(range)?.groups;
+    const minor = Number(/^0\.(?<minor>\d+)\./u.exec(version)?.groups?.minor);
+
+    // Assert
+    expect(
+      bounds,
+      explain({
+        id: "tools/versions",
+        what: `@vitejs/plugin-react の oxc-transform-react の peer（${range}）を読み取れない`,
+        why: "読み取れなければ、範囲に入っているかを確かめていないのと同じ",
+        instead: "このテストの正規表現を、範囲の書き方に合わせて直す",
+      }),
+    ).toBeDefined();
+    expect(
+      minor >= Number(bounds?.from) && minor < Number(bounds?.below),
+      explain({
+        id: "tools/versions",
+        what: `oxc-transform-react ${version} が @vitejs/plugin-react の peer（${range}）に入っていない`,
+        why: "範囲の外の版は、React Compiler の変換を @vitejs/plugin-react が確かめていない",
+        instead: "package.json の oxc-transform-react を、入っている @vitejs/plugin-react の peer の範囲の版にする",
       }),
     ).toBe(true);
   });

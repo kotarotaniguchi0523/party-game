@@ -1,0 +1,86 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  // 依存の更新を Renovate だけで回す。マイナーとパッチは CI が全部通ったら自動でマージし、main に入ると本番へ出る（Workers Builds）。
+  // メジャーとベータは PR を出すところまでにし、マージは人がする。
+  // group:nodeJsWithTypes は、Node の型（@types/node）を動かす Node の版と一緒に上げる
+  "extends": ["config:recommended", "group:nodeJsWithTypes"],
+  "timezone": "Asia/Tokyo",
+  // pnpm-workspace.yaml の minimumReleaseAge（1440 分）と同じ。短くすると pnpm が入れるのを断り、落ちる PR が出る
+  "minimumReleaseAge": "1 day",
+  // 同時に開く PR は6本まで（脆弱性の修正は別に数えられ、止まらない）。1時間に2本までという既定の制限は外す
+  "prConcurrentLimit": 6,
+  "prHourlyLimit": 0,
+  // 直接の依存の脆弱性を OSV でも探す（GitHub の Dependabot alerts が切れていても見つかる）
+  "osvVulnerabilityAlerts": true,
+  // 脆弱性の修正は既定では待たないが、pnpm が1日たっていない版を断るので同じだけ待つ。
+  // 組から外れて1つずつ出るので、組の数（minimumGroupSize）がそろわなくても出す
+  "vulnerabilityAlerts": { "minimumReleaseAge": "1 day", "minimumGroupSize": 1 },
+  // 依存の依存は、ロックファイルを週に1回作り直して上げる（範囲の中の版だけなので、これも自動でマージする）。
+  // Renovate はここで公開日を見られないので、1日待ちは pnpm に任せる
+  "lockFileMaintenance": { "enabled": true, "automerge": true, "minimumReleaseAge": null },
+  // ロックファイルだけを上げると依存の依存の古い版が残り、版が1つかを見るテスト（tools/cloudflare-versions）が落ちるので、重複をまとめる
+  "postUpdateOptions": ["pnpmDedupe"],
+  "customManagers": [
+    {
+      "description": "ci.yml の docker run に書いた jactionlint のイメージ（container: と uses: のほかは既定では見つからない）",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/ci\\.yml$/"],
+      "matchStrings": [
+        "(?<depName>ghcr\\.io/jdx/jactionlint):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})",
+      ],
+      "datasourceTemplate": "docker",
+    },
+  ],
+  "packageRules": [
+    {
+      "matchUpdateTypes": ["minor", "patch"],
+      "automerge": true,
+    },
+    {
+      "description": "PR が3本以上開いているあいだは、メジャーを新しく出さない（人を待つ PR で6本の枠が埋まり、マイナーとパッチが止まるのを防ぐ）",
+      "matchUpdateTypes": ["major"],
+      "prConcurrentLimit": 3,
+    },
+    {
+      "description": "ベータは版ごとに書き方が変わるので、パッチの上がり方でもメジャーと同じに扱う（deps/pinned-beta）",
+      "matchPackageNames": ["xstate", "@xstate/test"],
+      "automerge": false,
+      "prConcurrentLimit": 3,
+    },
+    {
+      "description": "版が分かれるとビルドとテストとデプロイの結果がずれる（tools/cloudflare-versions）",
+      "groupName": "cloudflare tools",
+      "matchPackageNames": ["cf", "@cloudflare/vite-plugin", "@cloudflare/vitest-plugin"],
+    },
+    {
+      "description": "vite と vitest は vite-plus が決めた版にそろえる（tools/versions）。vitest だけ（package.json と overrides の2か所）が先に出ても上げない",
+      "groupName": "vite-plus",
+      "matchPackageNames": ["vite-plus", "@voidzero-dev/vite-plus-core", "vitest"],
+      "minimumGroupSize": 3,
+    },
+    {
+      "description": "vite-plus-core は Vite の版に合わせて番号が飛ぶので、片方だけがメジャーでも組を分けない（分けると minimumGroupSize に届かず、PR が出ない）",
+      "matchPackageNames": ["vite-plus", "@voidzero-dev/vite-plus-core"],
+      "separateMajorMinor": false,
+    },
+    {
+      "description": "ghcr.io と mcr.microsoft.com は公開日を返さないので、既定のままだと待ち続ける。1日待ちは、公開日のある相手（npm、GitHub）との組（下の2つ）と、版が同じかを見るテスト（tools/versions）で守る",
+      "matchDatasources": ["docker"],
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+    },
+    {
+      "description": "package.json と、ci.yml の2つのイメージ（tools/versions）",
+      "groupName": "playwright",
+      "matchPackageNames": ["@playwright/test", "mcr.microsoft.com/playwright"],
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "minimumGroupSize": 3,
+    },
+    {
+      "description": "mise.toml と ci.yml のイメージ（tools/versions）",
+      "groupName": "jactionlint",
+      "matchPackageNames": ["jdx/jactionlint", "ghcr.io/jdx/jactionlint"],
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "minimumGroupSize": 2,
+    },
+  ],
+}
